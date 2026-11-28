@@ -1,0 +1,58 @@
+[
+  {
+    "name": "Ali",
+    "region": "south",
+    "neighborhood": "south-cafes",
+    "color": "#c97b4b",
+    "size": "medium"
+  },
+  {
+    "name": "Zahraa",
+    "region": "north",
+    "neighborhood": "north-castle",
+    "color": "#d6c5a9",
+    "size": "large"
+  },
+  {
+    "name": "Hassan",
+    "region": "south",
+    "neighborhood": "south-palms",
+    "color": "#e0b589",
+    "size": "medium"
+  },
+  {
+    "name": "Noor",
+    "region": "north",
+    "neighborhood": "north-quiet",
+    "color": "#b7c4b0",
+    "size": "medium"
+  },
+  {
+    "name": "Kareem",
+    "region": "south",
+    "neighborhood": "south-artists",
+    "color": "#6f8fa6",
+    "size": "small"
+  },
+  {
+    "name": "Layla",
+    "region": "north",
+    "neighborhood": "north-school",
+    "color": "#c7b299",
+    "size": "medium"
+  },
+  {
+    "name": "Tariq",
+    "region": "south",
+    "neighborhood": "south-port",
+    "color": "#8b9bb4",
+    "size": "medium"
+  },
+  {
+    "name": "Mariam",
+    "region": "north",
+    "neighborhood": "north-market",
+    "color": "#d49a6a",
+    "size": "small"
+  }
+]

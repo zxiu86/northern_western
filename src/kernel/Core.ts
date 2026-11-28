@@ -1,0 +1,234 @@
+import {
+  APIResponse,
+  CoreReceiver,
+  ElementManifest,
+  ElementSettings,
+  ElementSummary,
+  EnvironmentUpdateState,
+  GeographySnapshot,
+  SubmissionReceipt,
+  WORLD_API_VERSION,
+  WorldChangeListener,
+  WorldErrorRecord,
+  WorldSnapshot,
+} from '../api/APIContract';
+import { WorldAPI } from '../api/WorldAPI';
+import { KernelElementRegistry } from './ElementRegistry';
+import { ErrorSystem } from './ErrorSystem';
+import { Geography } from './Geography';
+import { LifecycleManager } from './LifecycleManager';
+import { PlacementManager } from './PlacementManager';
+import { SceneMountAdapter, WorldManager } from './WorldManager';
+
+/**
+ * Core — Locked World Kernel Authority
+ * ---------------------------------------------------------------------------
+ * The permanent central authority for geography, placement rules, lifecycle,
+ * validation, element management, and error isolation.
+ *
+ * ARCHITECTURAL INVARIANT:
+ * - Core NEVER imports individual elements (cafe, house, tree, shop, etc.).
+ * - Core NEVER imports Assist.
+ * - Core receives elements exclusively through WorldAPI.
+ */
+export class WorldCore implements CoreReceiver {
+  public readonly geography = new Geography();
+  public readonly errors = new ErrorSystem();
+  public readonly registry = new KernelElementRegistry();
+  public readonly placement = new PlacementManager(this.geography);
+  public readonly worldManager = new WorldManager(this.registry, this.errors);
+  public readonly lifecycle = new LifecycleManager(
+    this.geography,
+    this.placement,
+    this.registry,
+    this.worldManager,
+    this.errors
+  );
+
+  private readonly listeners = new Set<WorldChangeListener>();
+
+  public bindToAPI(): void {
+    if (!WorldAPI.isBound()) {
+      WorldAPI.bindCore(this);
+    }
+  }
+
+  public attachSceneAdapter(adapter: SceneMountAdapter): void {
+    this.worldManager.attachSceneAdapter(adapter);
+  }
+
+  public detachSceneAdapter(): void {
+    this.worldManager.detachSceneAdapter();
+  }
+
+  public ingestSubmission(manifest: ElementManifest): APIResponse<SubmissionReceipt> {
+    const result = this.lifecycle.integrate(manifest);
+    this.notifyListeners();
+
+    if (!result.ok) {
+      return {
+        apiVersion: WORLD_API_VERSION,
+        ok: false,
+        data: result.receipt,
+        error: result.error,
+      };
+    }
+
+    return {
+      apiVersion: WORLD_API_VERSION,
+      ok: true,
+      data: result.receipt,
+    };
+  }
+
+  public removeElement(elementId: string): APIResponse<{ removedId: string }> {
+    const result = this.lifecycle.remove(elementId);
+    this.notifyListeners();
+
+    if (!result.ok) {
+      return {
+        apiVersion: WORLD_API_VERSION,
+        ok: false,
+        error: result.error,
+      };
+    }
+
+    return {
+      apiVersion: WORLD_API_VERSION,
+      ok: true,
+      data: { removedId: elementId },
+    };
+  }
+
+  public updateElementSettings(
+    elementId: string,
+    patch: Partial<ElementSettings>
+  ): APIResponse<ElementSummary> {
+    const record = this.registry.get(elementId);
+    if (!record) {
+      const error = this.errors.record({
+        elementId,
+        module: 'src/kernel/Core.ts',
+        stage: 'Update',
+        reason: `Cannot update "${elementId}": element not found in Core registry.`,
+      });
+      this.notifyListeners();
+      return { apiVersion: WORLD_API_VERSION, ok: false, error };
+    }
+
+    Object.assign(record.settings, patch);
+    record.instance.onInteract?.('settings-updated');
+    this.notifyListeners();
+    return {
+      apiVersion: WORLD_API_VERSION,
+      ok: true,
+      data: this.registry.toSummary(record),
+    };
+  }
+
+  public getElementStatus(elementId: string): APIResponse<ElementSummary> {
+    const record = this.registry.get(elementId);
+    if (!record) {
+      const error = this.errors.record({
+        elementId,
+        module: 'src/kernel/Core.ts',
+        stage: 'API',
+        reason: `Element "${elementId}" is not registered.`,
+        severity: 'warning',
+      });
+      return { apiVersion: WORLD_API_VERSION, ok: false, error };
+    }
+    return {
+      apiVersion: WORLD_API_VERSION,
+      ok: true,
+      data: this.registry.toSummary(record),
+    };
+  }
+
+  public listElements(): ElementSummary[] {
+    return this.registry.listSummaries();
+  }
+
+  public getGeography(): GeographySnapshot {
+    return this.geography.getSnapshot(this.placement.getOccupancyCounts());
+  }
+
+  public getErrors(): WorldErrorRecord[] {
+    return this.errors.list();
+  }
+
+  public clearErrors(): void {
+    this.errors.clear();
+    this.notifyListeners();
+  }
+
+  public recordExternalError(error: Omit<WorldErrorRecord, 'id' | 'timestamp'>): WorldErrorRecord {
+    const entry = this.errors.record(error);
+    this.notifyListeners();
+    return entry;
+  }
+
+  public getSnapshot(): WorldSnapshot {
+    const elements = this.registry.listSummaries();
+    let northCount = 0;
+    let southCount = 0;
+    let totalTriangles = 0;
+    let totalMeshes = 0;
+
+    for (const el of elements) {
+      if (el.region === 'north') northCount += 1;
+      else southCount += 1;
+      totalTriangles += el.triangleEstimate;
+      totalMeshes += el.meshCount;
+    }
+
+    return {
+      apiVersion: WORLD_API_VERSION,
+      elements,
+      geography: this.getGeography(),
+      errors: this.errors.list(),
+      stats: {
+        totalActive: elements.length,
+        northCount,
+        southCount,
+        totalTriangles,
+        totalMeshes,
+      },
+    };
+  }
+
+  public subscribe(listener: WorldChangeListener): () => void {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+
+  public tick(
+    deltaSeconds: number,
+    elapsedSeconds: number,
+    env: EnvironmentUpdateState,
+    cameraPos?: { x: number; y: number; z: number }
+  ): void {
+    this.worldManager.updateAll(deltaSeconds, elapsedSeconds, env, cameraPos);
+  }
+
+  private notifyListeners(): void {
+    const snapshot = this.getSnapshot();
+    for (const listener of this.listeners) {
+      try {
+        listener(snapshot);
+      } catch (err) {
+        this.errors.fromUnknown(err, {
+          module: 'src/kernel/Core.ts',
+          stage: 'Runtime',
+          severity: 'warning',
+          fallbackReason: 'Snapshot subscriber threw an error.',
+        });
+      }
+    }
+  }
+}
+
+export const Core = new WorldCore();
+Core.bindToAPI();

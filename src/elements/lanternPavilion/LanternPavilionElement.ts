@@ -1,0 +1,123 @@
+import * as THREE from 'three';
+import { ElementContext, ElementInstance, ElementManifest, EnvironmentUpdateState } from '../../api/APIContract';
+import { ElementResourceTracker, enableCastReceiveShadows } from '../shared/materialUtils';
+
+/**
+ * LanternPavilionElement — Example Independent Plugin Added Exclusively via Assist
+ * ---------------------------------------------------------------------------
+ * Demonstrates the future extension workflow:
+ *   Create element -> Register in Assist -> Assist submits via WorldAPI -> Core validates & mounts.
+ * Zero edits to Core or Kernel required.
+ */
+export function createLanternPavilionElement(manifest: ElementManifest): ElementInstance {
+  const tracker = new ElementResourceTracker();
+  const root = new THREE.Group();
+  root.name = `element-${manifest.id}`;
+
+  let lanternPivot: THREE.Group | null = null;
+  let coreCrystalMat: THREE.MeshStandardMaterial | null = null;
+  let meshCount = 0;
+
+  return {
+    id: manifest.id,
+
+    build(ctx: ElementContext): THREE.Group {
+      const stoneColor = ctx.settings.color || '#a8a29e';
+      const roofColor = ctx.settings.accentColor || '#1e3a5f';
+
+      const stoneMat = tracker.trackMat(
+        new THREE.MeshStandardMaterial({ color: stoneColor, roughness: 0.88, metalness: 0.04 })
+      );
+      const bronzeMat = tracker.trackMat(
+        new THREE.MeshStandardMaterial({ color: '#b48a3e', roughness: 0.28, metalness: 0.82 })
+      );
+      const roofMat = tracker.trackMat(
+        new THREE.MeshStandardMaterial({ color: roofColor, roughness: 0.55, metalness: 0.15 })
+      );
+      coreCrystalMat = tracker.trackMat(
+        new THREE.MeshStandardMaterial({
+          color: '#fde047',
+          emissive: '#f59e0b',
+          emissiveIntensity: 0.65,
+          roughness: 0.15,
+        })
+      );
+
+      const group = new THREE.Group();
+
+      // 1. Stepped octagonal base (bottom at y = 0)
+      const step1 = new THREE.Mesh(tracker.trackGeo(new THREE.CylinderGeometry(2.15, 2.35, 0.24, 8)), stoneMat);
+      step1.position.y = 0.12;
+      const step2 = new THREE.Mesh(tracker.trackGeo(new THREE.CylinderGeometry(1.8, 1.95, 0.22, 8)), stoneMat);
+      step2.position.y = 0.35;
+      group.add(step1, step2);
+
+      // 2. Four carved pillars with bronze capitals
+      const colGeo = tracker.trackGeo(new THREE.CylinderGeometry(0.14, 0.17, 2.35, 10));
+      const capGeo = tracker.trackGeo(new THREE.BoxGeometry(0.42, 0.18, 0.42));
+      const corners = [
+        [-1.12, -1.12],
+        [1.12, -1.12],
+        [-1.12, 1.12],
+        [1.12, 1.12],
+      ];
+      for (const [cx, cz] of corners) {
+        const col = new THREE.Mesh(colGeo, stoneMat);
+        col.position.set(cx, 1.62, cz);
+        const cap = new THREE.Mesh(capGeo, bronzeMat);
+        cap.position.set(cx, 2.82, cz);
+        group.add(col, cap);
+      }
+
+      // 3. Tiered octagonal pavilion roof + brass finial
+      const roofBase = new THREE.Mesh(tracker.trackGeo(new THREE.ConeGeometry(2.35, 0.95, 8)), roofMat);
+      roofBase.position.y = 3.35;
+      const roofUpper = new THREE.Mesh(tracker.trackGeo(new THREE.ConeGeometry(1.25, 0.75, 8)), roofMat);
+      roofUpper.position.y = 3.95;
+      const finial = new THREE.Mesh(tracker.trackGeo(new THREE.SphereGeometry(0.18, 12, 12)), bronzeMat);
+      finial.position.y = 4.42;
+      group.add(roofBase, roofUpper, finial);
+
+      // 4. Suspended central lantern
+      lanternPivot = new THREE.Group();
+      lanternPivot.position.y = 2.85;
+      const chain = new THREE.Mesh(tracker.trackGeo(new THREE.CylinderGeometry(0.03, 0.03, 0.65, 6)), bronzeMat);
+      chain.position.y = -0.32;
+      const frame = new THREE.Mesh(tracker.trackGeo(new THREE.CylinderGeometry(0.32, 0.26, 0.52, 6)), bronzeMat);
+      frame.position.y = -0.82;
+      const globe = new THREE.Mesh(tracker.trackGeo(new THREE.OctahedronGeometry(0.24, 0)), coreCrystalMat);
+      globe.position.y = -0.82;
+      lanternPivot.add(chain, frame, globe);
+      group.add(lanternPivot);
+
+      enableCastReceiveShadows(group);
+      root.add(group);
+
+      meshCount = 0;
+      root.traverse((o) => {
+        if (o instanceof THREE.Mesh) meshCount += 1;
+      });
+
+      return root;
+    },
+
+    update(_deltaSeconds: number, elapsedSeconds: number, env: EnvironmentUpdateState): void {
+      if (lanternPivot) {
+        lanternPivot.rotation.z = Math.sin(elapsedSeconds * 1.4) * 0.07;
+        lanternPivot.rotation.y = elapsedSeconds * 0.35;
+      }
+      if (coreCrystalMat) {
+        coreCrystalMat.emissiveIntensity = 0.55 + env.nightFactor * 1.9;
+      }
+    },
+
+    dispose(): void {
+      tracker.disposeAll();
+      root.clear();
+    },
+
+    getStats() {
+      return { meshCount, triangleEstimate: meshCount * 24 };
+    },
+  };
+}

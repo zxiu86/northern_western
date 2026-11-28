@@ -1,0 +1,161 @@
+import React, { useMemo, useState } from 'react';
+import { Crosshair, Search, Trash2 } from 'lucide-react';
+import { ElementSummary, NeighborhoodInfo, RegionId } from '../api/APIContract';
+
+interface ElementPanelProps {
+  elements: ElementSummary[];
+  neighborhoods: NeighborhoodInfo[];
+  selectedElementId: string | null;
+  onSelectElement: (element: ElementSummary) => void;
+  onFocusElement: (element: ElementSummary) => void;
+  onRemoveElement: (elementId: string) => void;
+}
+
+export const ElementPanel: React.FC<ElementPanelProps> = ({
+  elements,
+  neighborhoods,
+  selectedElementId,
+  onSelectElement,
+  onFocusElement,
+  onRemoveElement,
+}) => {
+  const [search, setSearch] = useState('');
+  const [regionFilter, setRegionFilter] = useState<'all' | RegionId>('all');
+  const [typeFilter, setTypeFilter] = useState<string>('all');
+
+  const neighborhoodLabels = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const n of neighborhoods) {
+      map.set(n.id, `${n.nameEn} (${n.nameAr})`);
+    }
+    return map;
+  }, [neighborhoods]);
+
+  const availableTypes = useMemo(() => {
+    const set = new Set(elements.map((e) => e.type));
+    return Array.from(set).sort();
+  }, [elements]);
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return elements.filter((el) => {
+      if (regionFilter !== 'all' && el.region !== regionFilter) return false;
+      if (typeFilter !== 'all' && el.type !== typeFilter) return false;
+      if (!q) return true;
+      return (
+        el.name.toLowerCase().includes(q) ||
+        el.id.toLowerCase().includes(q) ||
+        el.type.toLowerCase().includes(q) ||
+        el.neighborhood.toLowerCase().includes(q)
+      );
+    });
+  }, [elements, regionFilter, typeFilter, search]);
+
+  return (
+    <div className="flex flex-col gap-3">
+      {/* Search and filter controls */}
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="relative flex-1 min-w-[180px]">
+          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <input
+            type="text"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search by name, ID, type, or neighborhood..."
+            aria-label="Search active world elements"
+            className="w-full h-10 pl-9 pr-3 rounded-lg bg-slate-950 border border-slate-700 text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-amber-500"
+          />
+        </div>
+
+        <select
+          value={regionFilter}
+          onChange={(e) => setRegionFilter(e.target.value as 'all' | RegionId)}
+          aria-label="Filter elements by region"
+          className="h-10 px-3 rounded-lg bg-slate-950 border border-slate-700 text-sm text-slate-100 focus:outline-none focus:border-amber-500"
+        >
+          <option value="all">All Regions</option>
+          <option value="north">North City</option>
+          <option value="south">South City</option>
+        </select>
+
+        <select
+          value={typeFilter}
+          onChange={(e) => setTypeFilter(e.target.value)}
+          aria-label="Filter elements by type"
+          className="h-10 px-3 rounded-lg bg-slate-950 border border-slate-700 text-sm text-slate-100 focus:outline-none focus:border-amber-500"
+        >
+          <option value="all">All Types</option>
+          {availableTypes.map((t) => (
+            <option key={t} value={t}>
+              {t}
+            </option>
+          ))}
+        </select>
+
+        <span className="text-xs text-slate-400 font-mono-tabular whitespace-nowrap px-1">
+          {filtered.length} of {elements.length} active
+        </span>
+      </div>
+
+      {/* Element rows */}
+      <div className="max-h-52 overflow-y-auto world-scroll divide-y divide-slate-800/80 border border-slate-800 rounded-lg bg-slate-950/70">
+        {filtered.length === 0 ? (
+          <div className="py-8 px-4 text-center text-sm text-slate-400">
+            No active elements match your filters. Submit a new element in the Assist Hub tab.
+          </div>
+        ) : (
+          filtered.map((el) => {
+            const isSelected = el.id === selectedElementId;
+            return (
+              <div
+                key={el.id}
+                className={`flex items-center justify-between gap-3 px-3 py-2.5 transition-colors ${
+                  isSelected ? 'bg-amber-500/10' : 'hover:bg-slate-900/80'
+                }`}
+              >
+                <button
+                  type="button"
+                  onClick={() => onSelectElement(el)}
+                  className="flex-1 text-left min-w-0 focus:outline-none"
+                >
+                  <div className="flex items-center gap-2">
+                    <span className="text-sm font-medium text-slate-100 truncate">
+                      {el.name}
+                    </span>
+                    <span className="text-xs text-amber-400 font-mono-tabular shrink-0">
+                      {el.stage}
+                    </span>
+                  </div>
+                  <div className="text-xs text-slate-400 truncate mt-0.5 font-mono-tabular">
+                    {el.id} · {el.type} · {neighborhoodLabels.get(el.neighborhood) || el.neighborhood} · ({el.placement.position.x.toFixed(1)}, {el.placement.position.z.toFixed(1)})
+                  </div>
+                </button>
+
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => onFocusElement(el)}
+                    aria-label={`Focus camera on ${el.name}`}
+                    className="h-9 px-2.5 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
+                  >
+                    <Crosshair className="w-3.5 h-3.5" />
+                    Focus
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onRemoveElement(el.id)}
+                    aria-label={`Remove ${el.name}`}
+                    className="h-9 px-2.5 rounded-md bg-rose-950/70 hover:bg-rose-900/90 border border-rose-800/50 text-rose-200 text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    Remove
+                  </button>
+                </div>
+              </div>
+            );
+          })
+        )}
+      </div>
+    </div>
+  );
+};

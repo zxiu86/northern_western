@@ -1,0 +1,417 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  ChevronDown,
+  ChevronUp,
+  Compass,
+  Crosshair,
+  Layers,
+  Moon,
+  PlusCircle,
+  RotateCcw,
+  Settings,
+  ShieldAlert,
+  Sun,
+  Trash2,
+  X,
+} from 'lucide-react';
+import {
+  ElementSummary,
+  NeighborhoodId,
+  RegionId,
+  SubmissionReceipt,
+  WorldSnapshot,
+} from '../api/APIContract';
+import { AssistPluginDescriptor } from '../assist/ElementRegistry';
+import { CustomElementSubmissionInput, FollowerRecord } from '../assist/ElementLoader';
+import { WorldPerformanceMetrics } from '../world/WorldScene';
+import { AssistPanel } from './AssistPanel';
+import { ElementPanel } from './ElementPanel';
+import { ErrorPanel } from './ErrorPanel';
+import { SettingsPanel } from './SettingsPanel';
+
+type DockTab = 'explore' | 'elements' | 'assist' | 'diagnostics' | 'settings';
+
+interface WorldUIProps {
+  snapshot: WorldSnapshot;
+  receipts: SubmissionReceipt[];
+  catalog: AssistPluginDescriptor[];
+  metrics: WorldPerformanceMetrics;
+  selectedElementId: string | null;
+  isNight: boolean;
+  shadowsEnabled: boolean;
+  showBridgeZones: boolean;
+  onToggleNight: (night: boolean) => void;
+  onToggleShadows: (enabled: boolean) => void;
+  onToggleBridgeZones: (visible: boolean) => void;
+  onResetCamera: () => void;
+  onFocusRegion: (region: RegionId) => void;
+  onFocusNeighborhood: (id: NeighborhoodId) => void;
+  onSelectElement: (id: string | null) => void;
+  onFocusElement: (element: ElementSummary) => void;
+  onRemoveElement: (elementId: string) => void;
+  onSubmitElement: (input: CustomElementSubmissionInput) => SubmissionReceipt;
+  onAddFollower: (follower: FollowerRecord) => SubmissionReceipt;
+  onSyncFollowers: () => void;
+  onTestBridgeRejection: () => SubmissionReceipt;
+  onTestMismatchRejection: () => SubmissionReceipt;
+  onClearErrors: () => void;
+}
+
+export const WorldUI: React.FC<WorldUIProps> = ({
+  snapshot,
+  receipts,
+  catalog,
+  metrics,
+  selectedElementId,
+  isNight,
+  shadowsEnabled,
+  showBridgeZones,
+  onToggleNight,
+  onToggleShadows,
+  onToggleBridgeZones,
+  onResetCamera,
+  onFocusRegion,
+  onFocusNeighborhood,
+  onSelectElement,
+  onFocusElement,
+  onRemoveElement,
+  onSubmitElement,
+  onAddFollower,
+  onSyncFollowers,
+  onTestBridgeRejection,
+  onTestMismatchRejection,
+  onClearErrors,
+}) => {
+  const [dockOpen, setDockOpen] = useState(true);
+  const [activeTab, setActiveTab] = useState<DockTab>('explore');
+  const [exploreRegion, setExploreRegion] = useState<'all' | RegionId>('all');
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'SELECT' || target.tagName === 'TEXTAREA')) {
+        return;
+      }
+      if (e.key === 'h' || e.key === 'H') {
+        setDockOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  const selectedElement = useMemo(
+    () => snapshot.elements.find((e) => e.id === selectedElementId) || null,
+    [snapshot.elements, selectedElementId]
+  );
+
+  const filteredNeighborhoods = useMemo(() => {
+    if (exploreRegion === 'all') return snapshot.geography.neighborhoods;
+    return snapshot.geography.neighborhoods.filter((n) => n.region === exploreRegion);
+  }, [snapshot.geography.neighborhoods, exploreRegion]);
+
+  const errorCount = snapshot.errors.length;
+
+  return (
+    <div className="pointer-events-none fixed inset-0 z-10 flex flex-col justify-between p-3 sm:p-4">
+      {/* Top Bar: Minimal header leaving center viewport 100% open */}
+      <header className="flex items-center justify-between gap-4">
+        <div className="pointer-events-auto flex items-center gap-4 px-3.5 py-2 rounded-xl bg-slate-900/95 border border-slate-700/80 shadow-lg min-w-0">
+          <h1 className="font-display text-sm sm:text-base font-semibold tracking-tight text-slate-50 whitespace-nowrap truncate max-w-[175px] sm:max-w-none">
+            Twin-Bank World Engine
+          </h1>
+          <div className="hidden sm:flex items-center gap-2 text-xs text-slate-400 font-mono-tabular whitespace-nowrap">
+            <span data-testid="active-element-count">{snapshot.stats.totalActive} active</span>
+            <span aria-hidden="true">·</span>
+            <span>{metrics.fps} FPS</span>
+            <span aria-hidden="true">·</span>
+            <span data-testid="diagnostic-error-count">{errorCount} logs</span>
+          </div>
+        </div>
+
+        <div className="pointer-events-auto flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => onToggleNight(!isNight)}
+            aria-label={isNight ? 'Switch to Daylight mode' : 'Switch to Night mode'}
+            className="h-10 px-3 rounded-xl bg-slate-900/95 hover:bg-slate-800 border border-slate-700/80 text-slate-100 text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shadow-lg transition-colors"
+          >
+            {isNight ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4 text-sky-300" />}
+            <span className="hidden sm:inline">{isNight ? 'Daylight' : 'Night'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onResetCamera}
+            aria-label="Reset camera to full world view"
+            className="h-10 px-3 rounded-xl bg-slate-900/95 hover:bg-slate-800 border border-slate-700/80 text-slate-100 text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shadow-lg transition-colors"
+          >
+            <RotateCcw className="w-4 h-4 text-slate-300" />
+            <span className="hidden sm:inline">Reset View</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setDockOpen((v) => !v)}
+            aria-expanded={dockOpen}
+            aria-label={dockOpen ? 'Hide control dock' : 'Show control dock'}
+            className="h-10 px-3 rounded-xl bg-slate-900/95 hover:bg-slate-800 border border-slate-700/80 text-slate-100 text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shadow-lg transition-colors"
+          >
+            {dockOpen ? <ChevronDown className="w-4 h-4" /> : <ChevronUp className="w-4 h-4" />}
+            <span className="hidden sm:inline">{dockOpen ? 'Hide Controls' : 'Show Controls'}</span>
+          </button>
+        </div>
+      </header>
+
+      {/* Bottom Area: Selected Element Strip + Collapsible Dock */}
+      <div className="flex flex-col items-center gap-2.5 w-full">
+        {selectedElement && (
+          <div
+            data-testid="selected-element-inspector"
+            className="pointer-events-auto w-[min(940px,96vw)] px-3.5 py-2.5 rounded-xl bg-slate-900/95 border border-amber-500/50 shadow-xl flex flex-wrap items-center justify-between gap-3"
+          >
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <span className="text-sm font-semibold text-slate-50 truncate">
+                  {selectedElement.name}
+                </span>
+                <span className="text-xs font-mono-tabular text-amber-400">
+                  {selectedElement.stage}
+                </span>
+              </div>
+              <div className="text-xs text-slate-400 font-mono-tabular truncate">
+                {selectedElement.id} · {selectedElement.type} · {selectedElement.neighborhood} · slot {selectedElement.placement.slotId}
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => onFocusElement(selectedElement)}
+                className="h-9 px-3 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-100 text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
+              >
+                <Crosshair className="w-3.5 h-3.5" />
+                Focus
+              </button>
+              <button
+                type="button"
+                onClick={() => onRemoveElement(selectedElement.id)}
+                className="h-9 px-3 rounded-lg bg-rose-950/80 hover:bg-rose-900 border border-rose-800/60 text-rose-200 text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                Remove
+              </button>
+              <button
+                type="button"
+                onClick={() => onSelectElement(null)}
+                aria-label="Close selected element inspector"
+                className="h-9 w-9 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 inline-flex items-center justify-center transition-colors"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        )}
+
+        {dockOpen && (
+          <section
+            aria-label="World Management Dock"
+            className="pointer-events-auto w-[min(940px,96vw)] rounded-2xl bg-slate-900/95 border border-slate-700/80 shadow-2xl overflow-hidden"
+          >
+            {/* Dock Navigation Tabs */}
+            <div className="flex items-center justify-between gap-2 px-3 py-2 border-b border-slate-800 overflow-x-auto world-scroll">
+              <nav className="flex items-center gap-1" aria-label="Dock sections">
+                <TabButton
+                  active={activeTab === 'explore'}
+                  onClick={() => setActiveTab('explore')}
+                  icon={<Compass className="w-3.5 h-3.5" />}
+                  label="Explore"
+                />
+                <TabButton
+                  active={activeTab === 'elements'}
+                  onClick={() => setActiveTab('elements')}
+                  icon={<Layers className="w-3.5 h-3.5" />}
+                  label={`Elements (${snapshot.stats.totalActive})`}
+                />
+                <TabButton
+                  active={activeTab === 'assist'}
+                  onClick={() => setActiveTab('assist')}
+                  icon={<PlusCircle className="w-3.5 h-3.5" />}
+                  label="Assist Hub"
+                />
+                <TabButton
+                  active={activeTab === 'diagnostics'}
+                  onClick={() => setActiveTab('diagnostics')}
+                  icon={<ShieldAlert className="w-3.5 h-3.5" />}
+                  label={`Diagnostics (${errorCount})`}
+                />
+                <TabButton
+                  active={activeTab === 'settings'}
+                  onClick={() => setActiveTab('settings')}
+                  icon={<Settings className="w-3.5 h-3.5" />}
+                  label="Settings"
+                />
+              </nav>
+
+              <span className="hidden md:inline text-[11px] text-slate-500 font-mono-tabular whitespace-nowrap pr-1">
+                Drag to orbit · Scroll to zoom · H to hide
+              </span>
+            </div>
+
+            {/* Active Tab Body */}
+            <div className="p-3 sm:p-4 max-h-[44vh] overflow-y-auto world-scroll">
+              {activeTab === 'explore' && (
+                <div className="flex flex-col gap-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-1 p-1 rounded-lg bg-slate-950 border border-slate-800">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setExploreRegion('all');
+                          onResetCamera();
+                        }}
+                        className={`h-8 px-3 rounded-md text-xs font-medium whitespace-nowrap transition-colors ${
+                          exploreRegion === 'all'
+                            ? 'bg-amber-500 text-slate-950'
+                            : 'text-slate-300 hover:text-white'
+                        }`}
+                      >
+                        Full World
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setExploreRegion('north');
+                          onFocusRegion('north');
+                        }}
+                        className={`h-8 px-3 rounded-md text-xs font-medium whitespace-nowrap transition-colors ${
+                          exploreRegion === 'north'
+                            ? 'bg-amber-500 text-slate-950'
+                            : 'text-slate-300 hover:text-white'
+                        }`}
+                      >
+                        North City ({snapshot.stats.northCount})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setExploreRegion('south');
+                          onFocusRegion('south');
+                        }}
+                        className={`h-8 px-3 rounded-md text-xs font-medium whitespace-nowrap transition-colors ${
+                          exploreRegion === 'south'
+                            ? 'bg-amber-500 text-slate-950'
+                            : 'text-slate-300 hover:text-white'
+                        }`}
+                      >
+                        South City ({snapshot.stats.southCount})
+                      </button>
+                    </div>
+
+                    <div className="text-xs text-slate-400 font-mono-tabular">
+                      3 Protected Bridges · Non-buildable Core infrastructure
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    {filteredNeighborhoods.map((n) => (
+                      <button
+                        key={n.id}
+                        type="button"
+                        onClick={() => onFocusNeighborhood(n.id)}
+                        className="p-2.5 rounded-lg bg-slate-950/80 hover:bg-slate-800/90 border border-slate-800 hover:border-slate-600 text-left transition-colors"
+                      >
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="text-xs font-semibold text-slate-100 truncate">
+                            {n.nameEn}
+                          </span>
+                          <span className="text-[11px] font-mono-tabular text-slate-400 shrink-0">
+                            {n.occupiedCount}/{n.capacity}
+                          </span>
+                        </div>
+                        <div className="text-xs text-amber-400/90 mt-0.5 truncate" dir="rtl">
+                          {n.nameAr}
+                        </div>
+                        <div className="text-[11px] text-slate-500 mt-1 truncate">
+                          {n.region === 'north' ? 'North Region' : 'South Region'}
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {activeTab === 'elements' && (
+                <ElementPanel
+                  elements={snapshot.elements}
+                  neighborhoods={snapshot.geography.neighborhoods}
+                  selectedElementId={selectedElementId}
+                  onSelectElement={(el) => {
+                    onSelectElement(el.id);
+                    onFocusElement(el);
+                  }}
+                  onFocusElement={onFocusElement}
+                  onRemoveElement={onRemoveElement}
+                />
+              )}
+
+              {activeTab === 'assist' && (
+                <AssistPanel
+                  catalog={catalog}
+                  neighborhoods={snapshot.geography.neighborhoods}
+                  receipts={receipts}
+                  onSubmitElement={onSubmitElement}
+                  onAddFollower={onAddFollower}
+                  onSyncFollowers={onSyncFollowers}
+                  onTestBridgeRejection={onTestBridgeRejection}
+                  onTestMismatchRejection={onTestMismatchRejection}
+                />
+              )}
+
+              {activeTab === 'diagnostics' && (
+                <ErrorPanel errors={snapshot.errors} onClearErrors={onClearErrors} />
+              )}
+
+              {activeTab === 'settings' && (
+                <SettingsPanel
+                  isNight={isNight}
+                  onToggleNight={onToggleNight}
+                  shadowsEnabled={shadowsEnabled}
+                  onToggleShadows={onToggleShadows}
+                  showBridgeZones={showBridgeZones}
+                  onToggleBridgeZones={onToggleBridgeZones}
+                  metrics={metrics}
+                  activeCount={snapshot.stats.totalActive}
+                  northCount={snapshot.stats.northCount}
+                  southCount={snapshot.stats.southCount}
+                />
+              )}
+            </div>
+          </section>
+        )}
+      </div>
+    </div>
+  );
+};
+
+interface TabButtonProps {
+  active: boolean;
+  onClick: () => void;
+  icon: React.ReactNode;
+  label: string;
+}
+
+const TabButton: React.FC<TabButtonProps> = ({ active, onClick, icon, label }) => (
+  <button
+    type="button"
+    onClick={onClick}
+    className={`h-9 px-3 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
+      active
+        ? 'bg-amber-500 text-slate-950 font-semibold'
+        : 'text-slate-300 hover:text-white hover:bg-slate-800'
+    }`}
+  >
+    {icon}
+    <span>{label}</span>
+  </button>
+);

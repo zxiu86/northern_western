@@ -1,0 +1,6 @@
+{
+  "name": "Twin-Bank World Engine",
+  "description": "AI-extensible 3D interactive world engine with a locked Kernel/Core, permanent WorldAPI contract, central Assist element hub, and self-contained Three.js plugins.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
