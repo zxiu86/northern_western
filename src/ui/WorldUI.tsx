@@ -6,6 +6,8 @@ import {
   Crosshair,
   Layers,
   Moon,
+  PauseCircle,
+  PlayCircle,
   PlusCircle,
   RotateCcw,
   Settings,
@@ -21,8 +23,11 @@ import {
   SubmissionReceipt,
   WorldSnapshot,
 } from '../api/APIContract';
-import { AssistPluginDescriptor } from '../assist/ElementRegistry';
-import { CustomElementSubmissionInput, FollowerRecord } from '../assist/ElementLoader';
+import {
+  CustomElementSubmissionInput,
+  DiscoveredPluginDescriptor,
+  FollowerRecord,
+} from '../assist/Assist';
 import { WorldPerformanceMetrics } from '../world/WorldScene';
 import { AssistPanel } from './AssistPanel';
 import { ElementPanel } from './ElementPanel';
@@ -34,7 +39,7 @@ type DockTab = 'explore' | 'elements' | 'assist' | 'diagnostics' | 'settings';
 interface WorldUIProps {
   snapshot: WorldSnapshot;
   receipts: SubmissionReceipt[];
-  catalog: AssistPluginDescriptor[];
+  catalog: DiscoveredPluginDescriptor[];
   metrics: WorldPerformanceMetrics;
   selectedElementId: string | null;
   isNight: boolean;
@@ -49,6 +54,8 @@ interface WorldUIProps {
   onSelectElement: (id: string | null) => void;
   onFocusElement: (element: ElementSummary) => void;
   onRemoveElement: (elementId: string) => void;
+  onDisableElement: (elementId: string) => void;
+  onEnableElement: (elementId: string) => void;
   onSubmitElement: (input: CustomElementSubmissionInput) => SubmissionReceipt;
   onAddFollower: (follower: FollowerRecord) => SubmissionReceipt;
   onSyncFollowers: () => void;
@@ -75,6 +82,8 @@ export const WorldUI: React.FC<WorldUIProps> = ({
   onSelectElement,
   onFocusElement,
   onRemoveElement,
+  onDisableElement,
+  onEnableElement,
   onSubmitElement,
   onAddFollower,
   onSyncFollowers,
@@ -193,6 +202,25 @@ export const WorldUI: React.FC<WorldUIProps> = ({
                 <Crosshair className="w-3.5 h-3.5" />
                 Focus
               </button>
+              {selectedElement.active ? (
+                <button
+                  type="button"
+                  onClick={() => onDisableElement(selectedElement.id)}
+                  className="h-9 px-3 rounded-lg bg-slate-800 hover:bg-slate-700 text-amber-300 text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
+                >
+                  <PauseCircle className="w-3.5 h-3.5" />
+                  Disable
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => onEnableElement(selectedElement.id)}
+                  className="h-9 px-3 rounded-lg bg-emerald-950/80 hover:bg-emerald-900 border border-emerald-700/60 text-emerald-200 text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
+                >
+                  <PlayCircle className="w-3.5 h-3.5" />
+                  Enable
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => onRemoveElement(selectedElement.id)}
@@ -351,6 +379,8 @@ export const WorldUI: React.FC<WorldUIProps> = ({
                     onFocusElement(el);
                   }}
                   onFocusElement={onFocusElement}
+                  onDisableElement={onDisableElement}
+                  onEnableElement={onEnableElement}
                   onRemoveElement={onRemoveElement}
                 />
               )}

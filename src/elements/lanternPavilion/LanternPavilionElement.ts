@@ -1,13 +1,18 @@
 import * as THREE from 'three';
-import { ElementContext, ElementInstance, ElementManifest, EnvironmentUpdateState } from '../../api/APIContract';
+import {
+  ElementContext,
+  ElementInstance,
+  ElementManifest,
+  ElementModuleDefinition,
+  EnvironmentUpdateState,
+} from '../../api/APIContract';
 import { ElementResourceTracker, enableCastReceiveShadows } from '../shared/materialUtils';
 
 /**
- * LanternPavilionElement — Example Independent Plugin Added Exclusively via Assist
+ * LanternPavilionElement — Self-Contained Pavilion Plugin
  * ---------------------------------------------------------------------------
- * Demonstrates the future extension workflow:
- *   Create element -> Register in Assist -> Assist submits via WorldAPI -> Core validates & mounts.
- * Zero edits to Core or Kernel required.
+ * Auto-discovered by Assist from `src/elements/`.
+ * Zero edits to Core, WorldAPI, or Assist required to add or remove this file.
  */
 export function createLanternPavilionElement(manifest: ElementManifest): ElementInstance {
   const tracker = new ElementResourceTracker();
@@ -45,14 +50,12 @@ export function createLanternPavilionElement(manifest: ElementManifest): Element
 
       const group = new THREE.Group();
 
-      // 1. Stepped octagonal base (bottom at y = 0)
       const step1 = new THREE.Mesh(tracker.trackGeo(new THREE.CylinderGeometry(2.15, 2.35, 0.24, 8)), stoneMat);
       step1.position.y = 0.12;
       const step2 = new THREE.Mesh(tracker.trackGeo(new THREE.CylinderGeometry(1.8, 1.95, 0.22, 8)), stoneMat);
       step2.position.y = 0.35;
       group.add(step1, step2);
 
-      // 2. Four carved pillars with bronze capitals
       const colGeo = tracker.trackGeo(new THREE.CylinderGeometry(0.14, 0.17, 2.35, 10));
       const capGeo = tracker.trackGeo(new THREE.BoxGeometry(0.42, 0.18, 0.42));
       const corners = [
@@ -69,7 +72,6 @@ export function createLanternPavilionElement(manifest: ElementManifest): Element
         group.add(col, cap);
       }
 
-      // 3. Tiered octagonal pavilion roof + brass finial
       const roofBase = new THREE.Mesh(tracker.trackGeo(new THREE.ConeGeometry(2.35, 0.95, 8)), roofMat);
       roofBase.position.y = 3.35;
       const roofUpper = new THREE.Mesh(tracker.trackGeo(new THREE.ConeGeometry(1.25, 0.75, 8)), roofMat);
@@ -78,7 +80,6 @@ export function createLanternPavilionElement(manifest: ElementManifest): Element
       finial.position.y = 4.42;
       group.add(roofBase, roofUpper, finial);
 
-      // 4. Suspended central lantern
       lanternPivot = new THREE.Group();
       lanternPivot.position.y = 2.85;
       const chain = new THREE.Mesh(tracker.trackGeo(new THREE.CylinderGeometry(0.03, 0.03, 0.65, 6)), bronzeMat);
@@ -102,6 +103,7 @@ export function createLanternPavilionElement(manifest: ElementManifest): Element
     },
 
     update(_deltaSeconds: number, elapsedSeconds: number, env: EnvironmentUpdateState): void {
+      if (tracker.isDisposed()) return;
       if (lanternPivot) {
         lanternPivot.rotation.z = Math.sin(elapsedSeconds * 1.4) * 0.07;
         lanternPivot.rotation.y = elapsedSeconds * 0.35;
@@ -112,6 +114,8 @@ export function createLanternPavilionElement(manifest: ElementManifest): Element
     },
 
     dispose(): void {
+      lanternPivot = null;
+      coreCrystalMat = null;
       tracker.disposeAll();
       root.clear();
     },
@@ -121,3 +125,39 @@ export function createLanternPavilionElement(manifest: ElementManifest): Element
     },
   };
 }
+
+const pavilionDefinition: ElementModuleDefinition = {
+  type: 'lantern-pavilion',
+  label: 'Lantern Pavilion',
+  description: 'Octagonal stone pavilion with tiered canopy and suspended glowing brass lantern.',
+  defaultVariant: 'heritage',
+  variants: ['heritage', 'night-beacon'],
+  defaultFootprint: { width: 5.2, depth: 5.2 },
+  defaultColor: '#a8a29e',
+  defaultAccentColor: '#1e3a5f',
+  instances: [
+    {
+      id: 'pavilion-south-001',
+      name: 'Crescent Lantern Pavilion',
+      region: 'south',
+      neighborhood: 'south-palms',
+      variant: 'heritage',
+      color: '#b6afa4',
+      accentColor: '#1e3a5f',
+      source: 'Auto-discovered South Palms pavilion',
+    },
+    {
+      id: 'pavilion-north-001',
+      name: 'Castle Watch Pavilion',
+      region: 'north',
+      neighborhood: 'north-castle',
+      variant: 'night-beacon',
+      color: '#a8a29e',
+      accentColor: '#4c1d95',
+      source: 'North Castle courtyard lantern pavilion',
+    },
+  ],
+  create: createLanternPavilionElement,
+};
+
+export default pavilionDefinition;

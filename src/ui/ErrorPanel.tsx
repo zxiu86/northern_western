@@ -9,6 +9,9 @@ interface ErrorPanelProps {
 
 const STAGES: Array<'All' | ErrorStage> = [
   'All',
+  'Discovery',
+  'Module import',
+  'Contract',
   'Assist',
   'API',
   'Validation',
@@ -86,7 +89,7 @@ export const ErrorPanel: React.FC<ErrorPanelProps> = ({ errors, onClearErrors })
                     <span className={`font-semibold ${severityTone}`}>
                       {err.id} · {err.severity.toUpperCase()}
                     </span>
-                    <span className="text-slate-300">{err.stage}</span>
+                    <span className="text-slate-300">{err.category}</span>
                     {err.elementId && (
                       <span className="text-slate-400">· {err.elementId}</span>
                     )}
@@ -101,6 +104,7 @@ export const ErrorPanel: React.FC<ErrorPanelProps> = ({ errors, onClearErrors })
                 <div className="flex items-center justify-between gap-2 mt-1 text-slate-400 font-mono-tabular">
                   <span className="truncate">
                     Module: {err.module}
+                    {err.filename ? ` · File: ${err.filename}` : ''}
                     {err.location ? ` · ${err.location}` : ''}
                   </span>
                   {err.stack && (

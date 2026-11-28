@@ -1,5 +1,11 @@
 import * as THREE from 'three';
-import { ElementContext, ElementInstance, ElementManifest, EnvironmentUpdateState } from '../../api/APIContract';
+import {
+  ElementContext,
+  ElementInstance,
+  ElementManifest,
+  ElementModuleDefinition,
+  EnvironmentUpdateState,
+} from '../../api/APIContract';
 import {
   ElementResourceTracker,
   createSignTexture,
@@ -10,8 +16,9 @@ import {
 /**
  * ShopElement — Self-Contained Market & Boutique Shop Plugin
  * ---------------------------------------------------------------------------
- * Features stone base, timber framing, rolled fabric awning, exterior display
- * table with colorful spice/craft goods, painted signboard, and warm lantern.
+ * Auto-discovered by Assist from `src/elements/`.
+ * Owns its metadata, seed instances, Three.js geometry, striped awning,
+ * display stall, animations, and complete GPU cleanup.
  */
 export function createShopElement(manifest: ElementManifest): ElementInstance {
   const tracker = new ElementResourceTracker();
@@ -38,7 +45,9 @@ export function createShopElement(manifest: ElementManifest): ElementInstance {
       const baseMat = tracker.trackMat(new THREE.MeshStandardMaterial({ color: '#646059', roughness: 0.9 }));
       const wallMat = tracker.trackMat(new THREE.MeshStandardMaterial({ color: wallHex, roughness: 0.82 }));
       const woodMat = tracker.trackMat(new THREE.MeshStandardMaterial({ color: '#6b4226', roughness: 0.65 }));
-      const awningMat = tracker.trackMat(new THREE.MeshStandardMaterial({ color: '#ffffff', map: awningTex, roughness: 0.72, side: THREE.DoubleSide }));
+      const awningMat = tracker.trackMat(
+        new THREE.MeshStandardMaterial({ color: '#ffffff', map: awningTex, roughness: 0.72, side: THREE.DoubleSide })
+      );
       const signMat = tracker.trackMat(new THREE.MeshStandardMaterial({ color: '#ffffff', map: signTex, roughness: 0.45 }));
       windowMat = tracker.trackMat(
         new THREE.MeshStandardMaterial({ color: '#fde68a', emissive: '#f59e0b', emissiveIntensity: 0.3, roughness: 0.25 })
@@ -49,42 +58,35 @@ export function createShopElement(manifest: ElementManifest): ElementInstance {
 
       const group = new THREE.Group();
 
-      // 1. Stone floor plinth (bottom at y = 0)
       const plinth = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(3.6, 0.24, 3.6)), baseMat);
       plinth.position.set(0, 0.12, 0.1);
       group.add(plinth);
 
-      // 2. Main shop walls
       const body = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(3.2, 2.35, 2.5)), wallMat);
       body.position.set(0, 1.4, -0.35);
       group.add(body);
 
-      // Flat roof with timber overhang
       const roof = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(3.55, 0.22, 2.85)), woodMat);
       roof.position.set(0, 2.68, -0.35);
       group.add(roof);
 
-      // 3. Shop front window & arched door
       const shopWin = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(1.45, 1.05, 0.1)), windowMat);
       shopWin.position.set(0.55, 1.42, 0.92);
       const door = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(0.8, 1.75, 0.12)), woodMat);
       door.position.set(-0.92, 1.12, 0.92);
       group.add(shopWin, door);
 
-      // 4. Striped awning + wooden support posts
       const awning = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(3.35, 0.08, 1.05)), awningMat);
       awning.position.set(0, 2.18, 1.38);
       awning.rotation.x = 0.25;
       group.add(awning);
 
-      // 5. Signboard on roof facade
       const signBack = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(2.2, 0.64, 0.12)), woodMat);
       signBack.position.set(0, 3.12, 0.95);
       const signFace = new THREE.Mesh(tracker.trackGeo(new THREE.PlaneGeometry(2.05, 0.54)), signMat);
       signFace.position.set(0, 3.12, 1.02);
       group.add(signBack, signFace);
 
-      // 6. Outdoor display stall + colorful merchandise crates/jars
       const stallTable = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(1.5, 0.65, 0.65)), woodMat);
       stallTable.position.set(0.55, 0.56, 1.35);
       group.add(stallTable);
@@ -99,7 +101,6 @@ export function createShopElement(manifest: ElementManifest): ElementInstance {
         group.add(jar);
       });
 
-      // 7. Hanging lantern
       lanternGroup = new THREE.Group();
       lanternGroup.position.set(-1.35, 2.02, 1.45);
       const cord = new THREE.Mesh(tracker.trackGeo(new THREE.CylinderGeometry(0.02, 0.02, 0.24, 6)), woodMat);
@@ -121,6 +122,7 @@ export function createShopElement(manifest: ElementManifest): ElementInstance {
     },
 
     update(_deltaSeconds: number, elapsedSeconds: number, env: EnvironmentUpdateState): void {
+      if (tracker.isDisposed()) return;
       if (lanternGroup) {
         lanternGroup.rotation.z = Math.sin(elapsedSeconds * 1.7) * 0.08;
       }
@@ -129,6 +131,9 @@ export function createShopElement(manifest: ElementManifest): ElementInstance {
     },
 
     dispose(): void {
+      windowMat = null;
+      lanternMat = null;
+      lanternGroup = null;
       tracker.disposeAll();
       root.clear();
     },
@@ -138,3 +143,70 @@ export function createShopElement(manifest: ElementManifest): ElementInstance {
     },
   };
 }
+
+const shopDefinition: ElementModuleDefinition = {
+  type: 'shop',
+  label: 'Market Shop',
+  description:
+    'Boutique bazaar stall with striped awning, display counter, colorful goods, and painted signboard.',
+  defaultVariant: 'bazaar',
+  variants: ['bazaar', 'studio', 'bakery'],
+  defaultFootprint: { width: 4.8, depth: 4.6 },
+  defaultColor: '#d2b89a',
+  defaultAccentColor: '#b45309',
+  instances: [
+    {
+      id: 'shop-north-001',
+      name: 'Saffron & Silk',
+      region: 'north',
+      neighborhood: 'north-market',
+      variant: 'bazaar',
+      color: '#dec5a4',
+      accentColor: '#b45309',
+      source: 'Market Square spice boutique',
+    },
+    {
+      id: 'shop-north-002',
+      name: 'Academy Books',
+      region: 'north',
+      neighborhood: 'north-school',
+      variant: 'studio',
+      color: '#cbd5e1',
+      accentColor: '#334155',
+      source: 'Academy District bookshop',
+    },
+    {
+      id: 'shop-south-001',
+      name: 'Atelier Azure',
+      region: 'south',
+      neighborhood: 'south-artists',
+      variant: 'studio',
+      color: '#e6d3bd',
+      accentColor: '#1d4ed8',
+      source: 'Artists Quarter gallery shop',
+    },
+    {
+      id: 'shop-south-002',
+      name: 'Harbor Chandlery',
+      region: 'south',
+      neighborhood: 'south-port',
+      variant: 'bazaar',
+      color: '#cbd5e1',
+      accentColor: '#0369a1',
+      source: 'Harbor Port maritime outfitter',
+    },
+    {
+      id: 'shop-north-003',
+      name: 'Citadel Brassworks',
+      region: 'north',
+      neighborhood: 'north-castle',
+      variant: 'bazaar',
+      color: '#d6c7b2',
+      accentColor: '#92400e',
+      source: 'Castle Quarter artisan shop',
+    },
+  ],
+  create: createShopElement,
+};
+
+export default shopDefinition;

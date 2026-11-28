@@ -1,12 +1,19 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import { ElementInstance, ElementManifest } from '../api/APIContract';
 import { WorldAPI } from '../api/WorldAPI';
 import { Core } from './Core';
 
 function createMockElement(
   manifest: ElementManifest,
-  options?: { throwOnBuild?: boolean; onDispose?: () => void }
+  options?: {
+    throwOnBuild?: boolean;
+    onDispose?: () => void;
+    onUpdate?: () => void;
+    onInteract?: (action: string) => void;
+  }
 ): ElementInstance {
   return {
     id: manifest.id,
@@ -15,6 +22,12 @@ function createMockElement(
         throw new Error('Simulated plugin build failure');
       }
       return { mockRenderableFor: manifest.id };
+    },
+    update() {
+      options?.onUpdate?.();
+    },
+    onInteract(action) {
+      options?.onInteract?.(action);
     },
     dispose() {
       options?.onDispose?.();
@@ -50,13 +63,160 @@ test('Core accepts valid element through WorldAPI, assigns slot, and removes cle
   // Duplicate ID must be rejected
   const dupRes = WorldAPI.submit(manifest);
   assert.equal(dupRes.ok, false);
-  assert.equal(dupRes.data?.stageReached, 'REJECT');
+  assert.equal(dupRes.data?.stageReached, 'REJECTED');
 
-  // Removal triggers CLEANUP and frees slot
+  // Removal triggers cleanup and frees slot
   const removeRes = WorldAPI.remove(manifest.id);
   assert.equal(removeRes.ok, true);
   assert.equal(disposed, true);
   assert.equal(Core.registry.has(manifest.id), false);
+});
+
+test('Core disable/enable stops updates & interactions, disposes resources, and re-enables cleanly', () => {
+  let updateCalls = 0;
+  let interactCalls = 0;
+  let disposeCalls = 0;
+  let unmountedCount = 0;
+  let mountedCount = 0;
+
+  Core.attachSceneAdapter({
+    mountObject: () => {
+      mountedCount += 1;
+    },
+    unmountObject: () => {
+      unmountedCount += 1;
+    },
+  });
+
+  const manifest: ElementManifest = {
+    id: 'unit-disable-enable-01',
+    type: 'pavilion',
+    name: 'Toggle Pavilion',
+    region: 'north',
+    neighborhood: 'north-castle',
+    implementation: (m) =>
+      createMockElement(m, {
+        onUpdate: () => {
+          updateCalls += 1;
+        },
+        onInteract: () => {
+          interactCalls += 1;
+        },
+        onDispose: () => {
+          disposeCalls += 1;
+        },
+      }),
+  };
+
+  const res = WorldAPI.submit(manifest);
+  assert.equal(res.ok, true);
+  assert.equal(mountedCount, 1);
+
+  Core.tick(0.016, 1, { isNight: false, nightFactor: 0 });
+  assert.equal(updateCalls, 1);
+
+  const updateSettingsWhileActive = WorldAPI.updateElement(manifest.id, { color: '#ffffff' });
+  assert.equal(updateSettingsWhileActive.ok, true);
+  assert.equal(interactCalls, 1);
+
+  // Disable: must unmount, dispose, and block updates/interactions/duplicate submissions
+  const disableRes = WorldAPI.disable(manifest.id);
+  assert.equal(disableRes.ok, true);
+  assert.equal(disableRes.data?.stage, 'DISABLED');
+  assert.equal(disableRes.data?.active, false);
+  assert.equal(unmountedCount, 1);
+  assert.equal(disposeCalls, 1);
+
+  Core.tick(0.016, 2, { isNight: false, nightFactor: 0 });
+  assert.equal(updateCalls, 1); // Did NOT increment while disabled
+
+  const updateWhileDisabled = WorldAPI.updateElement(manifest.id, { color: '#000000' });
+  assert.equal(updateWhileDisabled.ok, false);
+  assert.equal(interactCalls, 1);
+
+  const dupWhileDisabled = WorldAPI.submit(manifest);
+  assert.equal(dupWhileDisabled.ok, false);
+  assert.equal(dupWhileDisabled.data?.stageReached, 'REJECTED');
+
+  // Re-enable: creates fresh instance in same slot and resumes ticks
+  const enableRes = WorldAPI.enable(manifest.id);
+  assert.equal(enableRes.ok, true);
+  assert.equal(enableRes.data?.stage, 'ACTIVE');
+  assert.equal(enableRes.data?.active, true);
+  assert.equal(mountedCount, 2);
+
+  Core.tick(0.016, 3, { isNight: false, nightFactor: 0 });
+  assert.equal(updateCalls, 2);
+
+  // Final cleanup
+  assert.equal(WorldAPI.remove(manifest.id).ok, true);
+  Core.detachSceneAdapter();
+});
+
+test('Core replace stops & disposes old instance, activates new instance, and rolls back on failure', () => {
+  let v1Updates = 0;
+  let v1Disposed = false;
+  let v2Updates = 0;
+  let v2Disposed = false;
+
+  const v1: ElementManifest = {
+    id: 'unit-replace-01',
+    type: 'shop',
+    name: 'Shop v1',
+    region: 'north',
+    neighborhood: 'north-market',
+    implementation: (m) =>
+      createMockElement(m, {
+        onUpdate: () => {
+          v1Updates += 1;
+        },
+        onDispose: () => {
+          v1Disposed = true;
+        },
+      }),
+  };
+
+  assert.equal(WorldAPI.submit(v1).ok, true);
+  Core.tick(0.016, 1, { isNight: false, nightFactor: 0 });
+  assert.equal(v1Updates, 1);
+
+  // Failed replacement must roll back and leave v1 active
+  const brokenV2: ElementManifest = {
+    ...v1,
+    name: 'Broken Shop v2',
+    implementation: (m) => createMockElement(m, { throwOnBuild: true }),
+  };
+  const failedReplace = WorldAPI.replace(brokenV2);
+  assert.equal(failedReplace.ok, false);
+  assert.equal(v1Disposed, false);
+  assert.equal(Core.registry.get(v1.id)?.manifest.name, 'Shop v1');
+
+  // Valid replacement must dispose v1 and stop v1 updates
+  const v2: ElementManifest = {
+    ...v1,
+    name: 'Shop v2',
+    implementation: (m) =>
+      createMockElement(m, {
+        onUpdate: () => {
+          v2Updates += 1;
+        },
+        onDispose: () => {
+          v2Disposed = true;
+        },
+      }),
+  };
+
+  const okReplace = WorldAPI.replace(v2);
+  assert.equal(okReplace.ok, true);
+  assert.equal(v1Disposed, true);
+  assert.equal(Core.registry.get(v1.id)?.manifest.name, 'Shop v2');
+
+  Core.tick(0.016, 2, { isNight: false, nightFactor: 0 });
+  assert.equal(v1Updates, 1); // Old instance MUST NOT keep ticking
+  assert.equal(v2Updates, 1); // Only new instance ticks
+
+  assert.equal(WorldAPI.remove(v1.id).ok, true);
+  assert.equal(v2Disposed, true);
 });
 
 test('Core strictly rejects protected bridge zone and coordinate override attempts', () => {
@@ -80,7 +240,7 @@ test('Core strictly rejects protected bridge zone and coordinate override attemp
     name: 'Illegal Bridge Coords House',
     region: 'south',
     neighborhood: 'south-palms',
-    requestedCoordinates: { x: -46, z: 2 }, // inside bridge-west
+    requestedCoordinates: { x: -46, z: 2 },
     implementation: (m) => createMockElement(m),
   });
 
@@ -88,7 +248,7 @@ test('Core strictly rejects protected bridge zone and coordinate override attemp
   assert.match(bridgeCoordsAttempt.error?.reason ?? '', /bridge exclusion violation/i);
 });
 
-test('Core rejects North/South region-neighborhood mismatch', () => {
+test('Core rejects North/South region-neighborhood mismatch and invalid neighborhood', () => {
   const mismatch = WorldAPI.submit({
     id: 'unit-mismatch-01',
     type: 'house',
@@ -99,8 +259,20 @@ test('Core rejects North/South region-neighborhood mismatch', () => {
   });
 
   assert.equal(mismatch.ok, false);
-  assert.equal(mismatch.error?.stage, 'Validation');
+  assert.equal(mismatch.error?.category, 'Validation rejection');
   assert.match(mismatch.error?.reason ?? '', /does not belong to region/i);
+
+  const unknownNeighborhood = WorldAPI.submit({
+    id: 'unit-unknown-nb-01',
+    type: 'house',
+    name: 'Unknown Neighborhood House',
+    region: 'north',
+    neighborhood: 'north-atlantis' as never,
+    implementation: (m) => createMockElement(m),
+  });
+
+  assert.equal(unknownNeighborhood.ok, false);
+  assert.equal(unknownNeighborhood.error?.category, 'Validation rejection');
 });
 
 test('Core rolls back slot and calls dispose() when element build throws', () => {
@@ -123,8 +295,23 @@ test('Core rolls back slot and calls dispose() when element build throws', () =>
   });
 
   assert.equal(broken.ok, false);
-  assert.equal(broken.error?.stage, 'Element initialization');
+  assert.equal(broken.error?.category, 'Initialization error');
   assert.equal(disposedOnRollback, true);
   assert.equal(Core.registry.count(), beforeCount);
   assert.equal(Core.placement.getPlacement('unit-broken-01'), undefined);
+});
+
+test('API, Kernel, and Assist layers contain zero Three.js imports', () => {
+  const dirs = ['src/api', 'src/kernel', 'src/assist'];
+  for (const dir of dirs) {
+    for (const file of fs.readdirSync(dir)) {
+      if (!file.endsWith('.ts') || file.endsWith('.test.ts')) continue;
+      const content = fs.readFileSync(path.join(dir, file), 'utf-8');
+      assert.equal(
+        /from\s+['"]three/.test(content),
+        false,
+        `Forbidden Three.js import found in ${dir}/${file}`
+      );
+    }
+  }
 });

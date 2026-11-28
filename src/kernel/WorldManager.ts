@@ -29,9 +29,8 @@ export class WorldManager {
 
   public attachSceneAdapter(adapter: SceneMountAdapter): void {
     this.adapter = adapter;
-    // Mount any elements that were accepted prior to renderer attachment (e.g. early hydration)
     for (const rec of this.registry.values()) {
-      if (rec.active && rec.renderableHandle) {
+      if (rec.active && rec.stage === 'ACTIVE' && rec.renderableHandle) {
         this.adapter.mountObject(
           rec.manifest.id,
           rec.renderableHandle,
@@ -48,7 +47,6 @@ export class WorldManager {
 
   public mountRenderable(record: RegisteredElementRecord): void {
     if (!this.adapter) {
-      // Headless / pre-mount mode: element stays registered and mounts once adapter attaches
       return;
     }
     this.adapter.mountObject(
@@ -76,9 +74,8 @@ export class WorldManager {
   ): void {
     const clampedDelta = Math.min(deltaSeconds, 0.1);
     for (const rec of this.registry.values()) {
-      if (!rec.active || !rec.instance.update) continue;
+      if (!rec.active || rec.stage !== 'ACTIVE' || !rec.instance.update) continue;
 
-      // Distance-based optimization for large worlds: skip distant ambient updates when far away
       let dist = 0;
       if (cameraPos) {
         const dx = rec.placement.position.x - cameraPos.x;
@@ -90,17 +87,17 @@ export class WorldManager {
       }
 
       try {
-        rec.stage = 'UPDATE';
         rec.instance.update(clampedDelta, elapsedSeconds, {
           ...env,
           cameraDistance: dist,
         });
-        rec.stage = 'ACTIVE';
       } catch (err) {
         this.errors.fromUnknown(err, {
           elementId: rec.manifest.id,
+          filename: rec.manifest.metadata?.filename,
           module: `Element:${rec.manifest.type}`,
           stage: 'Update',
+          category: 'Update error',
           severity: 'warning',
           fallbackReason: 'Element update loop threw an exception; update isolated.',
         });

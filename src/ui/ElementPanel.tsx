@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Crosshair, Search, Trash2 } from 'lucide-react';
+import { Crosshair, PauseCircle, PlayCircle, Search, Trash2 } from 'lucide-react';
 import { ElementSummary, NeighborhoodInfo, RegionId } from '../api/APIContract';
 
 interface ElementPanelProps {
@@ -8,6 +8,8 @@ interface ElementPanelProps {
   selectedElementId: string | null;
   onSelectElement: (element: ElementSummary) => void;
   onFocusElement: (element: ElementSummary) => void;
+  onDisableElement: (elementId: string) => void;
+  onEnableElement: (elementId: string) => void;
   onRemoveElement: (elementId: string) => void;
 }
 
@@ -17,6 +19,8 @@ export const ElementPanel: React.FC<ElementPanelProps> = ({
   selectedElementId,
   onSelectElement,
   onFocusElement,
+  onDisableElement,
+  onEnableElement,
   onRemoveElement,
 }) => {
   const [search, setSearch] = useState('');
@@ -62,7 +66,7 @@ export const ElementPanel: React.FC<ElementPanelProps> = ({
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search by name, ID, type, or neighborhood..."
-            aria-label="Search active world elements"
+            aria-label="Search world elements"
             className="w-full h-10 pl-9 pr-3 rounded-lg bg-slate-950 border border-slate-700 text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-amber-500"
           />
         </div>
@@ -93,7 +97,7 @@ export const ElementPanel: React.FC<ElementPanelProps> = ({
         </select>
 
         <span className="text-xs text-slate-400 font-mono-tabular whitespace-nowrap px-1">
-          {filtered.length} of {elements.length} active
+          {filtered.length} of {elements.length} managed
         </span>
       </div>
 
@@ -101,7 +105,7 @@ export const ElementPanel: React.FC<ElementPanelProps> = ({
       <div className="max-h-52 overflow-y-auto world-scroll divide-y divide-slate-800/80 border border-slate-800 rounded-lg bg-slate-950/70">
         {filtered.length === 0 ? (
           <div className="py-8 px-4 text-center text-sm text-slate-400">
-            No active elements match your filters. Submit a new element in the Assist Hub tab.
+            No elements match your filters. Submit a new element in the Assist Hub tab.
           </div>
         ) : (
           filtered.map((el) => {
@@ -119,15 +123,21 @@ export const ElementPanel: React.FC<ElementPanelProps> = ({
                   className="flex-1 text-left min-w-0 focus:outline-none"
                 >
                   <div className="flex items-center gap-2">
-                    <span className="text-sm font-medium text-slate-100 truncate">
+                    <span className={`text-sm font-medium truncate ${el.active ? 'text-slate-100' : 'text-slate-400'}`}>
                       {el.name}
                     </span>
-                    <span className="text-xs text-amber-400 font-mono-tabular shrink-0">
+                    <span
+                      className={`text-xs font-mono-tabular shrink-0 ${
+                        el.active ? 'text-amber-400' : 'text-slate-500'
+                      }`}
+                    >
                       {el.stage}
                     </span>
                   </div>
                   <div className="text-xs text-slate-400 truncate mt-0.5 font-mono-tabular">
-                    {el.id} · {el.type} · {neighborhoodLabels.get(el.neighborhood) || el.neighborhood} · ({el.placement.position.x.toFixed(1)}, {el.placement.position.z.toFixed(1)})
+                    <span>{el.id} · {el.type} · </span>
+                    <bdi>{neighborhoodLabels.get(el.neighborhood) || el.neighborhood}</bdi>
+                    <span dir="ltr"> · ({el.placement.position.x.toFixed(1)}, {el.placement.position.z.toFixed(1)})</span>
                   </div>
                 </button>
 
@@ -141,6 +151,27 @@ export const ElementPanel: React.FC<ElementPanelProps> = ({
                     <Crosshair className="w-3.5 h-3.5" />
                     Focus
                   </button>
+                  {el.active ? (
+                    <button
+                      type="button"
+                      onClick={() => onDisableElement(el.id)}
+                      aria-label={`Disable ${el.name}`}
+                      className="h-9 px-2.5 rounded-md bg-slate-800 hover:bg-slate-700 text-amber-300 text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
+                    >
+                      <PauseCircle className="w-3.5 h-3.5" />
+                      Disable
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => onEnableElement(el.id)}
+                      aria-label={`Enable ${el.name}`}
+                      className="h-9 px-2.5 rounded-md bg-emerald-950/70 hover:bg-emerald-900 border border-emerald-700/50 text-emerald-200 text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
+                    >
+                      <PlayCircle className="w-3.5 h-3.5" />
+                      Enable
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => onRemoveElement(el.id)}

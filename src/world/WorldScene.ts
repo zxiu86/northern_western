@@ -95,6 +95,7 @@ export class WorldScene {
   private readonly envTexture: THREE.Texture;
 
   private readonly highlightRing: THREE.Mesh;
+  private highlightedElementId: string | null = null;
   private readonly contactShadowGeo: THREE.PlaneGeometry;
   private readonly contactShadowTex: THREE.CanvasTexture;
   private readonly contactShadowMat: THREE.MeshBasicMaterial;
@@ -266,6 +267,7 @@ export class WorldScene {
   }
 
   public highlightElement(elementId: string | null): void {
+    this.highlightedElementId = elementId;
     if (!elementId) {
       this.highlightRing.visible = false;
       return;
@@ -331,13 +333,22 @@ export class WorldScene {
     const entry = this.mounted.get(elementId);
     if (!entry) return;
 
+    entry.animatingRise = false;
     this.elementsRoot.remove(entry.wrapper);
     const idx = this.pickables.indexOf(entry.content);
     if (idx !== -1) this.pickables.splice(idx, 1);
+
+    entry.content.traverse((child) => {
+      if (child.userData.elementId === elementId) {
+        delete child.userData.elementId;
+      }
+    });
+
     entry.wrapper.clear();
     this.mounted.delete(elementId);
 
-    if (this.highlightRing.visible) {
+    if (this.highlightedElementId === elementId) {
+      this.highlightedElementId = null;
       this.highlightRing.visible = false;
     }
   }

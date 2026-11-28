@@ -1,14 +1,31 @@
-import { ErrorSeverity, ErrorStage, WorldErrorRecord } from '../api/APIContract';
+import { ErrorCategory, ErrorSeverity, ErrorStage, WorldErrorRecord } from '../api/APIContract';
 
 export interface ErrorInput {
   elementId?: string;
+  filename?: string;
   module: string;
   stage: ErrorStage;
+  category?: ErrorCategory;
   reason: string;
   stack?: string;
   location?: string;
   severity?: ErrorSeverity;
 }
+
+const STAGE_TO_CATEGORY: Record<ErrorStage, ErrorCategory> = {
+  Discovery: 'Discovery error',
+  'Module import': 'Module import error',
+  Contract: 'Contract error',
+  Assist: 'Contract error',
+  API: 'API submission error',
+  Validation: 'Validation rejection',
+  Placement: 'Placement error',
+  'Element initialization': 'Initialization error',
+  Mount: 'Mount error',
+  Runtime: 'Runtime error',
+  Update: 'Update error',
+  Cleanup: 'Cleanup error',
+};
 
 export class ErrorSystem {
   private errors: WorldErrorRecord[] = [];
@@ -20,8 +37,10 @@ export class ErrorSystem {
     const entry: WorldErrorRecord = {
       id: `ERR-${String(this.sequence).padStart(4, '0')}`,
       elementId: input.elementId,
+      filename: input.filename,
       module: input.module,
       stage: input.stage,
+      category: input.category ?? STAGE_TO_CATEGORY[input.stage] ?? 'Runtime error',
       reason: input.reason,
       stack: input.stack,
       location: input.location ?? this.extractLocation(input.stack),
@@ -34,16 +53,21 @@ export class ErrorSystem {
       this.errors.length = this.maxEntries;
     }
 
-    const prefix = `[WorldEngine:${entry.stage}${entry.elementId ? `:${entry.elementId}` : ''}]`;
+    const prefix = `[WorldEngine:${entry.category}${entry.elementId ? `:${entry.elementId}` : ''}]`;
     if (entry.severity === 'error') {
       console.error(`${prefix} ${entry.reason}`, {
         id: entry.id,
         module: entry.module,
+        filename: entry.filename,
         location: entry.location,
         stack: entry.stack,
       });
     } else if (entry.severity === 'warning') {
-      console.warn(`${prefix} ${entry.reason}`, { id: entry.id, module: entry.module });
+      console.warn(`${prefix} ${entry.reason}`, {
+        id: entry.id,
+        module: entry.module,
+        filename: entry.filename,
+      });
     } else {
       console.info(`${prefix} ${entry.reason}`);
     }

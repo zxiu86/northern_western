@@ -10,7 +10,7 @@
  *   pure data abstractions so the rendering engine can evolve independently.
  */
 
-export const WORLD_API_VERSION = '1.2.0';
+export const WORLD_API_VERSION = '2.0.0';
 
 export type RegionId = 'north' | 'south';
 
@@ -27,24 +27,25 @@ export type NeighborhoodId =
 export type BridgeId = 'bridge-west' | 'bridge-center' | 'bridge-east';
 
 export type LifecycleStage =
-  | 'CREATE'
-  | 'PREPARE'
-  | 'ASSIST'
-  | 'SUBMIT'
-  | 'API'
-  | 'VALIDATE'
-  | 'RESOLVE'
-  | 'ACCEPT'
-  | 'REJECT'
-  | 'BUILD'
-  | 'INITIALIZE'
-  | 'MOUNT'
+  | 'DISCOVERED'
+  | 'LOADED'
+  | 'READY'
+  | 'SUBMITTING'
+  | 'VALIDATING'
+  | 'REJECTED'
+  | 'ACCEPTED'
+  | 'INITIALIZING'
+  | 'MOUNTED'
   | 'ACTIVE'
-  | 'UPDATE'
-  | 'REMOVE'
-  | 'CLEANUP';
+  | 'DISABLED'
+  | 'REMOVING'
+  | 'REMOVED'
+  | 'FAILED';
 
 export type ErrorStage =
+  | 'Discovery'
+  | 'Module import'
+  | 'Contract'
   | 'Assist'
   | 'API'
   | 'Validation'
@@ -55,13 +56,28 @@ export type ErrorStage =
   | 'Update'
   | 'Cleanup';
 
+export type ErrorCategory =
+  | 'Discovery error'
+  | 'Module import error'
+  | 'Contract error'
+  | 'API submission error'
+  | 'Validation rejection'
+  | 'Placement error'
+  | 'Initialization error'
+  | 'Mount error'
+  | 'Runtime error'
+  | 'Update error'
+  | 'Cleanup error';
+
 export type ErrorSeverity = 'error' | 'warning' | 'info';
 
 export interface WorldErrorRecord {
   id: string;
   elementId?: string;
+  filename?: string;
   module: string;
   stage: ErrorStage;
+  category: ErrorCategory;
   reason: string;
   stack?: string;
   location?: string;
@@ -95,6 +111,8 @@ export interface ElementMetadata {
   version?: string;
   tags?: string[];
   followerName?: string;
+  filename?: string;
+  language?: 'ts' | 'js';
   [key: string]: unknown;
 }
 
@@ -139,7 +157,7 @@ export interface ElementContext {
 
 /**
  * Self-contained element runtime instance.
- * `build()` returns an opaque renderable handle managed by the Core's
+ * `build()` returns an opaque renderable handle managed by Core's
  * WorldManager adapter—never typed as a Three.js class in the public API.
  */
 export interface ElementInstance {
@@ -148,11 +166,64 @@ export interface ElementInstance {
   mount?: (context: ElementContext) => void;
   update?: (deltaSeconds: number, elapsedSeconds: number, env: EnvironmentUpdateState) => void;
   onInteract?: (action: string) => void;
+  onDisable?: () => void;
   dispose: () => void;
   getStats?: () => { meshCount?: number; triangleEstimate?: number };
 }
 
 export type ElementFactory = (manifest: ElementManifest) => ElementInstance;
+
+export interface ElementSeedBlueprint {
+  id?: string;
+  name: string;
+  region: RegionId;
+  neighborhood: NeighborhoodId;
+  variant?: string;
+  color?: string;
+  accentColor?: string;
+  size?: 'small' | 'medium' | 'large';
+  footprint?: FootprintSize;
+  source?: string;
+}
+
+/**
+ * Declarative module contract exported by element files in `src/elements/`.
+ * Supports both simple single-instance elements (`build` directly on export)
+ * and reusable parameterized plugins (`create` + optional `instances`).
+ */
+export interface ElementModuleDefinition {
+  id?: string;
+  type?: string;
+  name?: string;
+  label?: string;
+  description?: string;
+  region?: RegionId;
+  neighborhood?: NeighborhoodId;
+  variant?: string;
+  defaultVariant?: string;
+  variants?: string[];
+  footprint?: FootprintSize;
+  defaultFootprint?: FootprintSize;
+  color?: string;
+  defaultColor?: string;
+  accentColor?: string;
+  defaultAccentColor?: string;
+  size?: 'small' | 'medium' | 'large';
+  autoSpawn?: boolean;
+  requestedZone?: string;
+  requestedCoordinates?: { x: number; z: number };
+  instances?: ElementSeedBlueprint[];
+  animation?: ElementAnimationSettings;
+  interaction?: ElementInteractionSettings;
+  create?: ElementFactory;
+  build?: (context: ElementContext) => unknown;
+  mount?: (context: ElementContext) => void;
+  update?: (deltaSeconds: number, elapsedSeconds: number, env: EnvironmentUpdateState) => void;
+  onInteract?: (action: string) => void;
+  onDisable?: () => void;
+  dispose?: () => void;
+  getStats?: () => { meshCount?: number; triangleEstimate?: number };
+}
 
 export interface ElementManifest {
   id: string;
@@ -251,6 +322,7 @@ export interface WorldSnapshot {
   errors: WorldErrorRecord[];
   stats: {
     totalActive: number;
+    totalDisabled: number;
     northCount: number;
     southCount: number;
     totalTriangles: number;
@@ -262,6 +334,9 @@ export type WorldChangeListener = (snapshot: WorldSnapshot) => void;
 
 export interface CoreReceiver {
   ingestSubmission: (manifest: ElementManifest) => APIResponse<SubmissionReceipt>;
+  replaceElement: (manifest: ElementManifest) => APIResponse<SubmissionReceipt>;
+  disableElement: (elementId: string) => APIResponse<ElementSummary>;
+  enableElement: (elementId: string) => APIResponse<ElementSummary>;
   removeElement: (elementId: string) => APIResponse<{ removedId: string }>;
   updateElementSettings: (
     elementId: string,
@@ -273,5 +348,7 @@ export interface CoreReceiver {
   getErrors: () => WorldErrorRecord[];
   getSnapshot: () => WorldSnapshot;
   subscribe: (listener: WorldChangeListener) => () => void;
-  recordExternalError: (error: Omit<WorldErrorRecord, 'id' | 'timestamp'>) => WorldErrorRecord;
+  recordExternalError: (
+    error: Omit<WorldErrorRecord, 'id' | 'timestamp' | 'category'> & { category?: ErrorCategory }
+  ) => WorldErrorRecord;
 }

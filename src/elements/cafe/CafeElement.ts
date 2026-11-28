@@ -1,5 +1,11 @@
 import * as THREE from 'three';
-import { ElementContext, ElementInstance, ElementManifest, EnvironmentUpdateState } from '../../api/APIContract';
+import {
+  ElementContext,
+  ElementInstance,
+  ElementManifest,
+  ElementModuleDefinition,
+  EnvironmentUpdateState,
+} from '../../api/APIContract';
 import {
   ElementResourceTracker,
   createPlasterBumpTexture,
@@ -11,9 +17,9 @@ import {
 /**
  * CafeElement — Self-Contained Architectural Cafe Plugin
  * ---------------------------------------------------------------------------
- * Demonstrates a complete plugin owning its geometry, procedural textures,
- * visible interior furnishings, outdoor seating patio, animated lantern &
- * rising steam wisps, day/night lighting response, and clean disposal.
+ * Auto-discovered by Assist from `src/elements/`.
+ * Owns its metadata, seed instances, Three.js geometry, procedural textures,
+ * visible interior furnishings, animations, and complete resource cleanup.
  */
 export function createCafeElement(manifest: ElementManifest): ElementInstance {
   const tracker = new ElementResourceTracker();
@@ -41,10 +47,15 @@ export function createCafeElement(manifest: ElementManifest): ElementInstance {
       const bumpMap = tracker.trackTex(createPlasterBumpTexture());
       const awningTex = tracker.trackTex(createStripedAwningTexture(accentHex, '#fef3c7'));
       const signTex = tracker.trackTex(
-        createSignTexture(ctx.name, ctx.variant === 'waterfront' ? 'CORNICHE ROASTERY' : 'ARTISAN COFFEE', '#261810', '#fef3c7', '#f59e0b')
+        createSignTexture(
+          ctx.name,
+          ctx.variant === 'waterfront' ? 'CORNICHE ROASTERY' : 'ARTISAN COFFEE',
+          '#261810',
+          '#fef3c7',
+          '#f59e0b'
+        )
       );
 
-      // Materials (varied roughness >= 0.25 between adjacent parts)
       const plinthMat = tracker.trackMat(
         new THREE.MeshStandardMaterial({ color: '#6b6761', roughness: 0.9, metalness: 0.05, bumpMap, bumpScale: 0.03 })
       );
@@ -102,17 +113,14 @@ export function createCafeElement(manifest: ElementManifest): ElementInstance {
 
       const buildingGroup = new THREE.Group();
 
-      // 1. Stone Plinth & Terrace Deck (bottom at y=0)
       const plinth = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(4.6, 0.3, 4.8)), plinthMat);
       plinth.position.set(0, 0.15, 0.3);
       buildingGroup.add(plinth);
 
-      // Wooden outdoor patio deck in front (+Z is front facing street/river)
       const deck = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(4.4, 0.14, 1.8)), woodMat);
       deck.position.set(0, 0.23, 1.85);
       buildingGroup.add(deck);
 
-      // 2. Main Cafe Structural Walls (recessed open front bay for visible interior)
       const backWall = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(4.2, 2.6, 0.25)), wallMat);
       backWall.position.set(0, 1.6, -1.75);
       buildingGroup.add(backWall);
@@ -125,7 +133,6 @@ export function createCafeElement(manifest: ElementManifest): ElementInstance {
       rightWall.position.set(1.97, 1.6, -0.45);
       buildingGroup.add(rightWall);
 
-      // Front facade pillars + lintel framing entrance & storefront window
       const frontPillarL = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(0.32, 2.6, 0.28)), wallMat);
       frontPillarL.position.set(-1.94, 1.6, 0.88);
       buildingGroup.add(frontPillarL);
@@ -142,18 +149,15 @@ export function createCafeElement(manifest: ElementManifest): ElementInstance {
       frontLintel.position.set(0, 2.62, 0.88);
       buildingGroup.add(frontLintel);
 
-      // Lower sill wall beneath large storefront window
       const windowSill = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(2.3, 0.68, 0.24)), woodMat);
       windowSill.position.set(0.68, 0.64, 0.88);
       buildingGroup.add(windowSill);
 
-      // Transparent glass storefront window (showing interior!)
       const storeWindow = new THREE.Mesh(tracker.trackGeo(new THREE.PlaneGeometry(2.2, 1.38)), glassMat);
       storeWindow.position.set(0.68, 1.66, 0.9);
       storeWindow.renderOrder = 2;
       buildingGroup.add(storeWindow);
 
-      // Side glowing arched/rectangular windows
       const sideWinGeo = tracker.trackGeo(new THREE.BoxGeometry(0.08, 1.1, 1.2));
       const sideWinL = new THREE.Mesh(sideWinGeo, windowEmissiveMat);
       sideWinL.position.set(-2.08, 1.65, -0.45);
@@ -163,7 +167,6 @@ export function createCafeElement(manifest: ElementManifest): ElementInstance {
       sideWinR.position.set(2.08, 1.65, -0.45);
       buildingGroup.add(sideWinR);
 
-      // 3. Visible Interior Details (counter, espresso machine, warm hanging glow, indoor tables)
       const interiorFloor = new THREE.Mesh(
         tracker.trackGeo(new THREE.BoxGeometry(3.8, 0.08, 2.6)),
         tracker.trackMat(new THREE.MeshStandardMaterial({ color: '#8f6b4a', roughness: 0.7 }))
@@ -171,22 +174,18 @@ export function createCafeElement(manifest: ElementManifest): ElementInstance {
       interiorFloor.position.set(0, 0.32, -0.42);
       buildingGroup.add(interiorFloor);
 
-      // Espresso Bar Counter
       const counter = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(1.9, 0.9, 0.65)), woodMat);
       counter.position.set(0.55, 0.78, -1.05);
       buildingGroup.add(counter);
 
-      // Espresso machine on counter
       const espressoBody = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(0.55, 0.42, 0.4)), brassMat);
       espressoBody.position.set(0.75, 1.44, -1.05);
       buildingGroup.add(espressoBody);
 
-      // Warm glowing interior back-bar light strip
       const interiorGlowBar = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(2.4, 0.16, 0.12)), windowEmissiveMat);
       interiorGlowBar.position.set(0.4, 2.15, -1.55);
       buildingGroup.add(interiorGlowBar);
 
-      // Indoor Table + 2 Chairs visible through storefront glass
       const indoorTableTop = new THREE.Mesh(tracker.trackGeo(new THREE.CylinderGeometry(0.38, 0.38, 0.06, 16)), woodMat);
       indoorTableTop.position.set(0.65, 1.0, 0.15);
       buildingGroup.add(indoorTableTop);
@@ -194,7 +193,6 @@ export function createCafeElement(manifest: ElementManifest): ElementInstance {
       indoorTableLeg.position.set(0.65, 0.66, 0.15);
       buildingGroup.add(indoorTableLeg);
 
-      // Animated Entrance Door (pivoted at jamb)
       const doorGroup = new THREE.Group();
       doorGroup.position.set(-1.76, 0.32, 0.88);
       doorMesh = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(1.0, 1.98, 0.08)), woodMat);
@@ -204,14 +202,12 @@ export function createCafeElement(manifest: ElementManifest): ElementInstance {
       doorGroup.add(doorMesh, doorGlass);
       buildingGroup.add(doorGroup);
 
-      // 4. Striped Slanted Awning
       const awningGeo = tracker.trackGeo(new THREE.BoxGeometry(4.15, 0.08, 1.15));
       const awning = new THREE.Mesh(awningGeo, awningMat);
       awning.position.set(0, 2.38, 1.45);
       awning.rotation.x = 0.28;
       buildingGroup.add(awning);
 
-      // 5. Roof Structure + Trim + Rooftop Signboard
       const roof = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(4.5, 0.28, 3.35)), roofMat);
       roof.position.set(0, 3.04, -0.45);
       buildingGroup.add(roof);
@@ -220,14 +216,12 @@ export function createCafeElement(manifest: ElementManifest): ElementInstance {
       parapet.position.set(0, 3.22, -0.45);
       buildingGroup.add(parapet);
 
-      // Rooftop Signboard
       const signBack = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(2.6, 0.78, 0.14)), woodMat);
       signBack.position.set(0, 3.68, 0.82);
       const signFace = new THREE.Mesh(tracker.trackGeo(new THREE.PlaneGeometry(2.44, 0.66)), signMat);
       signFace.position.set(0, 3.68, 0.9);
       buildingGroup.add(signBack, signFace);
 
-      // 6. Outdoor Patio Bistro Tables, Chairs & Umbrella
       const chairMat = tracker.trackMat(new THREE.MeshStandardMaterial({ color: accentHex, roughness: 0.55, metalness: 0.2 }));
       const tablePositions = [-1.15, 1.15];
       for (const tx of tablePositions) {
@@ -246,14 +240,12 @@ export function createCafeElement(manifest: ElementManifest): ElementInstance {
         }
       }
 
-      // Patio Umbrella over right table
       const pole = new THREE.Mesh(tracker.trackGeo(new THREE.CylinderGeometry(0.04, 0.04, 2.2, 8)), brassMat);
       pole.position.set(1.15, 1.4, 2.05);
       const canopy = new THREE.Mesh(tracker.trackGeo(new THREE.ConeGeometry(1.05, 0.45, 8)), awningMat);
       canopy.position.set(1.15, 2.48, 2.05);
       buildingGroup.add(pole, canopy);
 
-      // 7. Hanging Brass Lantern (animated sway)
       lanternPivot = new THREE.Group();
       lanternPivot.position.set(-1.32, 2.35, 1.25);
       const chain = new THREE.Mesh(tracker.trackGeo(new THREE.CylinderGeometry(0.02, 0.02, 0.26, 6)), brassMat);
@@ -265,7 +257,6 @@ export function createCafeElement(manifest: ElementManifest): ElementInstance {
       lanternPivot.add(chain, lanternCap, lanternGlobe);
       buildingGroup.add(lanternPivot);
 
-      // 8. Chimney & Animated Coffee Steam Wisps
       const chimney = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(0.45, 0.9, 0.45)), plinthMat);
       chimney.position.set(1.45, 3.6, -1.25);
       buildingGroup.add(chimney);
@@ -295,6 +286,7 @@ export function createCafeElement(manifest: ElementManifest): ElementInstance {
     },
 
     update(_deltaSeconds: number, elapsedSeconds: number, env: EnvironmentUpdateState): void {
+      if (tracker.isDisposed()) return;
       const speed = manifest.animation?.speed ?? 1;
       if (lanternPivot) {
         lanternPivot.rotation.z = Math.sin(elapsedSeconds * 1.9 * speed) * 0.09;
@@ -306,7 +298,6 @@ export function createCafeElement(manifest: ElementManifest): ElementInstance {
         doorMesh.parent.rotation.y += (targetAngle - doorMesh.parent.rotation.y) * 0.1;
       }
 
-      // Gentle rising steam wisps
       for (const wisp of steamWisps) {
         const t = ((elapsedSeconds * 0.45 * speed + wisp.phase) % 1 + 1) % 1;
         wisp.mesh.position.y = wisp.baseY + t * 1.1;
@@ -315,7 +306,6 @@ export function createCafeElement(manifest: ElementManifest): ElementInstance {
         wisp.mesh.scale.setScalar(s);
       }
 
-      // Day/Night emissive glow response
       const nightBoost = 0.3 + env.nightFactor * 1.35;
       if (windowEmissiveMat) windowEmissiveMat.emissiveIntensity = nightBoost;
       if (signMat) signMat.emissiveIntensity = 0.2 + env.nightFactor * 0.95;
@@ -323,12 +313,19 @@ export function createCafeElement(manifest: ElementManifest): ElementInstance {
     },
 
     onInteract(action: string): void {
+      if (tracker.isDisposed()) return;
       if (action === 'select' || action === 'toggle-door') {
         isDoorHovered = !isDoorHovered;
       }
     },
 
     dispose(): void {
+      lanternPivot = null;
+      doorMesh = null;
+      windowEmissiveMat = null;
+      signMat = null;
+      lanternBulbMat = null;
+      steamWisps.length = 0;
       tracker.disposeAll();
       root.clear();
     },
@@ -338,3 +335,54 @@ export function createCafeElement(manifest: ElementManifest): ElementInstance {
     },
   };
 }
+
+const cafeDefinition: ElementModuleDefinition = {
+  type: 'cafe',
+  label: 'Artisan Cafe',
+  description:
+    'Full cafe with storefront glazing, visible espresso bar interior, striped awning, patio seating, and swaying lantern.',
+  defaultVariant: 'waterfront',
+  variants: ['waterfront', 'courtyard', 'roastery'],
+  defaultFootprint: { width: 5.8, depth: 5.6 },
+  defaultColor: '#d8b48a',
+  defaultAccentColor: '#9a3412',
+  instances: [
+    {
+      id: 'cafe-south-001',
+      name: 'Corniche Roastery',
+      region: 'south',
+      neighborhood: 'south-cafes',
+      variant: 'waterfront',
+      color: '#d8b48a',
+      accentColor: '#9a3412',
+      size: 'large',
+      footprint: { width: 6.4, depth: 6.2 },
+      source: 'Initial South Cafes anchor landmark',
+    },
+    {
+      id: 'cafe-south-002',
+      name: 'Qahwa Al-Nakhil',
+      region: 'south',
+      neighborhood: 'south-cafes',
+      variant: 'courtyard',
+      color: '#e5ccb0',
+      accentColor: '#0f766e',
+      size: 'medium',
+      source: 'Second coffeehouse along South Cafes promenade',
+    },
+    {
+      id: 'cafe-north-001',
+      name: 'Citadel Espresso',
+      region: 'north',
+      neighborhood: 'north-market',
+      variant: 'roastery',
+      color: '#cbbba0',
+      accentColor: '#7c2d12',
+      size: 'medium',
+      source: 'North Market square cafe',
+    },
+  ],
+  create: createCafeElement,
+};
+
+export default cafeDefinition;

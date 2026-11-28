@@ -6,11 +6,14 @@ import {
   RegionId,
   SubmissionReceipt,
 } from '../api/APIContract';
-import { AssistPluginDescriptor } from '../assist/ElementRegistry';
-import { CustomElementSubmissionInput, FollowerRecord } from '../assist/ElementLoader';
+import {
+  CustomElementSubmissionInput,
+  DiscoveredPluginDescriptor,
+  FollowerRecord,
+} from '../assist/Assist';
 
 interface AssistPanelProps {
-  catalog: AssistPluginDescriptor[];
+  catalog: DiscoveredPluginDescriptor[];
   neighborhoods: NeighborhoodInfo[];
   receipts: SubmissionReceipt[];
   onSubmitElement: (input: CustomElementSubmissionInput) => SubmissionReceipt;
@@ -98,7 +101,7 @@ export const AssistPanel: React.FC<AssistPanelProps> = ({
               Submit Element via Assist to WorldAPI
             </h3>
             <span className="text-xs text-slate-400">
-              Registered plugins: {catalog.length}
+              Auto-discovered: {catalog.length}
             </span>
           </div>
 
@@ -117,7 +120,7 @@ export const AssistPanel: React.FC<AssistPanelProps> = ({
               >
                 {catalog.map((item) => (
                   <option key={item.type} value={item.type}>
-                    {item.label} ({item.type})
+                    {item.label} ({item.type} · .{item.language})
                   </option>
                 ))}
               </select>

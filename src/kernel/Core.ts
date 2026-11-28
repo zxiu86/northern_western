@@ -5,6 +5,7 @@ import {
   ElementSettings,
   ElementSummary,
   EnvironmentUpdateState,
+  ErrorCategory,
   GeographySnapshot,
   SubmissionReceipt,
   WORLD_API_VERSION,
@@ -81,6 +82,66 @@ export class WorldCore implements CoreReceiver {
     };
   }
 
+  public replaceElement(manifest: ElementManifest): APIResponse<SubmissionReceipt> {
+    const result = this.lifecycle.replace(manifest);
+    this.notifyListeners();
+
+    if (!result.ok) {
+      return {
+        apiVersion: WORLD_API_VERSION,
+        ok: false,
+        data: result.receipt,
+        error: result.error,
+      };
+    }
+
+    return {
+      apiVersion: WORLD_API_VERSION,
+      ok: true,
+      data: result.receipt,
+    };
+  }
+
+  public disableElement(elementId: string): APIResponse<ElementSummary> {
+    const result = this.lifecycle.disable(elementId);
+    this.notifyListeners();
+
+    const record = this.registry.get(elementId);
+    if (!result.ok || !record) {
+      return {
+        apiVersion: WORLD_API_VERSION,
+        ok: false,
+        error: result.error,
+      };
+    }
+
+    return {
+      apiVersion: WORLD_API_VERSION,
+      ok: true,
+      data: this.registry.toSummary(record),
+    };
+  }
+
+  public enableElement(elementId: string): APIResponse<ElementSummary> {
+    const result = this.lifecycle.enable(elementId);
+    this.notifyListeners();
+
+    const record = this.registry.get(elementId);
+    if (!result.ok || !record) {
+      return {
+        apiVersion: WORLD_API_VERSION,
+        ok: false,
+        error: result.error,
+      };
+    }
+
+    return {
+      apiVersion: WORLD_API_VERSION,
+      ok: true,
+      data: this.registry.toSummary(record),
+    };
+  }
+
   public removeElement(elementId: string): APIResponse<{ removedId: string }> {
     const result = this.lifecycle.remove(elementId);
     this.notifyListeners();
@@ -110,7 +171,22 @@ export class WorldCore implements CoreReceiver {
         elementId,
         module: 'src/kernel/Core.ts',
         stage: 'Update',
+        category: 'Update error',
         reason: `Cannot update "${elementId}": element not found in Core registry.`,
+      });
+      this.notifyListeners();
+      return { apiVersion: WORLD_API_VERSION, ok: false, error };
+    }
+
+    if (!record.active) {
+      const error = this.errors.record({
+        elementId,
+        filename: record.manifest.metadata?.filename,
+        module: 'src/kernel/Core.ts',
+        stage: 'Update',
+        category: 'Update error',
+        reason: `Cannot update "${elementId}": element is currently disabled.`,
+        severity: 'warning',
       });
       this.notifyListeners();
       return { apiVersion: WORLD_API_VERSION, ok: false, error };
@@ -133,6 +209,7 @@ export class WorldCore implements CoreReceiver {
         elementId,
         module: 'src/kernel/Core.ts',
         stage: 'API',
+        category: 'API submission error',
         reason: `Element "${elementId}" is not registered.`,
         severity: 'warning',
       });
@@ -162,7 +239,9 @@ export class WorldCore implements CoreReceiver {
     this.notifyListeners();
   }
 
-  public recordExternalError(error: Omit<WorldErrorRecord, 'id' | 'timestamp'>): WorldErrorRecord {
+  public recordExternalError(
+    error: Omit<WorldErrorRecord, 'id' | 'timestamp' | 'category'> & { category?: ErrorCategory }
+  ): WorldErrorRecord {
     const entry = this.errors.record(error);
     this.notifyListeners();
     return entry;
@@ -170,16 +249,23 @@ export class WorldCore implements CoreReceiver {
 
   public getSnapshot(): WorldSnapshot {
     const elements = this.registry.listSummaries();
+    let totalActive = 0;
+    let totalDisabled = 0;
     let northCount = 0;
     let southCount = 0;
     let totalTriangles = 0;
     let totalMeshes = 0;
 
     for (const el of elements) {
-      if (el.region === 'north') northCount += 1;
-      else southCount += 1;
-      totalTriangles += el.triangleEstimate;
-      totalMeshes += el.meshCount;
+      if (el.active) {
+        totalActive += 1;
+        if (el.region === 'north') northCount += 1;
+        else southCount += 1;
+        totalTriangles += el.triangleEstimate;
+        totalMeshes += el.meshCount;
+      } else {
+        totalDisabled += 1;
+      }
     }
 
     return {
@@ -188,7 +274,8 @@ export class WorldCore implements CoreReceiver {
       geography: this.getGeography(),
       errors: this.errors.list(),
       stats: {
-        totalActive: elements.length,
+        totalActive,
+        totalDisabled,
         northCount,
         southCount,
         totalTriangles,
@@ -222,6 +309,7 @@ export class WorldCore implements CoreReceiver {
         this.errors.fromUnknown(err, {
           module: 'src/kernel/Core.ts',
           stage: 'Runtime',
+          category: 'Runtime error',
           severity: 'warning',
           fallbackReason: 'Snapshot subscriber threw an error.',
         });

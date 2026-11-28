@@ -1,5 +1,11 @@
 import * as THREE from 'three';
-import { ElementContext, ElementInstance, ElementManifest, EnvironmentUpdateState } from '../../api/APIContract';
+import {
+  ElementContext,
+  ElementInstance,
+  ElementManifest,
+  ElementModuleDefinition,
+  EnvironmentUpdateState,
+} from '../../api/APIContract';
 import {
   ElementResourceTracker,
   createPlasterBumpTexture,
@@ -10,6 +16,7 @@ import {
 /**
  * HouseElement — Follower & Residential Architecture Plugin
  * ---------------------------------------------------------------------------
+ * Auto-discovered by Assist from `src/elements/`.
  * Supports North (gabled slate/limestone) & South (terracotta courtyard)
  * variants, follower nameplate plaques, glowing night windows, and full disposal.
  */
@@ -65,18 +72,15 @@ export function createHouseElement(manifest: ElementManifest): ElementInstance {
 
       const group = new THREE.Group();
 
-      // 1. Stone foundation plinth (bottom at y = 0)
       const plinth = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(3.8, 0.28, 3.6)), stoneMat);
       plinth.position.set(0, 0.14, 0);
       group.add(plinth);
 
-      // 2. Main house body
       const bodyHeight = ctx.settings.size === 'large' ? 2.6 : 2.15;
       const body = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(3.4, bodyHeight, 3.1)), wallMat);
       body.position.set(0, 0.28 + bodyHeight / 2, -0.1);
       group.add(body);
 
-      // 3. Roof (North pitched gable vs South stepped terracotta parapet)
       if (isNorth) {
         const roofCone = new THREE.Mesh(tracker.trackGeo(new THREE.ConeGeometry(2.75, 1.35, 4)), roofMat);
         roofCone.rotation.y = Math.PI / 4;
@@ -92,12 +96,10 @@ export function createHouseElement(manifest: ElementManifest): ElementInstance {
         group.add(roofSlab, upperParapet, terraceShade);
       }
 
-      // 4. Chimney
       const chimney = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(0.38, 0.95, 0.38)), stoneMat);
       chimney.position.set(1.05, 0.28 + bodyHeight + 0.48, -0.75);
       group.add(chimney);
 
-      // 5. Front Porch + Framed Doorway + Jambs
       const porchStep = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(1.5, 0.14, 0.75)), stoneMat);
       porchStep.position.set(0, 0.35, 1.65);
       group.add(porchStep);
@@ -108,12 +110,10 @@ export function createHouseElement(manifest: ElementManifest): ElementInstance {
       doorLeaf.position.set(0, 1.0, 1.47);
       group.add(doorFrame, doorLeaf);
 
-      // Porch lantern
       const porchLamp = new THREE.Mesh(tracker.trackGeo(new THREE.SphereGeometry(0.1, 8, 8)), porchLampMat);
       porchLamp.position.set(0.62, 1.75, 1.54);
       group.add(porchLamp);
 
-      // 6. Front & Side Windows with wooden shutters/sills
       const frontWinGeo = tracker.trackGeo(new THREE.BoxGeometry(0.68, 0.72, 0.08));
       const winL = new THREE.Mesh(frontWinGeo, windowMat);
       winL.position.set(-1.05, 1.45, 1.45);
@@ -128,7 +128,6 @@ export function createHouseElement(manifest: ElementManifest): ElementInstance {
       sideWinR.position.set(1.71, 1.45, -0.1);
       group.add(sideWinL, sideWinR);
 
-      // 7. Follower / Resident Plaque above doorway
       const residentLabel = (ctx.metadata.followerName as string) || ctx.name;
       const plaqueTex = tracker.trackTex(
         createSignTexture(residentLabel, ctx.placement.neighborhood.toUpperCase(), '#1e293b', '#f8fafc', '#d4a373')
@@ -140,7 +139,6 @@ export function createHouseElement(manifest: ElementManifest): ElementInstance {
       plaque.position.set(0, 2.08, 1.47);
       group.add(plaque);
 
-      // 8. Front Planter Box with Shrubs
       const planter = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(0.75, 0.28, 0.32)), stoneMat);
       planter.position.set(-1.08, 0.42, 1.62);
       const shrub = new THREE.Mesh(
@@ -163,6 +161,7 @@ export function createHouseElement(manifest: ElementManifest): ElementInstance {
     },
 
     update(_deltaSeconds: number, _elapsedSeconds: number, env: EnvironmentUpdateState): void {
+      if (tracker.isDisposed()) return;
       if (windowMat) {
         windowMat.emissiveIntensity = 0.22 + env.nightFactor * 1.25;
       }
@@ -172,6 +171,8 @@ export function createHouseElement(manifest: ElementManifest): ElementInstance {
     },
 
     dispose(): void {
+      windowMat = null;
+      porchLampMat = null;
       tracker.disposeAll();
       root.clear();
     },
@@ -181,3 +182,18 @@ export function createHouseElement(manifest: ElementManifest): ElementInstance {
     },
   };
 }
+
+const houseDefinition: ElementModuleDefinition = {
+  type: 'house',
+  label: 'Residence House',
+  description:
+    'Regional home (North gabled stone or South terracotta terrace) with glowing windows and resident nameplate.',
+  defaultVariant: 'standard',
+  variants: ['standard', 'courtyard', 'villa'],
+  defaultFootprint: { width: 5.2, depth: 5.0 },
+  defaultColor: '#dccab4',
+  defaultAccentColor: '#b4533c',
+  create: createHouseElement,
+};
+
+export default houseDefinition;

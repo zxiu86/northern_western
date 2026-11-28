@@ -1,13 +1,35 @@
 import * as THREE from 'three';
 
+const SHARED_FLAG = '__twinBankSharedResource';
+
 /**
- * Tracks Geometries, Materials, and Textures owned by a single Element instance
- * so `dispose()` cleanly releases every GPU resource without touching shared world assets.
+ * Marks a Three.js geometry, material, or texture as shared across elements
+ * so individual element disposal never frees resources still used elsewhere.
+ */
+export function markSharedResource<T extends object>(resource: T): T {
+  (resource as Record<string, unknown>)[SHARED_FLAG] = true;
+  return resource;
+}
+
+export function isSharedResource(resource: unknown): boolean {
+  return Boolean(resource && typeof resource === 'object' && (resource as Record<string, unknown>)[SHARED_FLAG]);
+}
+
+/**
+ * Tracks Geometries, Materials, Textures, timers, listeners, and custom cleanup
+ * callbacks owned by a single Element instance so `dispose()` cleanly releases
+ * every owned resource without touching shared world assets.
  */
 export class ElementResourceTracker {
   private readonly geometries = new Set<THREE.BufferGeometry>();
   private readonly materials = new Set<THREE.Material>();
   private readonly textures = new Set<THREE.Texture>();
+  private readonly cleanups = new Set<() => void>();
+  private disposed = false;
+
+  public isDisposed(): boolean {
+    return this.disposed;
+  }
 
   public trackGeo<T extends THREE.BufferGeometry>(geo: T): T {
     this.geometries.add(geo);
@@ -24,20 +46,87 @@ export class ElementResourceTracker {
     return tex;
   }
 
+  public trackCleanup(fn: () => void): () => void {
+    this.cleanups.add(fn);
+    return fn;
+  }
+
+  public trackInterval(timerId: ReturnType<typeof setInterval>): ReturnType<typeof setInterval> {
+    this.cleanups.add(() => clearInterval(timerId));
+    return timerId;
+  }
+
+  public trackTimeout(timerId: ReturnType<typeof setTimeout>): ReturnType<typeof setTimeout> {
+    this.cleanups.add(() => clearTimeout(timerId));
+    return timerId;
+  }
+
+  public trackListener(
+    target: EventTarget,
+    event: string,
+    handler: EventListenerOrEventListenerObject,
+    options?: boolean | AddEventListenerOptions
+  ): void {
+    target.addEventListener(event, handler, options);
+    this.cleanups.add(() => target.removeEventListener(event, handler, options));
+  }
+
   public disposeAll(): void {
+    this.disposed = true;
+
+    for (const cleanup of this.cleanups) {
+      try {
+        cleanup();
+      } catch {
+        // Continue releasing remaining resources
+      }
+    }
+    this.cleanups.clear();
+
     for (const geo of this.geometries) {
-      geo.dispose();
+      if (!isSharedResource(geo)) {
+        geo.dispose();
+      }
     }
     for (const mat of this.materials) {
-      mat.dispose();
+      if (!isSharedResource(mat)) {
+        mat.dispose();
+      }
     }
     for (const tex of this.textures) {
-      tex.dispose();
+      if (!isSharedResource(tex)) {
+        tex.dispose();
+      }
     }
     this.geometries.clear();
     this.materials.clear();
     this.textures.clear();
   }
+}
+
+/**
+ * Fallback ownership-aware disposal for simple elements that build a THREE.Object3D
+ * without explicitly registering every mesh with ElementResourceTracker.
+ */
+export function disposeObject3DResources(root: THREE.Object3D): void {
+  root.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (mesh.geometry && !isSharedResource(mesh.geometry)) {
+      mesh.geometry.dispose();
+    }
+    const matOrList = mesh.material;
+    const materials = Array.isArray(matOrList) ? matOrList : matOrList ? [matOrList] : [];
+    for (const mat of materials) {
+      if (!mat || isSharedResource(mat)) continue;
+      for (const value of Object.values(mat)) {
+        if (value instanceof THREE.Texture && !isSharedResource(value)) {
+          value.dispose();
+        }
+      }
+      mat.dispose();
+    }
+  });
+  root.clear();
 }
 
 function createFallbackDataTexture(r = 128, g = 128, b = 128): THREE.DataTexture {
@@ -66,7 +155,6 @@ export function createSignTexture(
     ctx.fillStyle = bgColor;
     ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-    // Subtle border frame
     ctx.strokeStyle = accentColor;
     ctx.lineWidth = 8;
     ctx.strokeRect(10, 10, canvas.width - 20, canvas.height - 20);
@@ -109,7 +197,6 @@ export function createStripedAwningTexture(
       ctx.fillStyle = i % 2 === 0 ? primaryColor : secondaryColor;
       ctx.fillRect(i * stripeW, 0, stripeW, canvas.height);
     }
-    // Subtle fabric weave shading at bottom hem
     ctx.fillStyle = 'rgba(0,0,0,0.12)';
     ctx.fillRect(0, canvas.height - 14, canvas.width, 14);
   }

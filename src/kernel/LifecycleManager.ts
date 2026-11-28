@@ -3,6 +3,8 @@ import {
   ElementInstance,
   ElementManifest,
   ElementSettings,
+  ErrorCategory,
+  ErrorStage,
   LifecycleStage,
   PlacementAssignment,
   SubmissionReceipt,
@@ -21,14 +23,67 @@ export interface LifecycleResult {
 }
 
 /**
+ * Wraps an ElementInstance so once it is disabled or disposed, any stale
+ * update/interaction/dispose calls are strictly blocked.
+ */
+function guardElementInstance(raw: ElementInstance): {
+  guarded: ElementInstance;
+  markDisposed: () => void;
+} {
+  let disposed = false;
+
+  const guarded: ElementInstance = {
+    get id() {
+      return raw.id;
+    },
+    build(context: ElementContext) {
+      if (disposed) {
+        throw new Error(`Cannot build disposed element instance "${raw.id}".`);
+      }
+      return raw.build(context);
+    },
+    mount(context: ElementContext) {
+      if (disposed) return;
+      raw.mount?.(context);
+    },
+    update(deltaSeconds, elapsedSeconds, env) {
+      if (disposed) return;
+      raw.update?.(deltaSeconds, elapsedSeconds, env);
+    },
+    onInteract(action) {
+      if (disposed) return;
+      raw.onInteract?.(action);
+    },
+    onDisable() {
+      if (disposed) return;
+      raw.onDisable?.();
+    },
+    dispose() {
+      if (disposed) return;
+      disposed = true;
+      raw.dispose();
+    },
+    getStats() {
+      return raw.getStats?.() ?? {};
+    },
+  };
+
+  return {
+    guarded,
+    markDisposed: () => {
+      disposed = true;
+    },
+  };
+}
+
+/**
  * LifecycleManager — Transactional Element Lifecycle Engine
  * ---------------------------------------------------------------------------
- * Executes:
- *   API -> VALIDATE -> RESOLVE -> ACCEPT/REJECT -> BUILD -> INITIALIZE -> MOUNT -> ACTIVE
- *   REMOVE -> CLEANUP
- *
- * Guarantees transactional rollback if any step fails: no leaked slots,
- * no half-mounted scene objects, no duplicate registry entries.
+ * Manages:
+ *   VALIDATING -> REJECTED / ACCEPTED -> INITIALIZING -> MOUNTED -> ACTIVE
+ *   DISABLED (unmounted + disposed, slot retained) <-> enable -> ACTIVE
+ *   REPLACE (atomic build -> swap -> dispose old, rollback on failure)
+ *   REMOVING -> REMOVED (full cleanup + slot release)
  */
 export class LifecycleManager {
   constructor(
@@ -41,139 +96,79 @@ export class LifecycleManager {
 
   public integrate(manifest: ElementManifest): LifecycleResult {
     const timestamp = new Date().toISOString();
-    let currentStage: LifecycleStage = 'VALIDATE';
+    const filename = manifest.metadata?.filename;
 
-    // 1. VALIDATE (Contract & Geography Rules)
+    // 1. VALIDATING (Duplicate & Geography Rules)
     if (this.registry.has(manifest.id)) {
+      const existing = this.registry.get(manifest.id);
       const err = this.errors.record({
         elementId: manifest.id,
+        filename,
         module: 'src/kernel/LifecycleManager.ts',
         stage: 'Validation',
-        reason: `Duplicate element ID "${manifest.id}". Unique IDs are required by Core.`,
+        category: 'Validation rejection',
+        reason:
+          existing?.stage === 'DISABLED'
+            ? `Element "${manifest.id}" is currently DISABLED. Enable, replace, or remove it instead of re-submitting.`
+            : `Duplicate element ID "${manifest.id}". Unique IDs are required by Core.`,
         severity: 'warning',
       });
-      return this.rejectReceipt(manifest, 'REJECT', err, timestamp);
+      return this.rejectReceipt(manifest, 'REJECTED', err, timestamp);
     }
 
-    if (!manifest.type || typeof manifest.type !== 'string' || !manifest.type.trim()) {
-      const err = this.errors.record({
-        elementId: manifest.id,
-        module: 'src/kernel/LifecycleManager.ts',
-        stage: 'Validation',
-        reason: 'Element manifest is missing a valid "type" identifier.',
-      });
-      return this.rejectReceipt(manifest, 'REJECT', err, timestamp);
+    const validationError = this.validateManifestRules(manifest);
+    if (validationError) {
+      return this.rejectReceipt(manifest, 'REJECTED', validationError, timestamp);
     }
 
-    if (!manifest.name || typeof manifest.name !== 'string' || !manifest.name.trim()) {
-      const err = this.errors.record({
-        elementId: manifest.id,
-        module: 'src/kernel/LifecycleManager.ts',
-        stage: 'Validation',
-        reason: 'Element manifest is missing a display "name".',
-      });
-      return this.rejectReceipt(manifest, 'REJECT', err, timestamp);
-    }
-
-    if (!this.geography.isValidRegion(manifest.region)) {
-      const err = this.errors.record({
-        elementId: manifest.id,
-        module: 'src/kernel/LifecycleManager.ts',
-        stage: 'Validation',
-        reason: `Invalid region "${String(manifest.region)}". Allowed regions: "north", "south".`,
-      });
-      return this.rejectReceipt(manifest, 'REJECT', err, timestamp);
-    }
-
-    if (!this.geography.isValidNeighborhood(manifest.neighborhood)) {
-      const err = this.errors.record({
-        elementId: manifest.id,
-        module: 'src/kernel/LifecycleManager.ts',
-        stage: 'Validation',
-        reason: `Unknown neighborhood "${String(manifest.neighborhood)}".`,
-      });
-      return this.rejectReceipt(manifest, 'REJECT', err, timestamp);
-    }
-
-    if (!this.geography.doesNeighborhoodBelongToRegion(manifest.neighborhood, manifest.region)) {
-      const err = this.errors.record({
-        elementId: manifest.id,
-        module: 'src/kernel/LifecycleManager.ts',
-        stage: 'Validation',
-        reason: `Geographic mismatch: neighborhood "${manifest.neighborhood}" does not belong to region "${manifest.region}".`,
-      });
-      return this.rejectReceipt(manifest, 'REJECT', err, timestamp);
-    }
-
-    // 2. RESOLVE (Slot, Footprint & Bridge Protection)
-    currentStage = 'RESOLVE';
+    // 2. RESOLVE PLACEMENT
     const placementResult = this.placementManager.resolvePlacement(manifest);
     if (!placementResult.ok || !placementResult.placement) {
       const err = this.errors.record({
         elementId: manifest.id,
+        filename,
         module: 'src/kernel/PlacementManager.ts',
         stage: 'Placement',
+        category: 'Placement error',
         reason: placementResult.reason || 'Placement resolution failed.',
       });
-      return this.rejectReceipt(manifest, 'REJECT', err, timestamp);
+      return this.rejectReceipt(manifest, 'REJECTED', err, timestamp);
     }
 
-    const placement: PlacementAssignment = placementResult.placement;
+    const placement = placementResult.placement;
     const settings: ElementSettings = { ...(manifest.settings ?? {}) };
     const variant = manifest.variant || 'standard';
+    const context = this.createElementContext(manifest, variant, placement, settings);
 
-    const context: ElementContext = {
-      id: manifest.id,
-      type: manifest.type,
-      name: manifest.name,
-      variant,
-      placement,
-      settings,
-      metadata: { ...(manifest.metadata ?? {}) },
-      animation: {
-        riseOnMount: manifest.animation?.riseOnMount ?? true,
-        ambientMotion: manifest.animation?.ambientMotion ?? true,
-        speed: manifest.animation?.speed ?? 1,
-      },
-      getGroundHeight: (x, z) => this.geography.getGroundHeightAt(x, z),
-      reportError: (reason, stage = 'Runtime', err) => {
-        this.errors.fromUnknown(err ?? new Error(reason), {
-          elementId: manifest.id,
-          module: `Element:${manifest.type}`,
-          stage,
-          fallbackReason: reason,
-        });
-      },
-    };
-
-    // 3. BUILD / INITIALIZE / MOUNT (with Transactional Rollback)
-    let instance: ElementInstance | null = null;
-    let renderableHandle: unknown = null;
+    // 3. INITIALIZING -> MOUNTED -> ACTIVE (Transactional Rollback)
+    let guardedInstance: ElementInstance | null = null;
+    let phase: 'INITIALIZING' | 'MOUNTED' = 'INITIALIZING';
 
     try {
-      currentStage = 'INITIALIZE';
-      instance = manifest.implementation(manifest);
-      if (!instance || typeof instance.build !== 'function' || typeof instance.dispose !== 'function') {
+      const rawInstance = manifest.implementation(manifest);
+      if (!rawInstance || typeof rawInstance.build !== 'function' || typeof rawInstance.dispose !== 'function') {
         throw new Error('Element implementation factory must return an object with build() and dispose().');
       }
 
-      currentStage = 'BUILD';
-      renderableHandle = instance.build(context);
+      const wrapped = guardElementInstance(rawInstance);
+      guardedInstance = wrapped.guarded;
+
+      const renderableHandle = guardedInstance.build(context);
       if (!renderableHandle) {
         throw new Error('Element build() returned null or undefined renderable handle.');
       }
 
-      currentStage = 'MOUNT';
-      const stats = instance.getStats?.() ?? {};
+      phase = 'MOUNTED';
+      const stats = guardedInstance.getStats?.() ?? {};
       const record: RegisteredElementRecord = {
         manifest,
         variant,
-        stage: 'MOUNT',
-        active: true,
+        stage: 'MOUNTED',
+        active: false,
         placement,
         settings,
         context,
-        instance,
+        instance: guardedInstance,
         renderableHandle,
         meshCount: stats.meshCount ?? 1,
         triangleEstimate: stats.triangleEstimate ?? 120,
@@ -181,8 +176,9 @@ export class LifecycleManager {
       };
 
       this.worldManager.mountRenderable(record);
-      instance.mount?.(context);
+      guardedInstance.mount?.(context);
       record.stage = 'ACTIVE';
+      record.active = true;
       this.registry.set(manifest.id, record);
 
       return {
@@ -200,22 +196,285 @@ export class LifecycleManager {
         },
       };
     } catch (err) {
-      // ROLLBACK: ensure zero leaks, zero orphaned scene objects, zero dangling slots
-      this.rollback(manifest.id, instance);
+      this.rollback(manifest.id, guardedInstance);
 
-      const errorStage =
-        currentStage === 'INITIALIZE' || currentStage === 'BUILD'
-          ? 'Element initialization'
-          : 'Mount';
+      const errorStage: ErrorStage = phase === 'INITIALIZING' ? 'Element initialization' : 'Mount';
+      const category: ErrorCategory = phase === 'INITIALIZING' ? 'Initialization error' : 'Mount error';
 
       const recordErr = this.errors.fromUnknown(err, {
         elementId: manifest.id,
+        filename,
         module: `Element:${manifest.type}`,
         stage: errorStage,
-        fallbackReason: `Failed during ${currentStage} phase; rollback completed.`,
+        category,
+        fallbackReason: `Failed during ${phase} phase; rollback completed.`,
       });
 
-      return this.rejectReceipt(manifest, 'REJECT', recordErr, timestamp);
+      return this.rejectReceipt(manifest, 'FAILED', recordErr, timestamp);
+    }
+  }
+
+  public disable(elementId: string): { ok: boolean; error?: WorldErrorRecord } {
+    const record = this.registry.get(elementId);
+    if (!record) {
+      const err = this.errors.record({
+        elementId,
+        module: 'src/kernel/LifecycleManager.ts',
+        stage: 'Cleanup',
+        category: 'Cleanup error',
+        reason: `Cannot disable "${elementId}": element does not exist in Core registry.`,
+        severity: 'warning',
+      });
+      return { ok: false, error: err };
+    }
+
+    if (record.stage === 'DISABLED' && !record.active) {
+      return { ok: true };
+    }
+
+    try {
+      record.active = false;
+      record.stage = 'DISABLED';
+      record.instance.onDisable?.();
+      this.worldManager.unmountRenderable(elementId);
+      record.instance.dispose();
+      record.renderableHandle = null;
+      return { ok: true };
+    } catch (err) {
+      const errRecord = this.errors.fromUnknown(err, {
+        elementId,
+        filename: record.manifest.metadata?.filename,
+        module: `Element:${record.manifest.type}`,
+        stage: 'Cleanup',
+        category: 'Cleanup error',
+        fallbackReason: 'Error occurred while disabling element.',
+      });
+      record.active = false;
+      record.stage = 'FAILED';
+      return { ok: false, error: errRecord };
+    }
+  }
+
+  public enable(elementId: string): { ok: boolean; error?: WorldErrorRecord } {
+    const record = this.registry.get(elementId);
+    if (!record) {
+      const err = this.errors.record({
+        elementId,
+        module: 'src/kernel/LifecycleManager.ts',
+        stage: 'Element initialization',
+        category: 'Initialization error',
+        reason: `Cannot enable "${elementId}": element does not exist in Core registry.`,
+        severity: 'warning',
+      });
+      return { ok: false, error: err };
+    }
+
+    if (record.active && record.stage === 'ACTIVE') {
+      return { ok: true };
+    }
+
+    let guardedInstance: ElementInstance | null = null;
+    try {
+      const rawInstance = record.manifest.implementation(record.manifest);
+      if (!rawInstance || typeof rawInstance.build !== 'function' || typeof rawInstance.dispose !== 'function') {
+        throw new Error('Element implementation factory must return an object with build() and dispose().');
+      }
+      guardedInstance = guardElementInstance(rawInstance).guarded;
+      const context = this.createElementContext(
+        record.manifest,
+        record.variant,
+        record.placement,
+        record.settings
+      );
+
+      const renderableHandle = guardedInstance.build(context);
+      if (!renderableHandle) {
+        throw new Error('Element build() returned null or undefined renderable handle.');
+      }
+
+      const stats = guardedInstance.getStats?.() ?? {};
+      record.context = context;
+      record.instance = guardedInstance;
+      record.renderableHandle = renderableHandle;
+      record.meshCount = stats.meshCount ?? record.meshCount;
+      record.triangleEstimate = stats.triangleEstimate ?? record.triangleEstimate;
+      record.stage = 'MOUNTED';
+
+      this.worldManager.mountRenderable(record);
+      guardedInstance.mount?.(context);
+      record.stage = 'ACTIVE';
+      record.active = true;
+      return { ok: true };
+    } catch (err) {
+      this.worldManager.unmountRenderable(elementId);
+      try {
+        guardedInstance?.dispose();
+      } catch {
+        // Ignore secondary rollback error
+      }
+      record.active = false;
+      record.stage = 'FAILED';
+      const errRecord = this.errors.fromUnknown(err, {
+        elementId,
+        filename: record.manifest.metadata?.filename,
+        module: `Element:${record.manifest.type}`,
+        stage: 'Element initialization',
+        category: 'Initialization error',
+        fallbackReason: 'Failed to re-enable element.',
+      });
+      return { ok: false, error: errRecord };
+    }
+  }
+
+  public replace(manifest: ElementManifest): LifecycleResult {
+    const timestamp = new Date().toISOString();
+    const filename = manifest.metadata?.filename;
+    const oldRecord = this.registry.get(manifest.id);
+
+    if (!oldRecord) {
+      return this.integrate(manifest);
+    }
+
+    // 1. Validate new manifest before touching old element
+    const validationError = this.validateManifestRules(manifest);
+    if (validationError) {
+      return this.rejectReceipt(manifest, 'REJECTED', validationError, timestamp);
+    }
+
+    const placementResult = this.placementManager.resolvePlacement(manifest, {
+      ignoreElementId: manifest.id,
+    });
+    if (!placementResult.ok || !placementResult.placement) {
+      const err = this.errors.record({
+        elementId: manifest.id,
+        filename,
+        module: 'src/kernel/PlacementManager.ts',
+        stage: 'Placement',
+        category: 'Placement error',
+        reason: placementResult.reason || 'Replacement placement resolution failed.',
+      });
+      return this.rejectReceipt(manifest, 'REJECTED', err, timestamp);
+    }
+
+    const nextPlacement = placementResult.placement;
+    const nextSettings: ElementSettings = { ...(manifest.settings ?? {}) };
+    const nextVariant = manifest.variant || 'standard';
+    const nextContext = this.createElementContext(manifest, nextVariant, nextPlacement, nextSettings);
+
+    // 2. Build new instance BEFORE tearing down old instance so failed builds leave old intact
+    let nextInstance: ElementInstance | null = null;
+    let nextRenderable: unknown = null;
+    try {
+      const rawInstance = manifest.implementation(manifest);
+      if (!rawInstance || typeof rawInstance.build !== 'function' || typeof rawInstance.dispose !== 'function') {
+        throw new Error('Replacement implementation factory must return an object with build() and dispose().');
+      }
+      nextInstance = guardElementInstance(rawInstance).guarded;
+      nextRenderable = nextInstance.build(nextContext);
+      if (!nextRenderable) {
+        throw new Error('Replacement element build() returned null or undefined renderable handle.');
+      }
+    } catch (err) {
+      try {
+        nextInstance?.dispose();
+      } catch {
+        // ignore secondary cleanup error
+      }
+      const recordErr = this.errors.fromUnknown(err, {
+        elementId: manifest.id,
+        filename,
+        module: `Element:${manifest.type}`,
+        stage: 'Element initialization',
+        category: 'Initialization error',
+        fallbackReason: 'Replacement failed during initialization; previous element kept active.',
+      });
+      return this.rejectReceipt(manifest, 'FAILED', recordErr, timestamp);
+    }
+
+    // 3. Stop and clean up old instance before mounting new one (never run both simultaneously)
+    const oldWasActive = oldRecord.active && oldRecord.stage === 'ACTIVE';
+    try {
+      oldRecord.active = false;
+      oldRecord.stage = 'REMOVING';
+      this.worldManager.unmountRenderable(manifest.id);
+      oldRecord.instance.dispose();
+    } catch (cleanupErr) {
+      this.errors.fromUnknown(cleanupErr, {
+        elementId: manifest.id,
+        filename: oldRecord.manifest.metadata?.filename,
+        module: `Element:${oldRecord.manifest.type}`,
+        stage: 'Cleanup',
+        category: 'Cleanup error',
+        severity: 'warning',
+        fallbackReason: 'Warning while cleaning up previous element during replacement.',
+      });
+    }
+
+    // 4. Mount new instance and commit placement; rollback to old manifest if mount fails
+    try {
+      const stats = nextInstance.getStats?.() ?? {};
+      const nextRecord: RegisteredElementRecord = {
+        manifest,
+        variant: nextVariant,
+        stage: 'MOUNTED',
+        active: false,
+        placement: nextPlacement,
+        settings: nextSettings,
+        context: nextContext,
+        instance: nextInstance,
+        renderableHandle: nextRenderable,
+        meshCount: stats.meshCount ?? 1,
+        triangleEstimate: stats.triangleEstimate ?? 120,
+        createdAt: timestamp,
+      };
+
+      this.placementManager.commitPlacement(manifest.id, nextPlacement);
+      this.worldManager.mountRenderable(nextRecord);
+      nextInstance.mount?.(nextContext);
+      nextRecord.stage = 'ACTIVE';
+      nextRecord.active = true;
+      this.registry.set(manifest.id, nextRecord);
+
+      return {
+        ok: true,
+        receipt: {
+          elementId: manifest.id,
+          name: manifest.name,
+          type: manifest.type,
+          region: manifest.region,
+          neighborhood: manifest.neighborhood,
+          accepted: true,
+          stageReached: 'ACTIVE',
+          placement: nextPlacement,
+          timestamp,
+        },
+      };
+    } catch (mountErr) {
+      // Rollback failed new instance and attempt to restore old active element
+      this.worldManager.unmountRenderable(manifest.id);
+      try {
+        nextInstance.dispose();
+      } catch {
+        // ignore
+      }
+      this.placementManager.commitPlacement(manifest.id, oldRecord.placement);
+      this.registry.set(manifest.id, oldRecord);
+      if (oldWasActive) {
+        this.enable(manifest.id);
+      } else {
+        oldRecord.stage = 'DISABLED';
+        oldRecord.active = false;
+      }
+
+      const recordErr = this.errors.fromUnknown(mountErr, {
+        elementId: manifest.id,
+        filename,
+        module: `Element:${manifest.type}`,
+        stage: 'Mount',
+        category: 'Mount error',
+        fallbackReason: 'Replacement failed during mount; rolled back to previous element.',
+      });
+      return this.rejectReceipt(manifest, 'FAILED', recordErr, timestamp);
     }
   }
 
@@ -226,6 +485,7 @@ export class LifecycleManager {
         elementId,
         module: 'src/kernel/LifecycleManager.ts',
         stage: 'Cleanup',
+        category: 'Cleanup error',
         reason: `Cannot remove "${elementId}": element does not exist in Core registry.`,
         severity: 'warning',
       });
@@ -233,17 +493,19 @@ export class LifecycleManager {
     }
 
     try {
-      record.stage = 'REMOVE';
+      record.stage = 'REMOVING';
       record.active = false;
       this.worldManager.unmountRenderable(elementId);
-
-      record.stage = 'CLEANUP';
       record.instance.dispose();
+      record.renderableHandle = null;
+      record.stage = 'REMOVED';
     } catch (err) {
       const errRecord = this.errors.fromUnknown(err, {
         elementId,
+        filename: record.manifest.metadata?.filename,
         module: `Element:${record.manifest.type}`,
         stage: 'Cleanup',
+        category: 'Cleanup error',
         fallbackReason: 'Error occurred while disposing element resources.',
       });
       this.registry.delete(elementId);
@@ -256,6 +518,99 @@ export class LifecycleManager {
     return { ok: true };
   }
 
+  private validateManifestRules(manifest: ElementManifest): WorldErrorRecord | null {
+    const filename = manifest.metadata?.filename;
+
+    if (!manifest.type || typeof manifest.type !== 'string' || !manifest.type.trim()) {
+      return this.errors.record({
+        elementId: manifest.id,
+        filename,
+        module: 'src/kernel/LifecycleManager.ts',
+        stage: 'Validation',
+        category: 'Validation rejection',
+        reason: 'Element manifest is missing a valid "type" identifier.',
+      });
+    }
+
+    if (!manifest.name || typeof manifest.name !== 'string' || !manifest.name.trim()) {
+      return this.errors.record({
+        elementId: manifest.id,
+        filename,
+        module: 'src/kernel/LifecycleManager.ts',
+        stage: 'Validation',
+        category: 'Validation rejection',
+        reason: 'Element manifest is missing a display "name".',
+      });
+    }
+
+    if (!this.geography.isValidRegion(manifest.region)) {
+      return this.errors.record({
+        elementId: manifest.id,
+        filename,
+        module: 'src/kernel/LifecycleManager.ts',
+        stage: 'Validation',
+        category: 'Validation rejection',
+        reason: `Invalid region "${String(manifest.region)}". Allowed regions: "north", "south".`,
+      });
+    }
+
+    if (!this.geography.isValidNeighborhood(manifest.neighborhood)) {
+      return this.errors.record({
+        elementId: manifest.id,
+        filename,
+        module: 'src/kernel/LifecycleManager.ts',
+        stage: 'Validation',
+        category: 'Validation rejection',
+        reason: `Unknown neighborhood "${String(manifest.neighborhood)}".`,
+      });
+    }
+
+    if (!this.geography.doesNeighborhoodBelongToRegion(manifest.neighborhood, manifest.region)) {
+      return this.errors.record({
+        elementId: manifest.id,
+        filename,
+        module: 'src/kernel/LifecycleManager.ts',
+        stage: 'Validation',
+        category: 'Validation rejection',
+        reason: `Geographic mismatch: neighborhood "${manifest.neighborhood}" does not belong to region "${manifest.region}".`,
+      });
+    }
+
+    return null;
+  }
+
+  private createElementContext(
+    manifest: ElementManifest,
+    variant: string,
+    placement: PlacementAssignment,
+    settings: ElementSettings
+  ): ElementContext {
+    return {
+      id: manifest.id,
+      type: manifest.type,
+      name: manifest.name,
+      variant,
+      placement,
+      settings,
+      metadata: { ...(manifest.metadata ?? {}) },
+      animation: {
+        riseOnMount: manifest.animation?.riseOnMount ?? true,
+        ambientMotion: manifest.animation?.ambientMotion ?? true,
+        speed: manifest.animation?.speed ?? 1,
+      },
+      getGroundHeight: (x, z) => this.geography.getGroundHeightAt(x, z),
+      reportError: (reason, stage = 'Runtime', err) => {
+        this.errors.fromUnknown(err ?? new Error(reason), {
+          elementId: manifest.id,
+          filename: manifest.metadata?.filename,
+          module: `Element:${manifest.type}`,
+          stage,
+          fallbackReason: reason,
+        });
+      },
+    };
+  }
+
   private rollback(elementId: string, instance: ElementInstance | null): void {
     try {
       this.worldManager.unmountRenderable(elementId);
@@ -264,6 +619,7 @@ export class LifecycleManager {
         elementId,
         module: 'src/kernel/LifecycleManager.ts',
         stage: 'Cleanup',
+        category: 'Cleanup error',
         severity: 'warning',
         fallbackReason: 'Rollback unmount encountered an error.',
       });
@@ -277,6 +633,7 @@ export class LifecycleManager {
           elementId,
           module: 'src/kernel/LifecycleManager.ts',
           stage: 'Cleanup',
+          category: 'Cleanup error',
           severity: 'warning',
           fallbackReason: 'Rollback dispose encountered an error.',
         });

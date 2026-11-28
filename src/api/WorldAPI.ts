@@ -4,6 +4,7 @@ import {
   ElementManifest,
   ElementSettings,
   ElementSummary,
+  ErrorCategory,
   ErrorStage,
   GeographySnapshot,
   SubmissionReceipt,
@@ -16,9 +17,9 @@ import {
 /**
  * WorldAPI — Permanent Engine-Agnostic Delivery Contract
  * ---------------------------------------------------------------------------
- * All elements entering or leaving the world MUST pass through WorldAPI.
- * WorldAPI validates envelope structure and routes calls to the bound
- * CoreReceiver without exposing Core internals or Three.js objects.
+ * All elements entering, updating, disabling, replacing, or leaving the world
+ * MUST pass through WorldAPI. WorldAPI validates envelope structure and routes
+ * calls to the bound CoreReceiver without exposing Core internals or Three.js.
  */
 class WorldAPIService {
   public readonly version = WORLD_API_VERSION;
@@ -42,48 +43,102 @@ class WorldAPIService {
     return this.core;
   }
 
-  public submit(manifest: ElementManifest): APIResponse<SubmissionReceipt> {
-    const core = this.requireCore();
-
+  private validateManifestEnvelope(
+    core: CoreReceiver,
+    manifest: ElementManifest,
+    location: string
+  ): WorldErrorRecord | null {
     if (!manifest || typeof manifest !== 'object') {
-      const err = core.recordExternalError({
+      return core.recordExternalError({
         module: 'src/api/WorldAPI.ts',
         stage: 'API',
+        category: 'API submission error',
         reason: 'Submission payload must be a valid ElementManifest object.',
         severity: 'error',
-        location: 'WorldAPI.submit',
+        location,
       });
-      return { apiVersion: this.version, ok: false, error: err };
     }
 
     if (!manifest.id || typeof manifest.id !== 'string' || !manifest.id.trim()) {
-      const err = core.recordExternalError({
+      return core.recordExternalError({
+        filename: manifest.metadata?.filename,
         module: 'src/api/WorldAPI.ts',
         stage: 'API',
+        category: 'API submission error',
         reason: 'Manifest is missing a non-empty string "id".',
         severity: 'error',
-        location: 'WorldAPI.submit',
+        location,
       });
-      return { apiVersion: this.version, ok: false, error: err };
     }
 
     if (typeof manifest.implementation !== 'function') {
-      const err = core.recordExternalError({
+      return core.recordExternalError({
         elementId: manifest.id,
+        filename: manifest.metadata?.filename,
         module: 'src/api/WorldAPI.ts',
         stage: 'API',
+        category: 'API submission error',
         reason: 'Manifest "implementation" must be a factory function returning an ElementInstance.',
         severity: 'error',
-        location: 'WorldAPI.submit',
+        location,
       });
-      return { apiVersion: this.version, ok: false, error: err };
     }
 
+    return null;
+  }
+
+  public submit(manifest: ElementManifest): APIResponse<SubmissionReceipt> {
+    const core = this.requireCore();
+    const envelopeError = this.validateManifestEnvelope(core, manifest, 'WorldAPI.submit');
+    if (envelopeError) {
+      return { apiVersion: this.version, ok: false, error: envelopeError };
+    }
     return core.ingestSubmission(manifest);
   }
 
   public submitBatch(manifests: ElementManifest[]): Array<APIResponse<SubmissionReceipt>> {
     return manifests.map((manifest) => this.submit(manifest));
+  }
+
+  public replace(manifest: ElementManifest): APIResponse<SubmissionReceipt> {
+    const core = this.requireCore();
+    const envelopeError = this.validateManifestEnvelope(core, manifest, 'WorldAPI.replace');
+    if (envelopeError) {
+      return { apiVersion: this.version, ok: false, error: envelopeError };
+    }
+    return core.replaceElement(manifest);
+  }
+
+  public disable(elementId: string): APIResponse<ElementSummary> {
+    const core = this.requireCore();
+    if (!elementId || typeof elementId !== 'string') {
+      const err = core.recordExternalError({
+        module: 'src/api/WorldAPI.ts',
+        stage: 'API',
+        category: 'API submission error',
+        reason: 'Disable request requires a valid string elementId.',
+        severity: 'error',
+        location: 'WorldAPI.disable',
+      });
+      return { apiVersion: this.version, ok: false, error: err };
+    }
+    return core.disableElement(elementId);
+  }
+
+  public enable(elementId: string): APIResponse<ElementSummary> {
+    const core = this.requireCore();
+    if (!elementId || typeof elementId !== 'string') {
+      const err = core.recordExternalError({
+        module: 'src/api/WorldAPI.ts',
+        stage: 'API',
+        category: 'API submission error',
+        reason: 'Enable request requires a valid string elementId.',
+        severity: 'error',
+        location: 'WorldAPI.enable',
+      });
+      return { apiVersion: this.version, ok: false, error: err };
+    }
+    return core.enableElement(elementId);
   }
 
   public remove(elementId: string): APIResponse<{ removedId: string }> {
@@ -92,6 +147,7 @@ class WorldAPIService {
       const err = core.recordExternalError({
         module: 'src/api/WorldAPI.ts',
         stage: 'API',
+        category: 'API submission error',
         reason: 'Removal request requires a valid string elementId.',
         severity: 'error',
         location: 'WorldAPI.remove',
@@ -138,13 +194,16 @@ class WorldAPIService {
     stage: ErrorStage,
     reason: string,
     elementId?: string,
-    err?: unknown
+    err?: unknown,
+    options?: { category?: ErrorCategory; filename?: string }
   ): WorldErrorRecord {
     const core = this.requireCore();
     return core.recordExternalError({
       elementId,
+      filename: options?.filename,
       module,
       stage,
+      category: options?.category,
       reason,
       stack: err instanceof Error ? err.stack : undefined,
       severity: 'error',

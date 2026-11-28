@@ -102,11 +102,22 @@ export default function App() {
   }, []);
 
   const handleRemoveElement = useCallback((elementId: string) => {
-    const res = WorldAPI.remove(elementId);
-    if (res.ok && selectedElementId === elementId) {
+    const ok = Assist.removeElement(elementId);
+    if (ok && selectedElementId === elementId) {
       setSelectedElementId(null);
     }
   }, [selectedElementId]);
+
+  const handleDisableElement = useCallback((elementId: string) => {
+    const ok = Assist.disableElement(elementId);
+    if (ok && selectedElementId === elementId) {
+      sceneRef.current?.highlightElement(null);
+    }
+  }, [selectedElementId]);
+
+  const handleEnableElement = useCallback((elementId: string) => {
+    Assist.enableElement(elementId);
+  }, []);
 
   return (
     <main className="relative w-full h-full overflow-hidden bg-slate-950">
@@ -137,6 +148,8 @@ export default function App() {
         onSelectElement={handleSelectElement}
         onFocusElement={handleFocusElement}
         onRemoveElement={handleRemoveElement}
+        onDisableElement={handleDisableElement}
+        onEnableElement={handleEnableElement}
         onSubmitElement={(input) => Assist.submitElement(input)}
         onAddFollower={(follower) => Assist.addFollowerAndSync(follower)}
         onSyncFollowers={() => Assist.syncFollowers()}

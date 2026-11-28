@@ -1,151 +1,121 @@
 # Element Development Guide
 
-This is the official developer and AI-agent reference for creating new 3D world elements (plugins) in the **Twin-Bank World Engine** and integrating them without modifying `Core`, `WorldAPI`, or `Assist` routing logic.
+This is the official developer and AI-agent reference for creating self-contained 3D world elements (plugins) in the **Twin-Bank World Engine**.
 
-**Core Architectural Principle:**
+Adding, replacing, or removing an element requires creating or editing **one file in one location** (`src/elements/`). You do **not** need to edit `Core`, `WorldAPI`, `Assist`, `main.tsx`, or any manual import list.
 
 ```text
-Element creates itself -> Assist collects it -> WorldAPI delivers it -> Core validates & manages it -> World receives it
+Element file in src/elements/ (.ts or .js)
+  -> Vite build-time auto-discovery (ElementDiscovery)
+  -> Assist receives & manages it
+  -> WorldAPI delivers it
+  -> Core validates, resolves placement & integrates it
+  -> World renders it (ACTIVE)
 ```
 
 ---
 
-## 1. Concept of Elements
+## 1. Architecture & Separation of Responsibilities
 
-Each **Element** is a self-contained 3D module located under `src/elements/<element-name>/`. An element owns everything needed to represent itself in the world:
-
-- **3D Geometry & Meshes** (built locally around origin `(0, 0, 0)` with base resting at `y = 0` and front facing `+Z`).
-- **Materials & Textures** (standard Three.js materials and procedural textures).
-- **Behavior & Animation** (idle motion, day/night emissive response).
-- **Interaction Logic** (selection metadata and optional reaction hooks).
-- **Resource Cleanup** (`dispose()` releasing every geometry, material, and texture it created).
-
-Because elements are decoupled plugins, `Core` never imports element files directly and never needs edits when you add new elements.
-
----
-
-## 2. Supported Programming Languages
-
-You can write elements using either:
-
-- **TypeScript + Three.js (`.ts`)** — *Recommended*. Gives compile-time validation against `ElementManifest`, `ElementContext`, and `ElementInstance` from `src/api/APIContract.ts`.
-- **JavaScript + Three.js (`.js`)** — Supported natively (`"allowJs": true` is enabled in `tsconfig.json`, and Vite bundles `.js` and `.ts` identically).
-
-### Key Differences & Performance
-
-| Aspect | TypeScript (`.ts`) | JavaScript (`.js`) |
+| Layer | Directory | Responsibility |
 | --- | --- | --- |
-| Type Checking | Checked at dev/lint time via `tsc` | Dynamic; shape errors appear at runtime |
-| Build Output | Stripped & compiled to standard JS by Vite/esbuild | Bundled directly by Vite/esbuild |
-| Rendering Speed | Identical runtime WebGL performance | Identical runtime WebGL performance |
-
-Using TypeScript catches contract mistakes early, while both languages compile to equivalent JavaScript and run at the exact same Three.js rendering speed.
+| **Element** | `src/elements/<name>/` | Owns its 3D geometry, meshes, materials, procedural textures, animations, interactions, and resource cleanup (`dispose()`). |
+| **Assist** | `src/assist/` | Auto-discovers element modules from `src/elements/`, tracks discovered/managed states, builds manifests, syncs `src/data/followers.json`, and calls `WorldAPI`. |
+| **WorldAPI** | `src/api/` | Permanent, engine-agnostic (`WORLD_API_VERSION = '2.0.0'`, zero Three.js) contract and envelope validator for all submissions, disables, enables, replacements, removals, updates, and errors. |
+| **Core (Kernel)** | `src/kernel/` | Validates manifests and geography rules, assigns non-overlapping neighborhood slots, protects bridges/river, manages lifecycle transitions, handles transactional rollbacks/replacements, and cleans up removed/disabled elements. |
 
 ---
 
-## 3. Building an Element
+## 2. Supported Languages (TypeScript & JavaScript)
 
-An element module exports a factory function matching `ElementFactory`:
+Both **TypeScript (`.ts`)** and **JavaScript (`.js`)** element files inside `src/elements/` are auto-discovered and handled through the exact same `ElementModuleDefinition` contract:
 
-```ts
-(manifest: ElementManifest) => ElementInstance
+- **TypeScript (`.ts`)** *(Recommended)*: Verified at compile/lint time against `ElementModuleDefinition`, `ElementManifest`, `ElementContext`, and `ElementInstance` from `src/api/APIContract.ts`.
+- **JavaScript (`.js`)**: Enabled natively (`"allowJs": true` in `tsconfig.json`). Bundled and executed identically to TypeScript by Vite/esbuild with zero runtime wrapper overhead.
+
+> **Exclusions**: `src/elements/shared/**`, `*.test.{ts,js}`, and `*.d.ts` are excluded from element discovery.
+
+---
+
+## 3. One-File Element Contract (`ElementModuleDefinition`)
+
+Place your file anywhere under `src/elements/` (for example `src/elements/gardenTree/GardenTreeElement.ts` or `src/elements/fountain/FountainElement.js`) and `export default` an `ElementModuleDefinition` object.
+
+You can use either of two supported authoring styles:
+
+### Style A — Simple Single-Instance Element (`build` directly on default export)
+
+Ideal for one-off landmarks or standalone props. Set `id`, `name`, `region`, `neighborhood`, and `build(context)` directly on the exported object:
+
+```js
+// src/elements/sundial/SundialElement.js
+import * as THREE from 'three';
+import { ElementResourceTracker, enableCastReceiveShadows } from '../shared/materialUtils';
+
+const tracker = new ElementResourceTracker();
+let root = null;
+let needle = null;
+
+export default {
+  id: 'sundial-north-001',
+  type: 'courtyard-sundial',
+  name: 'Academy Sundial',
+  label: 'Courtyard Sundial',
+  region: 'north',
+  neighborhood: 'north-school',
+  defaultFootprint: { width: 3.2, depth: 3.2 },
+
+  build(ctx) {
+    root = new THREE.Group();
+    root.name = `element-${ctx.id}`;
+
+    const stoneMat = tracker.trackMat(
+      new THREE.MeshStandardMaterial({ color: ctx.settings.color || '#cbd5e1', roughness: 0.85 })
+    );
+    const brassMat = tracker.trackMat(
+      new THREE.MeshStandardMaterial({ color: '#d4a34a', roughness: 0.3, metalness: 0.8 })
+    );
+
+    const plinth = new THREE.Mesh(tracker.trackGeo(new THREE.CylinderGeometry(1.0, 1.15, 0.35, 12)), stoneMat);
+    plinth.position.y = 0.175;
+
+    needle = new THREE.Mesh(tracker.trackGeo(new THREE.ConeGeometry(0.12, 0.85, 6)), brassMat);
+    needle.position.y = 0.72;
+    needle.rotation.z = 0.25;
+
+    root.add(plinth, needle);
+    enableCastReceiveShadows(root);
+    return root;
+  },
+
+  update(_deltaSeconds, elapsedSeconds) {
+    if (tracker.isDisposed() || !needle) return;
+    needle.rotation.y = elapsedSeconds * 0.25;
+  },
+
+  dispose() {
+    needle = null;
+    tracker.disposeAll();
+    root?.clear();
+    root = null;
+  },
+};
 ```
 
-Follow these steps when implementing an element:
+> **Note**: If a simple `build()` element omits `dispose()`, `ElementDiscovery` attaches a duck-typed cleanup fallback (`fallbackDisposeRenderable`) that disposes non-shared geometries, materials, and textures and clears the root group. Implementing an explicit `dispose()` with `ElementResourceTracker` is still recommended when using timers, listeners, or procedural textures.
 
-1. **Create the element file**: Place it in `src/elements/<yourElement>/<YourElement>.ts` (or `.js`).
-2. **Define identity & defaults**: Choose a unique `type` slug (e.g., `'mini-cafe'`), variants, footprint dimensions (maximum slot size is `7.4 × 7.4`), and default colors to register later in `ASSIST_ELEMENT_CATALOG`.
-3. **Build the 3D object in `build(context)`**:
-   - Create a root `THREE.Group` (`root.name = \`element-${manifest.id}\``).
-   - Build meshes with the base at `y = 0` (Core places the group at `placement.position.y` and rotates it by `placement.rotationY` toward the river/boulevard).
-   - Return the `THREE.Group` (the runtime `WorldScene` expects a `THREE.Object3D`).
-4. **Add Materials & Textures**:
-   - Use `ElementResourceTracker` from `src/elements/shared/materialUtils.ts` (`trackGeo`, `trackMat`, `trackTex`) so all GPU assets are tracked for cleanup.
-   - Optionally reuse helpers like `createSignTexture`, `createStripedAwningTexture`, `createPlasterBumpTexture`, and `enableCastReceiveShadows` from `materialUtils.ts`.
-5. **Add Animation via `update(deltaSeconds, elapsedSeconds, env)`** *(optional)*:
-   - Animate sub-parts using `elapsedSeconds` and react to day/night transitions via `env.nightFactor` (`0` = day, `1` = night) or `env.isNight`.
-   - Core skips `update()` automatically when an element is beyond `155` world units from the camera.
-6. **Add Interaction via `onInteract(action)` & `interaction`** *(optional)*:
-   - Configure `interaction: { selectable: true, focusZoomDistance: 16, description: '...' }` in the manifest.
-   - Implement `onInteract(action: string)` to react to actions such as `'settings-updated'` (invoked by `Core.updateElementSettings`).
-7. **Implement `dispose()` and `getStats()`**:
-   - `dispose()` is **required** and must free all tracked geometries, materials, textures, and clear the root group.
-   - `getStats()` *(optional)* reports `{ meshCount, triangleEstimate }` to the World Inspector HUD.
+### Style B — Reusable Parameterized Element (`create(manifest)` + optional `instances`)
 
----
-
-## 4. Communicating with the System
-
-Elements never talk directly to the 3D scene or `Core`. All communication follows this strict pipeline:
-
-1. **Registration (`src/assist/ElementRegistry.ts`)**:
-   - Add your descriptor to `ASSIST_ELEMENT_CATALOG` (and optionally add initial instances to `INITIAL_ASSIST_ELEMENTS`).
-2. **Preparation (`src/assist/ElementLoader.ts` & `src/assist/Assist.ts`)**:
-   - `Assist.bootstrapWorld()` uses `ElementLoader.buildFromBlueprint(blueprint)` for seeded elements and `buildFollowerHouseManifest(follower)` for `src/data/followers.json`.
-   - `Assist.submitElement(input)` uses `ElementLoader.buildFromSubmission(input)` to create a complete `ElementManifest`.
-3. **Delivery (`src/api/WorldAPI.ts`)**:
-   - Assist calls `WorldAPI.submit(manifest)`.
-   - `WorldAPI` validates the envelope (`manifest.id` and `manifest.implementation` function) and forwards it to `Core.ingestSubmission(manifest)`.
-   - Removal and updates also go exclusively through `WorldAPI.remove(elementId)` and `WorldAPI.updateElement(elementId, settingsPatch)`.
-4. **Validation, Placement & Mounting (`src/kernel/`)**:
-   - `LifecycleManager.integrate(manifest)` runs:
-     `VALIDATE` -> `RESOLVE` -> `INITIALIZE` -> `BUILD` -> `MOUNT` -> `ACTIVE`.
-   - `Geography` + `PlacementManager.resolvePlacement(manifest)` verify region/neighborhood matching, bridge/river exclusions, and assign an unoccupied `PlacementAssignment`.
-   - `WorldManager.mountRenderable(record)` passes the returned object to `WorldScene.mountElement(...)` through the opaque `SceneMountAdapter`.
-   - If `INITIALIZE`, `BUILD`, or `MOUNT` throws, `LifecycleManager` performs a transactional rollback (`unmountRenderable`, `instance.dispose()`, and `placementManager.release()`).
-   - Every submission returns a `SubmissionReceipt` (with `accepted`, `stageReached`, `placement`, or structured `WorldErrorRecord`).
-
-### Official Lifecycle & Error Stages
-
-- **Lifecycle Stages** (`LifecycleStage`):
-  `CREATE` | `PREPARE` | `ASSIST` | `SUBMIT` | `API` | `VALIDATE` | `RESOLVE` | `ACCEPT` | `REJECT` | `BUILD` | `INITIALIZE` | `MOUNT` | `ACTIVE` | `UPDATE` | `REMOVE` | `CLEANUP`
-- **Error Stages** (`ErrorStage`):
-  `Assist` | `API` | `Validation` | `Placement` | `Element initialization` | `Mount` | `Runtime` | `Update` | `Cleanup`
-
----
-
-## 5. Rules & Constraints
-
-Every element and developer/AI integration must obey these architectural boundaries:
-
-- **Do NOT modify `src/kernel/`** (`Core.ts`, `LifecycleManager.ts`, `Geography.ts`, `PlacementManager.ts`, `WorldManager.ts`, `ElementRegistry.ts`, `ErrorSystem.ts`).
-- **Do NOT modify `src/api/`** (`WorldAPI.ts`, `APIContract.ts`), and never import Three.js into `APIContract.ts`.
-- **Do NOT modify `Assist` core logic** (`Assist.ts`, `ElementLoader.ts`); only add plugin entries in `src/assist/ElementRegistry.ts`.
-- **Do NOT force world coordinates**: `requestedCoordinates` are validated against river and bridge rules and never override Core slot assignment. Always rely on `context.placement`.
-- **Do NOT violate geography rules**:
-  - Allowed regions: `'north'` | `'south'`.
-  - North neighborhoods: `'north-quiet'`, `'north-castle'`, `'north-market'`, `'north-school'`.
-  - South neighborhoods: `'south-port'`, `'south-palms'`, `'south-artists'`, `'south-cafes'`.
-  - Protected non-buildable zones: `'bridge-west'`, `'bridge-center'`, `'bridge-east'`, and the river channel (`|z| <= 15`).
-  - Maximum slot footprint: `7.4 × 7.4`.
-- **Must honor `ElementInstance`**: Provide `id`, `build(context)`, and `dispose()`.
-- **Must clean up all GPU resources**: Call `tracker.disposeAll()` and `root.clear()` in `dispose()` so removals and rollbacks never leak memory.
-- **No cross-element interference**: Keep all state scoped inside the factory closure; report internal issues with `context.reportError(reason, stage, err)` rather than mutating global world state.
-
----
-
-## 6. Adding a New Element (Step-by-Step)
-
-1. **Create your element module** under `src/elements/<name>/<Name>Element.ts` (or `.js`) implementing `ElementFactory`.
-2. **Open `src/assist/ElementRegistry.ts`** (the **only** existing file you need to edit).
-3. **Import your factory** and add a descriptor entry to `ASSIST_ELEMENT_CATALOG`.
-4. *(Optional)* **Add an initial instance** to `INITIAL_ASSIST_ELEMENTS` if you want it spawned automatically on world startup.
-5. **Run or reload the app**: `Assist.bootstrapWorld()` (or the **Assist Hub** UI panel / `Assist.submitElement(...)`) automatically builds the `ElementManifest`, submits it through `WorldAPI.submit()`, and Core mounts it in the 3D world.
-
----
-
-## 7. Practical Example
-
-Below is a complete, working **Garden Tree** example (`src/elements/gardenTree/GardenTreeElement.ts`) compatible with the real `APIContract`, `Assist`, `WorldAPI`, and `Core` implementation.
-
-### Step 1: Create `src/elements/gardenTree/GardenTreeElement.ts`
+Recommended when an element type can spawn multiple customized instances (via `instances` on startup and via the **Assist Hub** UI / `Assist.submitElement()`):
 
 ```ts
+// src/elements/gardenTree/GardenTreeElement.ts
 import * as THREE from 'three';
 import {
   ElementContext,
   ElementInstance,
   ElementManifest,
+  ElementModuleDefinition,
   EnvironmentUpdateState,
 } from '../../api/APIContract';
 import {
@@ -191,21 +161,19 @@ export function createGardenTreeElement(manifest: ElementManifest): ElementInsta
 
       const group = new THREE.Group();
 
-      // Base planter collar (resting at y = 0)
+      // Base rests at local y = 0; Core aligns group to ground elevation + slot rotationY
       const collar = new THREE.Mesh(
         tracker.trackGeo(new THREE.CylinderGeometry(0.7, 0.8, 0.18, 10)),
         stoneMat
       );
       collar.position.y = 0.09;
 
-      // Trunk
       const trunk = new THREE.Mesh(
         tracker.trackGeo(new THREE.CylinderGeometry(0.16, 0.26, 1.8, 8)),
         trunkMat
       );
       trunk.position.y = 0.9;
 
-      // Animated foliage crown + hanging garden orb
       crown = new THREE.Group();
       crown.position.y = 2.2;
 
@@ -235,6 +203,7 @@ export function createGardenTreeElement(manifest: ElementManifest): ElementInsta
     },
 
     update(_deltaSeconds: number, elapsedSeconds: number, env: EnvironmentUpdateState): void {
+      if (tracker.isDisposed()) return;
       if (crown) {
         crown.rotation.z = Math.sin(elapsedSeconds * 1.2) * 0.03;
       }
@@ -244,6 +213,8 @@ export function createGardenTreeElement(manifest: ElementManifest): ElementInsta
     },
 
     dispose(): void {
+      crown = null;
+      glowMat = null;
       tracker.disposeAll();
       root.clear();
     },
@@ -253,17 +224,8 @@ export function createGardenTreeElement(manifest: ElementManifest): ElementInsta
     },
   };
 }
-```
 
-> **Using JavaScript instead?** Save as `GardenTreeElement.js` with the exact same `export function createGardenTreeElement(manifest) { ... }` without TypeScript type annotations—`tsconfig.json` (`"allowJs": true`) and Vite handle it out of the box.
-
-### Step 2: Register in `src/assist/ElementRegistry.ts`
-
-```ts
-import { createGardenTreeElement } from '../elements/gardenTree/GardenTreeElement';
-
-// Inside ASSIST_ELEMENT_CATALOG:
-'garden-tree': {
+const gardenTreeDefinition: ElementModuleDefinition = {
   type: 'garden-tree',
   label: 'Garden Lantern Tree',
   description: 'Shade tree with stone planter collar and night-glowing garden orb.',
@@ -272,43 +234,94 @@ import { createGardenTreeElement } from '../elements/gardenTree/GardenTreeElemen
   defaultFootprint: { width: 2.8, depth: 2.8 },
   defaultColor: '#3f8f4f',
   defaultAccentColor: '#f59e0b',
-  factory: createGardenTreeElement,
-},
-```
+  instances: [
+    {
+      id: 'garden-tree-south-01',
+      name: 'Corniche Lantern Tree',
+      region: 'south',
+      neighborhood: 'south-cafes',
+      size: 'medium',
+    },
+  ],
+  create: createGardenTreeElement,
+};
 
-### Step 3: Submit via Assist (which delivers through `WorldAPI` to `Core`)
-
-Either select **Garden Lantern Tree** in the Assist Hub UI, add a blueprint to `INITIAL_ASSIST_ELEMENTS`, or call `Assist.submitElement(...)`:
-
-```ts
-import { Assist } from './assist/Assist';
-
-const receipt = Assist.submitElement({
-  id: 'garden-tree-south-01',
-  type: 'garden-tree',
-  name: 'Corniche Lantern Tree',
-  region: 'south',
-  neighborhood: 'south-cafes',
-  size: 'medium',
-});
-// Flow executed automatically:
-// Assist.submitElement -> ElementLoader.buildFromSubmission -> WorldAPI.submit(manifest) -> Core.ingestSubmission(manifest)
+export default gardenTreeDefinition;
 ```
 
 ---
 
-## 8. Common Mistakes to Avoid
+## 4. How Auto-Discovery & GitHub Pages Work
 
-- **Duplicate IDs**: Submitting an `id` already registered in `KernelElementRegistry` is rejected at `VALIDATE` (`Duplicate element ID`). Use deterministic unique IDs or let `ElementLoader.buildFromSubmission` generate one.
-- **Breaking the `ElementInstance` Contract**: Returning a non-object, omitting `build()` or `dispose()`, or returning `null`/`undefined` (or a non-`THREE.Object3D`) from `build()` triggers a `Mount`/`Element initialization` error and rollback.
-- **Leaking GPU Resources**: Creating geometries, materials, or `CanvasTexture` instances without registering them in `ElementResourceTracker` leaves orphaned WebGL buffers after `WorldAPI.remove(id)`.
-- **Bypassing Assist or `WorldAPI`**: Never import `Core`, `WorldManager`, or `WorldScene` inside an element or UI button to insert meshes directly into Three.js.
-- **Calling Non-Existent APIs**: Use only real exports from `WorldAPI` (`submit`, `submitBatch`, `remove`, `updateElement`, `getElementStatus`, `listElements`, `getGeography`, `getErrors`, `getSnapshot`, `subscribe`, `reportError`) and `Assist`.
-- **Violating World Geography Rules**:
-  - Pairing `'north'` with `'south-cafes'` (or vice versa) fails validation with a geographic mismatch error.
-  - Setting `requestedZone: 'bridge-center'` or `requestedCoordinates` inside a bridge exclusion zone or river channel is rejected at `RESOLVE` (`Placement` error).
-  - Requesting footprints larger than `7.4 × 7.4` prevents fitting into any neighborhood slot.
-- **Node/Test Compatibility & Import Errors**:
-  - Elements under `src/elements/<name>/` must import contract types from `'../../api/APIContract'` and utils from `'../shared/materialUtils'`.
-  - If your element creates an offscreen `<canvas>` texture directly (instead of using `materialUtils.ts` helpers), guard `typeof document === 'undefined'` with a `THREE.DataTexture` fallback so headless unit tests (`tsx --test`) continue to pass.
-  - Run `npm run lint` and `npm run build` after adding a plugin to verify both TypeScript and JavaScript compatibility.
+### Local Dev & Build-Time Discovery
+
+`src/assist/ElementDiscovery.ts` runs Vite's static `import.meta.glob` across `src/elements/**/*.{ts,js}` (excluding `src/elements/shared/**`, `*.test.{ts,js}`, and `*.d.ts`):
+
+1. Every `.ts` or `.js` element module placed in `src/elements/` is discovered automatically on startup via `Assist.discoverElements()` and `Assist.bootstrapWorld()`.
+2. Each module's `type`, `label`, defaults, and factory are registered into Assist's runtime catalog (immediately appearing in the **Assist Hub** UI).
+3. If the module exports `instances` (or top-level `region` + `neighborhood` with `autoSpawn !== false`), Assist submits those seed elements through `WorldAPI.submit(...)` automatically.
+4. Invalid modules (missing `default` export, missing `build`/`create`, duplicate `type`, duplicate seed `id`, or invalid footprint) are isolated as `FAILED` with a structured `Contract error` diagnostic—other elements continue loading normally.
+
+### GitHub Pages Static Deployment
+
+GitHub Pages serves static assets built by `npm run build` (see `.github/workflows/deploy.yml`, which sets `VITE_BASE_PATH="/<repo>/"` matching `vite.config.ts`).
+
+- All discovered `.ts` and `.js` elements in `src/elements/` are compiled into the static production bundle with zero server/Node filesystem dependencies at runtime.
+- Because GitHub Pages is static hosting with no server directory watcher, adding, removing, or modifying element files in `src/elements/` requires running `npm run build` (or pushing to `main` so GitHub Actions rebuilds and redeploys `./dist`).
+
+---
+
+## 5. Lifecycle, Control Operations & Error Diagnostics
+
+### Lifecycle Stages (`LifecycleStage`)
+
+- Discovery & Intake: `DISCOVERED`, `LOADED`, `READY`, `SUBMITTING`
+- Validation & Integration: `VALIDATING`, `REJECTED`, `ACCEPTED`, `INITIALIZING`, `MOUNTED`, `ACTIVE`
+- Runtime Management: `DISABLED`, `REMOVING`, `REMOVED`, `FAILED`
+
+### Managing Active Elements (`Assist` & `WorldAPI`)
+
+All lifecycle operations route through `WorldAPI` (`src/api/WorldAPI.ts`) to `Core` (`src/kernel/Core.ts`):
+
+- **Submit**: `Assist.submitElement(input)` -> `WorldAPI.submit(manifest)`
+- **Disable**: `Assist.disableElement(id)` -> `WorldAPI.disable(id)` (unmounts from scene, stops updates/interactions, disposes runtime resources, reserves slot at stage `DISABLED`)
+- **Enable**: `Assist.enableElement(id)` -> `WorldAPI.enable(id)` (re-initializes, builds, and mounts back into its reserved slot at stage `ACTIVE`)
+- **Replace**: `Assist.replaceElement(id, newInputOrManifest)` -> `WorldAPI.replace(manifest)` (validates and builds replacement **before** tearing down the previous element; disposes old element cleanly; rolls back automatically to the previous element if replacement fails)
+- **Remove**: `Assist.removeElement(id)` -> `WorldAPI.remove(id)` (transitions through `REMOVING` -> unmount -> dispose -> `REMOVED` and frees the neighborhood slot)
+- **Update Settings**: `WorldAPI.updateElement(id, settingsPatch)` (blocked if element is `DISABLED`)
+- **Inspect**: `WorldAPI.getElementStatus(id)`, `WorldAPI.listElements()`, `WorldAPI.getGeography()`, `WorldAPI.getErrors()`, `WorldAPI.getSnapshot()`, `WorldAPI.subscribe(listener)`
+
+### Error Categories & Stages
+
+Structured diagnostics (`WorldErrorRecord`) record `elementId`, `filename`, `module`, `stage`, `category`, `reason`, optional `stack`/`location`, and `timestamp`:
+
+- **Categories (`ErrorCategory`)**: `'Discovery error'`, `'Module import error'`, `'Contract error'`, `'API submission error'`, `'Validation rejection'`, `'Placement error'`, `'Initialization error'`, `'Mount error'`, `'Runtime error'`, `'Update error'`, `'Cleanup error'`
+- **Stages (`ErrorStage`)**: `'Discovery'`, `'Module import'`, `'Contract'`, `'Assist'`, `'API'`, `'Validation'`, `'Placement'`, `'Element initialization'`, `'Mount'`, `'Runtime'`, `'Update'`, `'Cleanup'`
+
+---
+
+## 6. Ownership-Aware Resource Cleanup
+
+Disabled, replaced, or removed elements must release every resource they own without breaking shared engine assets:
+
+1. Use `ElementResourceTracker` from `src/elements/shared/materialUtils.ts`:
+   - `trackGeo(geo)`, `trackMat(mat)`, `trackTex(tex)` for GPU objects.
+   - `trackInterval(id)`, `trackTimeout(id)`, `trackListener(target, event, handler, options)`, and `trackCleanup(fn)` for timers, DOM listeners, and custom teardown.
+   - Check `if (tracker.isDisposed()) return;` at the top of `update()` and `onInteract()` (Core also guards disposed/disabled wrappers automatically).
+   - Call `tracker.disposeAll()` and `root.clear()` in `dispose()`, and null out local mesh/material references.
+2. **Shared Assets**: If multiple elements or world helpers share a geometry, material, or texture, mark it with `markSharedResource(resource)` from `materialUtils.ts`. `ElementResourceTracker.disposeAll()` and `disposeObject3DResources()` automatically skip shared-flagged resources.
+
+---
+
+## 7. Geography & Architectural Rules
+
+- **Do NOT modify `src/kernel/` or `src/api/`** when adding or updating elements.
+- **Do NOT import Three.js** inside `src/api/`, `src/kernel/`, or `src/assist/`.
+- **Do NOT bypass Core placement**: Always build at local `(0, 0, 0)` resting on `y = 0` facing `+Z`, and respect `ctx.placement`.
+- **Regions & Neighborhoods**:
+  - `'north'`: `'north-quiet'`, `'north-castle'`, `'north-market'`, `'north-school'`
+  - `'south'`: `'south-port'`, `'south-palms'`, `'south-artists'`, `'south-cafes'`
+- **Protected Zones**: `'bridge-west'`, `'bridge-center'`, `'bridge-east'`, and the river channel (`|z| <= 15`) are non-buildable Core zones.
+- **Footprint Limit**: Maximum neighborhood slot footprint is `7.4 × 7.4`.
+- **Node/Test Compatibility**: Helpers in `materialUtils.ts` (`createSignTexture`, `createStripedAwningTexture`, `createPlasterBumpTexture`) fall back to `THREE.DataTexture` when `document` is undefined. If your element uses `<canvas>` directly, guard `typeof document === 'undefined'`.
+- **Verify After Changes**: Run `npx tsx --test src/kernel/Core.test.ts src/assist/Assist.test.ts`, `npm run lint`, and `npm run build` after adding or modifying elements.

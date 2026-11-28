@@ -18,6 +18,10 @@ export interface PlacementValidationResult {
  * Resolves exact world coordinates for incoming element manifests using
  * Geography rules, prevents collisions/overlaps, enforces neighborhood
  * capacity, and blocks any placement touching protected bridge zones.
+ *
+ * ARCHITECTURAL INVARIANT:
+ * - Zero element-type hardcoding (`cafe`, `tree`, etc.). Footprints come
+ *   from the manifest or a generic size-based default.
  */
 export class PlacementManager {
   private readonly occupiedSlots = new Map<string, string>(); // slotId -> elementId
@@ -25,7 +29,10 @@ export class PlacementManager {
 
   constructor(private readonly geography: Geography) {}
 
-  public resolvePlacement(manifest: ElementManifest): PlacementValidationResult {
+  public resolvePlacement(
+    manifest: ElementManifest,
+    options?: { ignoreElementId?: string }
+  ): PlacementValidationResult {
     // 1. Explicit bridge zone identifier rejection
     if (this.geography.isBridgeIdentifier(manifest.requestedZone)) {
       return {
@@ -53,7 +60,7 @@ export class PlacementManager {
     }
 
     // 3. Footprint validation
-    const footprint: FootprintSize = manifest.footprint ?? this.inferFootprint(manifest);
+    const footprint: FootprintSize = manifest.footprint ?? this.inferGenericFootprint(manifest);
     if (footprint.width <= 0 || footprint.depth <= 0) {
       return {
         ok: false,
@@ -61,7 +68,31 @@ export class PlacementManager {
       };
     }
 
-    // 4. Find available compatible slot in target neighborhood
+    // 4. If replacing/updating an existing element in the same neighborhood, check if its current slot fits
+    const ignoreId = options?.ignoreElementId;
+    if (ignoreId) {
+      const current = this.elementToSlot.get(ignoreId);
+      if (current && current.neighborhood === manifest.neighborhood && current.region === manifest.region) {
+        const slot = this.geography
+          .getSlotsForNeighborhood(manifest.neighborhood)
+          .find((s) => s.slotId === current.slotId);
+        if (
+          slot &&
+          footprint.width <= slot.maxFootprint.width &&
+          footprint.depth <= slot.maxFootprint.depth &&
+          !this.overlapsAnyAssigned(slot.x, slot.z, footprint, ignoreId) &&
+          this.geography.isFootprintInsideNeighborhood(manifest.neighborhood, slot.x, slot.z, footprint)
+        ) {
+          const updatedPlacement: PlacementAssignment = {
+            ...current,
+            footprint: { ...footprint },
+          };
+          return { ok: true, placement: updatedPlacement };
+        }
+      }
+    }
+
+    // 5. Find available compatible slot in target neighborhood
     const slots = this.geography.getSlotsForNeighborhood(manifest.neighborhood);
     if (slots.length === 0) {
       return {
@@ -70,7 +101,7 @@ export class PlacementManager {
       };
     }
 
-    const candidate = this.findAvailableSlot(slots, footprint, manifest.id);
+    const candidate = this.findAvailableSlot(slots, footprint, manifest.id, ignoreId);
     if (!candidate) {
       return {
         ok: false,
@@ -78,7 +109,7 @@ export class PlacementManager {
       };
     }
 
-    // 5. Final safety invariant check (double-verify bridge & river exclusion)
+    // 6. Final safety invariant check (double-verify bridge & river exclusion)
     const halfMax = Math.max(footprint.width, footprint.depth) / 2;
     const bridgeCollision = this.geography.isPointInBridgeExclusionZone(candidate.x, candidate.z, halfMax);
     if (bridgeCollision) {
@@ -105,14 +136,24 @@ export class PlacementManager {
         z: candidate.z,
       },
       rotationY: candidate.rotationY,
-      footprint,
+      footprint: { ...footprint },
     };
 
-    // Reserve immediately
-    this.occupiedSlots.set(candidate.slotId, manifest.id);
-    this.elementToSlot.set(manifest.id, placement);
+    if (!ignoreId) {
+      this.occupiedSlots.set(candidate.slotId, manifest.id);
+      this.elementToSlot.set(manifest.id, placement);
+    }
 
     return { ok: true, placement };
+  }
+
+  public commitPlacement(elementId: string, placement: PlacementAssignment): void {
+    const existing = this.elementToSlot.get(elementId);
+    if (existing && existing.slotId !== placement.slotId) {
+      this.occupiedSlots.delete(existing.slotId);
+    }
+    this.occupiedSlots.set(placement.slotId, elementId);
+    this.elementToSlot.set(elementId, placement);
   }
 
   public release(elementId: string): void {
@@ -137,9 +178,9 @@ export class PlacementManager {
   private findAvailableSlot(
     slots: PlacementSlot[],
     footprint: FootprintSize,
-    elementId: string
+    elementId: string,
+    ignoreElementId?: string
   ): PlacementSlot | null {
-    // Deterministic hash offset so different element types spread naturally while remaining collision-free
     let hash = 0;
     for (let i = 0; i < elementId.length; i++) {
       hash = (hash * 31 + elementId.charCodeAt(i)) >>> 0;
@@ -150,11 +191,12 @@ export class PlacementManager {
 
     for (let offset = 0; offset < len; offset++) {
       const slot = slots[(startIdx + offset) % len];
-      if (this.occupiedSlots.has(slot.slotId)) continue;
+      const occupant = this.occupiedSlots.get(slot.slotId);
+      if (occupant && occupant !== ignoreElementId) continue;
       if (footprint.width > slot.maxFootprint.width || footprint.depth > slot.maxFootprint.depth) {
         continue;
       }
-      if (this.overlapsAnyAssigned(slot.x, slot.z, footprint)) {
+      if (this.overlapsAnyAssigned(slot.x, slot.z, footprint, ignoreElementId)) {
         continue;
       }
       return slot;
@@ -163,12 +205,18 @@ export class PlacementManager {
     return null;
   }
 
-  private overlapsAnyAssigned(x: number, z: number, footprint: FootprintSize): boolean {
+  private overlapsAnyAssigned(
+    x: number,
+    z: number,
+    footprint: FootprintSize,
+    ignoreElementId?: string
+  ): boolean {
     const margin = 0.6;
     const halfW = footprint.width / 2 + margin;
     const halfD = footprint.depth / 2 + margin;
 
-    for (const other of this.elementToSlot.values()) {
+    for (const [otherId, other] of this.elementToSlot.entries()) {
+      if (ignoreElementId && otherId === ignoreElementId) continue;
       const oHalfW = other.footprint.width / 2 + margin;
       const oHalfD = other.footprint.depth / 2 + margin;
       const overlapX = Math.abs(x - other.position.x) < halfW + oHalfW;
@@ -180,23 +228,10 @@ export class PlacementManager {
     return false;
   }
 
-  private inferFootprint(manifest: ElementManifest): FootprintSize {
+  private inferGenericFootprint(manifest: ElementManifest): FootprintSize {
     const size = manifest.settings?.size ?? 'medium';
-    if (manifest.type === 'tree') {
-      return size === 'large' ? { width: 3.4, depth: 3.4 } : { width: 2.6, depth: 2.6 };
-    }
-    if (manifest.type === 'cafe') {
-      return size === 'large' ? { width: 6.4, depth: 6.2 } : { width: 5.8, depth: 5.6 };
-    }
-    if (manifest.type === 'shop') {
-      return { width: 4.8, depth: 4.6 };
-    }
-    if (manifest.type === 'landmark') {
-      return { width: 5.2, depth: 5.2 };
-    }
-    // Default house footprint
-    if (size === 'small') return { width: 4.4, depth: 4.4 };
-    if (size === 'large') return { width: 6.0, depth: 5.8 };
-    return { width: 5.2, depth: 5.0 };
+    if (size === 'small') return { width: 3.8, depth: 3.8 };
+    if (size === 'large') return { width: 6.2, depth: 6.0 };
+    return { width: 5.0, depth: 5.0 };
   }
 }

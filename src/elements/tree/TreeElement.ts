@@ -1,13 +1,18 @@
 import * as THREE from 'three';
-import { ElementContext, ElementInstance, ElementManifest } from '../../api/APIContract';
+import {
+  ElementContext,
+  ElementInstance,
+  ElementManifest,
+  ElementModuleDefinition,
+} from '../../api/APIContract';
 import { ElementResourceTracker, enableCastReceiveShadows } from '../shared/materialUtils';
 
 /**
  * TreeElement — Self-Contained Organic Tree Plugin
  * ---------------------------------------------------------------------------
- * Supports `palm`, `cypress`, and `oak` variants (auto-adapting to region if
- * unspecified) with multi-part tapered trunk, roots/planter ring, layered
- * canopy clusters, gentle wind sway, and complete GPU cleanup.
+ * Auto-discovered by Assist from `src/elements/`.
+ * Supports `palm`, `cypress`, and `oak` variants with multi-part tapered
+ * trunk, stone pit collar, layered canopy, wind sway, and complete GPU cleanup.
  */
 export function createTreeElement(manifest: ElementManifest): ElementInstance {
   const tracker = new ElementResourceTracker();
@@ -32,17 +37,15 @@ export function createTreeElement(manifest: ElementManifest): ElementInstance {
       const barkMat = tracker.trackMat(
         new THREE.MeshStandardMaterial({ color: variant === 'palm' ? '#7c5c42' : '#5b402c', roughness: 0.92, metalness: 0.02 })
       );
-      const foliageColor = ctx.settings.color || (variant === 'palm' ? '#4a8f4d' : variant === 'cypress' ? '#365f44' : '#4b7f48');
+      const foliageColor =
+        ctx.settings.color || (variant === 'palm' ? '#4a8f4d' : variant === 'cypress' ? '#365f44' : '#4b7f48');
       const leafMat = tracker.trackMat(
         new THREE.MeshStandardMaterial({ color: foliageColor, roughness: 0.78, metalness: 0.03 })
       );
-      const stoneMat = tracker.trackMat(
-        new THREE.MeshStandardMaterial({ color: '#8a857b', roughness: 0.9 })
-      );
+      const stoneMat = tracker.trackMat(new THREE.MeshStandardMaterial({ color: '#8a857b', roughness: 0.9 }));
 
       const group = new THREE.Group();
 
-      // Ground tree-pit stone collar (bottom at y = 0)
       const collar = new THREE.Mesh(tracker.trackGeo(new THREE.CylinderGeometry(0.68, 0.78, 0.16, 10)), stoneMat);
       collar.position.y = 0.08;
       group.add(collar);
@@ -50,7 +53,6 @@ export function createTreeElement(manifest: ElementManifest): ElementInstance {
       crownGroup = new THREE.Group();
 
       if (variant === 'palm') {
-        // Segmented slightly curved palm trunk
         const trunkSegGeo = tracker.trackGeo(new THREE.CylinderGeometry(0.18, 0.24, 0.95, 8));
         let curY = 0.55;
         let curX = 0;
@@ -64,7 +66,6 @@ export function createTreeElement(manifest: ElementManifest): ElementInstance {
           curX += 0.07 * i;
         }
 
-        // Crown at top of trunk
         crownGroup.position.set(curX, curY - 0.15, 0);
         const frondGeo = tracker.trackGeo(new THREE.ConeGeometry(0.28, 1.85, 5));
         const frondCount = 7;
@@ -78,7 +79,6 @@ export function createTreeElement(manifest: ElementManifest): ElementInstance {
           frondPivot.add(frond);
           crownGroup.add(frondPivot);
         }
-        // Date cluster accent
         const clusterMat = tracker.trackMat(new THREE.MeshStandardMaterial({ color: '#b45309', roughness: 0.6 }));
         const dates = new THREE.Mesh(tracker.trackGeo(new THREE.SphereGeometry(0.22, 8, 8)), clusterMat);
         dates.position.y = -0.22;
@@ -100,7 +100,6 @@ export function createTreeElement(manifest: ElementManifest): ElementInstance {
           crownGroup.add(cone);
         }
       } else {
-        // Broadleaf oak
         const trunk = new THREE.Mesh(tracker.trackGeo(new THREE.CylinderGeometry(0.18, 0.3, 1.8, 8)), barkMat);
         trunk.position.y = 0.9;
         group.add(trunk);
@@ -133,13 +132,14 @@ export function createTreeElement(manifest: ElementManifest): ElementInstance {
     },
 
     update(_deltaSeconds: number, elapsedSeconds: number): void {
-      if (!crownGroup) return;
+      if (tracker.isDisposed() || !crownGroup) return;
       const phase = (manifest.id.charCodeAt(0) || 1) * 0.7;
       crownGroup.rotation.z = Math.sin(elapsedSeconds * 1.3 + phase) * 0.035;
       crownGroup.rotation.x = Math.cos(elapsedSeconds * 0.9 + phase) * 0.02;
     },
 
     dispose(): void {
+      crownGroup = null;
       tracker.disposeAll();
       root.clear();
     },
@@ -149,3 +149,105 @@ export function createTreeElement(manifest: ElementManifest): ElementInstance {
     },
   };
 }
+
+const treeDefinition: ElementModuleDefinition = {
+  type: 'tree',
+  label: 'Urban Tree',
+  description: 'Organic palm, cypress, or oak tree with stone pit collar and gentle wind sway.',
+  defaultVariant: 'standard',
+  variants: ['standard', 'palm', 'cypress', 'oak'],
+  defaultFootprint: { width: 2.8, depth: 2.8 },
+  defaultColor: '#4a8f4d',
+  defaultAccentColor: '#5b402c',
+  instances: [
+    {
+      id: 'tree-south-palms-01',
+      name: 'Oasis Date Palm I',
+      region: 'south',
+      neighborhood: 'south-palms',
+      variant: 'palm',
+      size: 'large',
+      footprint: { width: 3.4, depth: 3.4 },
+      source: 'Palm Oasis avenue tree',
+    },
+    {
+      id: 'tree-south-palms-02',
+      name: 'Oasis Date Palm II',
+      region: 'south',
+      neighborhood: 'south-palms',
+      variant: 'palm',
+      size: 'medium',
+      source: 'Palm Oasis avenue tree',
+    },
+    {
+      id: 'tree-north-quiet-01',
+      name: 'Quiet Cedar Cypress I',
+      region: 'north',
+      neighborhood: 'north-quiet',
+      variant: 'cypress',
+      size: 'large',
+      footprint: { width: 3.4, depth: 3.4 },
+      source: 'Quiet Gardens grove',
+    },
+    {
+      id: 'tree-north-quiet-02',
+      name: 'Quiet Heritage Oak',
+      region: 'north',
+      neighborhood: 'north-quiet',
+      variant: 'oak',
+      size: 'medium',
+      source: 'Quiet Gardens courtyard oak',
+    },
+    {
+      id: 'tree-north-school-01',
+      name: 'Academy Courtyard Oak',
+      region: 'north',
+      neighborhood: 'north-school',
+      variant: 'oak',
+      size: 'large',
+      footprint: { width: 3.4, depth: 3.4 },
+      source: 'Academy District shade tree',
+    },
+    {
+      id: 'tree-south-cafes-01',
+      name: 'Corniche Date Palm I',
+      region: 'south',
+      neighborhood: 'south-cafes',
+      variant: 'palm',
+      size: 'large',
+      footprint: { width: 3.4, depth: 3.4 },
+      source: 'Cafe Corniche waterfront palm',
+    },
+    {
+      id: 'tree-south-cafes-02',
+      name: 'Corniche Date Palm II',
+      region: 'south',
+      neighborhood: 'south-cafes',
+      variant: 'palm',
+      size: 'medium',
+      source: 'Cafe Corniche patio palm',
+    },
+    {
+      id: 'tree-north-castle-01',
+      name: 'Citadel Cypress',
+      region: 'north',
+      neighborhood: 'north-castle',
+      variant: 'cypress',
+      size: 'large',
+      footprint: { width: 3.4, depth: 3.4 },
+      source: 'Castle Quarter courtyard cypress',
+    },
+    {
+      id: 'tree-south-artists-01',
+      name: 'Atelier Olive Oak',
+      region: 'south',
+      neighborhood: 'south-artists',
+      variant: 'oak',
+      size: 'medium',
+      source: 'Artists Quarter shade tree',
+    },
+  ],
+  create: createTreeElement,
+};
+
+export default treeDefinition;
