@@ -81,7 +81,8 @@ export class WorldManager {
         const dx = rec.placement.position.x - cameraPos.x;
         const dz = rec.placement.position.z - cameraPos.z;
         dist = Math.hypot(dx, dz);
-        if (dist > 155) {
+        const maxUpdateDist = Math.max(600, Math.abs(cameraPos.y) * 2.5 + 500);
+        if (dist > maxUpdateDist) {
           continue;
         }
       }

@@ -1,5 +1,6 @@
 import {
   ElementManifest,
+  ElementRole,
   FootprintSize,
   LifecycleStage,
   NeighborhoodId,
@@ -33,6 +34,8 @@ export interface CustomElementSubmissionInput {
   name: string;
   region: RegionId;
   neighborhood: NeighborhoodId;
+  role?: ElementRole;
+  infrastructureSlot?: string;
   variant?: string;
   color?: string;
   accentColor?: string;
@@ -503,6 +506,8 @@ class AssistHub {
       name: input.name.trim(),
       region: input.region,
       neighborhood: input.neighborhood,
+      role: input.role ?? descriptor.role,
+      infrastructureSlot: input.infrastructureSlot ?? descriptor.infrastructureSlot,
       variant: input.variant || descriptor.defaultVariant,
       footprint: input.footprint ? { ...input.footprint } : { ...descriptor.defaultFootprint },
       requestedZone: input.requestedZone,
@@ -586,6 +591,8 @@ class AssistHub {
       name: blueprint.name,
       region: blueprint.region,
       neighborhood: blueprint.neighborhood,
+      role: blueprint.role ?? descriptor.role,
+      infrastructureSlot: blueprint.infrastructureSlot ?? descriptor.infrastructureSlot,
       variant: blueprint.variant || descriptor.defaultVariant,
       footprint: blueprint.footprint ? { ...blueprint.footprint } : { ...descriptor.defaultFootprint },
       requestedZone: blueprint.requestedZone,
@@ -604,13 +611,14 @@ class AssistHub {
         version: '2.0.0',
       },
       animation: {
-        riseOnMount: true,
+        riseOnMount: !blueprint.role || blueprint.role === 'urban',
         ambientMotion: true,
         speed: 1,
       },
       interaction: {
         selectable: true,
-        focusZoomDistance: 16,
+        focusZoomDistance:
+          blueprint.role === 'bridge' ? 95 : blueprint.role === 'checkpoint' ? 24 : 18,
         description: descriptor.description,
       },
     };

@@ -222,3 +222,51 @@ test('ElementResourceTracker skips shared resources and runs timer/cleanup callb
   assert.equal(ownedDisposeCalled, true);
   assert.equal(customCleanupCalled, true);
 });
+
+test('All 3 bridges and 6 bridge military checkpoints are independently discovered, grounded, and removable', () => {
+  const elements = WorldAPI.listElements();
+
+  // 1. All 3 bridges exist as independent managed elements
+  const bridges = elements.filter((e) => e.id.startsWith('bridge-'));
+  assert.equal(bridges.length, 3);
+  assert.ok(bridges.some((b) => b.type === 'main-central-bridge' && b.placement.slotId === 'bridge-center'));
+  assert.ok(bridges.some((b) => b.type === 'west-secondary-bridge' && b.placement.slotId === 'bridge-west'));
+  assert.ok(bridges.some((b) => b.type === 'east-secondary-bridge' && b.placement.slotId === 'bridge-east'));
+
+  // 2. All 6 bridge approaches have grounded post, armored vehicle, and 2 non-overlapping soldiers
+  const posts = elements.filter((e) => e.type === 'checkpoint-post');
+  const vehicles = elements.filter((e) => e.type === 'armored-vehicle');
+  const soldiers = elements.filter((e) => e.type === 'guard-soldier');
+  assert.equal(posts.length, 6);
+  assert.equal(vehicles.length, 6);
+  assert.equal(soldiers.length, 12);
+
+  const cpElements = [...posts, ...vehicles, ...soldiers];
+  for (let i = 0; i < cpElements.length; i++) {
+    for (let j = i + 1; j < cpElements.length; j++) {
+      const a = cpElements[i].placement.position;
+      const b = cpElements[j].placement.position;
+      const dist = Math.hypot(a.x - b.x, a.z - b.z);
+      assert.ok(dist >= 2.2, `Checkpoint elements ${cpElements[i].id} and ${cpElements[j].id} overlap (${dist.toFixed(2)}m)`);
+    }
+  }
+
+  // 3. Removing one bridge independently leaves Core and the other 2 bridges active
+  assert.equal(Assist.removeElement('bridge-west-secondary'), true);
+  assert.equal(WorldAPI.getElementStatus('bridge-west-secondary').ok, false);
+  assert.equal(WorldAPI.getElementStatus('bridge-main-central').ok, true);
+  assert.equal(WorldAPI.getElementStatus('bridge-east-secondary').ok, true);
+
+  // 4. Re-submitting the removed bridge restores it cleanly to bridge-west
+  const restored = Assist.submitElement({
+    id: 'bridge-west-secondary',
+    type: 'west-secondary-bridge',
+    name: 'West Harbor Steel-Arch Bridge',
+    region: 'south',
+    neighborhood: 'south-port',
+    role: 'bridge',
+    infrastructureSlot: 'bridge-west',
+  });
+  assert.equal(restored.accepted, true);
+  assert.equal(restored.placement?.slotId, 'bridge-west');
+});

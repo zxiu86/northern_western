@@ -1,5 +1,11 @@
 import * as THREE from 'three';
-import { NEIGHBORHOODS, WORLD_DIMENSIONS } from '../data/worldConfig';
+import {
+  NEIGHBORHOODS,
+  WORLD_DIMENSIONS,
+  getRiverBankHalfWidth,
+  getRiverCenterZ,
+  getRiverHalfWidth,
+} from '../data/worldConfig';
 import { Core } from '../kernel/Core';
 
 function createGroundMicroTexture(): THREE.CanvasTexture {
@@ -11,7 +17,7 @@ function createGroundMicroTexture(): THREE.CanvasTexture {
   if (ctx) {
     const img = ctx.createImageData(size, size);
     for (let i = 0; i < img.data.length; i += 4) {
-      const n = 120 + Math.floor(Math.random() * 35);
+      const n = 122 + Math.floor(Math.random() * 34);
       img.data[i] = n;
       img.data[i + 1] = n;
       img.data[i + 2] = n;
@@ -22,7 +28,7 @@ function createGroundMicroTexture(): THREE.CanvasTexture {
   const tex = new THREE.CanvasTexture(canvas);
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(36, 36);
+  tex.repeat.set(140, 120);
   tex.needsUpdate = true;
   return tex;
 }
@@ -36,9 +42,12 @@ export function createTerrain(maxAnisotropy: number): TerrainBuildResult {
   const group = new THREE.Group();
   group.name = 'world-terrain';
 
-  const size = WORLD_DIMENSIONS.terrainSize;
-  const segments = 128;
-  const geo = new THREE.PlaneGeometry(size, size, segments, segments);
+  const geo = new THREE.PlaneGeometry(
+    WORLD_DIMENSIONS.terrainWidth,
+    WORLD_DIMENSIONS.terrainDepth,
+    160,
+    140
+  );
   geo.rotateX(-Math.PI / 2);
 
   const pos = geo.attributes.position;
@@ -52,24 +61,34 @@ export function createTerrain(maxAnisotropy: number): TerrainBuildResult {
 
     // Depress terrain slightly underneath neighborhood pads so pads never Z-fight
     for (const n of NEIGHBORHOODS) {
-      if (x >= n.bounds.minX - 1 && x <= n.bounds.maxX + 1 && z >= n.bounds.minZ - 1 && z <= n.bounds.maxZ + 1) {
+      if (
+        x >= n.bounds.minX - 2 &&
+        x <= n.bounds.maxX + 2 &&
+        z >= n.bounds.minZ - 2 &&
+        z <= n.bounds.maxZ + 2
+      ) {
         y -= 0.14;
         break;
       }
     }
     pos.setY(i, y);
 
-    const absZ = Math.abs(z - WORLD_DIMENSIONS.riverCenterZ);
-    if (absZ < WORLD_DIMENSIONS.riverHalfWidth) {
-      c.set('#3f5b58'); // Submerged riverbed silt
-    } else if (absZ < WORLD_DIMENSIONS.bankWalkwayHalfWidth) {
-      c.set('#c4b496'); // Sandy stone bank
-    } else if (y > 2.2) {
-      c.set(z < 0 ? '#4d6447' : '#857758'); // Outer hills
-    } else if (z < 0) {
-      c.set('#687f5a'); // North highland grass
+    const riverZ = getRiverCenterZ(x);
+    const dz = z - riverZ;
+    const absDz = Math.abs(dz);
+    const riverHalfW = getRiverHalfWidth(x);
+    const bankHalfW = getRiverBankHalfWidth(x);
+
+    if (absDz < riverHalfW) {
+      c.set('#355250'); // Submerged riverbed silt
+    } else if (absDz < bankHalfW) {
+      c.set('#c4b496'); // Sandy stone embankment
+    } else if (y > 4.2) {
+      c.set(dz < 0 ? '#4a6244' : '#7f7154'); // Outer hills
+    } else if (dz < 0) {
+      c.set('#667d58'); // North highland grass
     } else {
-      c.set('#b4a282'); // South warm coastal earth
+      c.set('#ad9d7f'); // South warm coastal earth
     }
 
     colors[i * 3] = c.r;
@@ -95,27 +114,33 @@ export function createTerrain(maxAnisotropy: number): TerrainBuildResult {
   terrainMesh.receiveShadow = true;
   group.add(terrainMesh);
 
-  // Perimeter instanced hills / trees / rocks outside playable city bounds for natural horizon framing
-  const rockGeo = new THREE.DodecahedronGeometry(1.5, 0);
+  // Perimeter instanced geological rocks along outer hills outside the 2 km² playable basin
+  const rockGeo = new THREE.DodecahedronGeometry(3.5, 0);
   const rockMat = new THREE.MeshStandardMaterial({ color: '#78716c', roughness: 0.9 });
-  const rockCount = 64;
+  const rockCount = 96;
   const rocks = new THREE.InstancedMesh(rockGeo, rockMat, rockCount);
   const dummy = new THREE.Object3D();
   const tint = new THREE.Color();
 
   for (let i = 0; i < rockCount; i++) {
     const angle = (i / rockCount) * Math.PI * 2;
-    const radius = 122 + (i % 5) * 14;
-    const rx = Math.cos(angle) * radius * 1.1;
-    const rz = Math.sin(angle) * radius * 0.92;
-    // Avoid blocking the river channel on east/west ends
-    const safeZ = Math.abs(rz) < 16 ? (rz >= 0 ? 18 : -18) : rz;
-    const ry = Core.geography.getGroundHeightAt(rx, safeZ);
+    const radiusX = 870 + (i % 5) * 48;
+    const radiusZ = 690 + (i % 4) * 42;
+    const rx = Math.cos(angle) * radiusX;
+    let rz = Math.sin(angle) * radiusZ;
 
-    dummy.position.set(rx, ry + 0.4, safeZ);
-    dummy.rotation.set(i * 0.3, i * 0.7, 0);
+    // Keep clear of the winding river corridor on East & West horizons
+    const riverZ = getRiverCenterZ(rx);
+    const minClear = getRiverBankHalfWidth(rx) + 28;
+    if (Math.abs(rz - riverZ) < minClear) {
+      rz = riverZ + (rz >= riverZ ? minClear : -minClear);
+    }
+
+    const ry = Core.geography.getGroundHeightAt(rx, rz);
+    dummy.position.set(rx, ry + 0.6, rz);
+    dummy.rotation.set(i * 0.31, i * 0.77, 0);
     const s = 0.8 + (i % 4) * 0.45;
-    dummy.scale.set(s * 1.4, s * 0.85, s * 1.1);
+    dummy.scale.set(s * 1.6, s * 0.85, s * 1.2);
     dummy.updateMatrix();
     rocks.setMatrixAt(i, dummy.matrix);
 

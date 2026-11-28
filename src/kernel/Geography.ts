@@ -10,10 +10,14 @@ import {
 import {
   BRIDGE_ZONES,
   BridgeZoneDefinition,
+  CHECKPOINT_SLOTS,
+  CheckpointSlotDef,
   NEIGHBORHOODS,
   NeighborhoodDefinition,
   REGIONS,
-  WORLD_DIMENSIONS,
+  getRiverBankHalfWidth,
+  getRiverCenterZ,
+  getTerrainGroundHeight,
 } from '../data/worldConfig';
 
 export interface PlacementSlot {
@@ -30,12 +34,14 @@ export interface PlacementSlot {
 /**
  * Geography — Pure Authoritative Spatial Rules & Map Definitions
  * ---------------------------------------------------------------------------
- * Enforces North/South separation, river channel bounds, protected bridge
- * exclusion zones, neighborhood boundaries, ground elevation, and slot grids.
+ * Enforces North/South separation, winding river channel bounds, protected
+ * bridge crossing corridors, checkpoint approach pads, neighborhood
+ * boundaries, ground elevation, and slot grids.
  */
 export class Geography {
   private readonly neighborhoodMap = new Map<NeighborhoodId, NeighborhoodDefinition>();
   private readonly bridgeMap = new Map<BridgeId, BridgeZoneDefinition>();
+  private readonly checkpointMap = new Map<string, CheckpointSlotDef>();
   private readonly slotsByNeighborhood = new Map<NeighborhoodId, PlacementSlot[]>();
 
   constructor() {
@@ -45,6 +51,9 @@ export class Geography {
     }
     for (const b of BRIDGE_ZONES) {
       this.bridgeMap.set(b.id, b);
+    }
+    for (const cp of CHECKPOINT_SLOTS) {
+      this.checkpointMap.set(cp.slotId, cp);
     }
   }
 
@@ -60,6 +69,18 @@ export class Geography {
     return this.neighborhoodMap.get(id);
   }
 
+  public getBridgeZone(id: string): BridgeZoneDefinition | undefined {
+    return this.bridgeMap.get(id as BridgeId);
+  }
+
+  public getCheckpointSlot(slotId: string): CheckpointSlotDef | undefined {
+    return this.checkpointMap.get(slotId);
+  }
+
+  public getAllCheckpointSlots(): CheckpointSlotDef[] {
+    return CHECKPOINT_SLOTS;
+  }
+
   public doesNeighborhoodBelongToRegion(neighborhood: NeighborhoodId, region: RegionId): boolean {
     const def = this.neighborhoodMap.get(neighborhood);
     return !!def && def.region === region;
@@ -72,18 +93,23 @@ export class Geography {
     return this.bridgeMap.has(normalized as BridgeId);
   }
 
-  public isPointInRiver(z: number): boolean {
-    return Math.abs(z - WORLD_DIMENSIONS.riverCenterZ) <= WORLD_DIMENSIONS.bankWalkwayHalfWidth;
+  public isPointInRiver(xOrZ: number, maybeZ?: number): boolean {
+    const x = maybeZ === undefined ? 0 : xOrZ;
+    const z = maybeZ === undefined ? xOrZ : maybeZ;
+    const centerZ = getRiverCenterZ(x);
+    return Math.abs(z - centerZ) <= getRiverBankHalfWidth(x);
   }
 
   public isPointInBridgeExclusionZone(x: number, z: number, padding = 0): BridgeZoneDefinition | null {
     for (const bridge of BRIDGE_ZONES) {
-      const b = bridge.exclusionBounds;
+      const dx = x - bridge.centerX;
+      const dz = z - bridge.centerZ;
+      // Project onto bridge longitudinal axis (axisX, axisZ) and lateral axis (axisZ, -axisX)
+      const alongSpan = Math.abs(dx * bridge.axisX + dz * bridge.axisZ);
+      const acrossSpan = Math.abs(dx * bridge.axisZ - dz * bridge.axisX);
       if (
-        x >= b.minX - padding &&
-        x <= b.maxX + padding &&
-        z >= b.minZ - padding &&
-        z <= b.maxZ + padding
+        alongSpan <= bridge.deckLength * 0.5 + 4 + padding &&
+        acrossSpan <= bridge.deckWidth * 0.5 + 4 + padding
       ) {
         return bridge;
       }
@@ -110,41 +136,7 @@ export class Geography {
   }
 
   public getGroundHeightAt(x: number, z: number): number {
-    // River bed depression
-    const absZ = Math.abs(z - WORLD_DIMENSIONS.riverCenterZ);
-    if (absZ < WORLD_DIMENSIONS.riverHalfWidth) {
-      const t = 1 - absZ / WORLD_DIMENSIONS.riverHalfWidth;
-      return -2.4 * t - 0.35;
-    }
-
-    // Waterfront embankment rise
-    if (absZ < WORLD_DIMENSIONS.bankWalkwayHalfWidth) {
-      return 0.15;
-    }
-
-    // Check neighborhood terrace elevation
-    for (const n of NEIGHBORHOODS) {
-      if (
-        x >= n.bounds.minX - 2 &&
-        x <= n.bounds.maxX + 2 &&
-        z >= n.bounds.minZ - 2 &&
-        z <= n.bounds.maxZ + 2
-      ) {
-        return n.elevation;
-      }
-    }
-
-    // Gentle outer hills beyond playable bounds
-    const distFromCenter = Math.hypot(x * 0.7, z);
-    if (distFromCenter > 98) {
-      const hillFactor = Math.min((distFromCenter - 98) / 60, 1);
-      const wave =
-        Math.sin(x * 0.045) * Math.cos(z * 0.045) * 3.5 +
-        Math.sin(x * 0.09 + 1.1) * 1.4;
-      return 0.4 + hillFactor * (7.5 + wave);
-    }
-
-    return 0.2;
+    return getTerrainGroundHeight(x, z);
   }
 
   public getSlotsForNeighborhood(id: NeighborhoodId): PlacementSlot[] {
@@ -192,30 +184,33 @@ export class Geography {
   private buildSlotsForNeighborhood(def: NeighborhoodDefinition): PlacementSlot[] {
     const slots: PlacementSlot[] = [];
     const { minX, maxX, minZ, maxZ } = def.bounds;
-    const padX = 4.2;
-    const padZ = 4.6;
+    const padX = 16;
+    const padZ = 14;
     const usableW = maxX - minX - padX * 2;
     const usableD = maxZ - minZ - padZ * 2;
     const cols = def.slotColumns;
     const rows = def.slotRows;
+    const blockRot = def.blockRotation ?? 0;
 
     for (let r = 0; r < rows; r++) {
       for (let c = 0; c < cols; c++) {
         const tx = cols > 1 ? c / (cols - 1) : 0.5;
         const tz = rows > 1 ? r / (rows - 1) : 0.5;
-        const x = Number((minX + padX + tx * usableW).toFixed(2));
+        // Subtle organic street-row stagger so blocks feel lived-in rather than rigid checkerboards
+        const staggerX = r % 2 === 1 ? 6.5 : -6.5;
+        const x = Number(Math.min(maxX - padX, Math.max(minX + padX, minX + padX + tx * usableW + staggerX)).toFixed(2));
         const z = Number((minZ + padZ + tz * usableD).toFixed(2));
-        // Face buildings toward the river/central boulevards
-        const rotationY = def.region === 'north' ? 0 : Math.PI;
+        const baseYaw = def.region === 'north' ? 0 : Math.PI;
+        const rotationY = Number((baseYaw + blockRot + ((r + c) % 3 - 1) * 0.06).toFixed(4));
         slots.push({
           slotId: `${def.id}-slot-${r + 1}-${c + 1}`,
           region: def.region,
           neighborhood: def.id,
           x,
-          y: def.elevation,
+          y: this.getGroundHeightAt(x, z),
           z,
           rotationY,
-          maxFootprint: { width: 7.4, depth: 7.4 },
+          maxFootprint: { width: 12, depth: 12 },
         });
       }
     }

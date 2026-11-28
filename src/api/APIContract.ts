@@ -173,11 +173,15 @@ export interface ElementInstance {
 
 export type ElementFactory = (manifest: ElementManifest) => ElementInstance;
 
+export type ElementRole = 'urban' | 'bridge' | 'checkpoint';
+
 export interface ElementSeedBlueprint {
   id?: string;
   name: string;
   region: RegionId;
   neighborhood: NeighborhoodId;
+  role?: ElementRole;
+  infrastructureSlot?: string;
   variant?: string;
   color?: string;
   accentColor?: string;
@@ -197,6 +201,8 @@ export interface ElementModuleDefinition {
   name?: string;
   label?: string;
   description?: string;
+  role?: ElementRole;
+  infrastructureSlot?: string;
   region?: RegionId;
   neighborhood?: NeighborhoodId;
   variant?: string;
@@ -231,6 +237,8 @@ export interface ElementManifest {
   name: string;
   region: RegionId;
   neighborhood: NeighborhoodId;
+  role?: ElementRole;
+  infrastructureSlot?: string;
   variant?: string;
   footprint?: FootprintSize;
   /**

@@ -17,11 +17,12 @@ export interface PlacementValidationResult {
  * ---------------------------------------------------------------------------
  * Resolves exact world coordinates for incoming element manifests using
  * Geography rules, prevents collisions/overlaps, enforces neighborhood
- * capacity, and blocks any placement touching protected bridge zones.
+ * capacity, blocks civilian construction on protected bridge/river zones,
+ * and supports explicit bridge-crossing & checkpoint infrastructure slots.
  *
  * ARCHITECTURAL INVARIANT:
- * - Zero element-type hardcoding (`cafe`, `tree`, etc.). Footprints come
- *   from the manifest or a generic size-based default.
+ * - Zero element-type hardcoding (`cafe`, `tree`, etc.). Footprints and roles
+ *   come generically from the manifest.
  */
 export class PlacementManager {
   private readonly occupiedSlots = new Map<string, string>(); // slotId -> elementId
@@ -33,6 +34,86 @@ export class PlacementManager {
     manifest: ElementManifest,
     options?: { ignoreElementId?: string }
   ): PlacementValidationResult {
+    const ignoreId = options?.ignoreElementId;
+    const role = manifest.role ?? 'urban';
+
+    // Explicit bridge-crossing element resolution (independent removable/replaceable bridge plugins)
+    if (role === 'bridge') {
+      const slotId = manifest.infrastructureSlot?.trim();
+      const bridge = slotId ? this.geography.getBridgeZone(slotId) : undefined;
+      if (!bridge) {
+        return {
+          ok: false,
+          reason: `Bridge element "${manifest.id}" must declare a valid "infrastructureSlot" ("bridge-west", "bridge-center", or "bridge-east").`,
+        };
+      }
+      const occupant = this.occupiedSlots.get(bridge.id);
+      if (occupant && occupant !== ignoreId) {
+        return {
+          ok: false,
+          reason: `Bridge crossing "${bridge.id}" is already occupied by element "${occupant}". Remove or replace it first.`,
+        };
+      }
+      const placement: PlacementAssignment = {
+        slotId: bridge.id,
+        region: manifest.region,
+        neighborhood: manifest.neighborhood,
+        position: {
+          x: bridge.centerX,
+          y: bridge.deckElevation,
+          z: bridge.centerZ,
+        },
+        rotationY: bridge.rotationY,
+        footprint: manifest.footprint
+          ? { ...manifest.footprint }
+          : { width: bridge.deckWidth, depth: bridge.deckLength },
+      };
+      if (!ignoreId) {
+        this.occupiedSlots.set(bridge.id, manifest.id);
+        this.elementToSlot.set(manifest.id, placement);
+      }
+      return { ok: true, placement };
+    }
+
+    // Explicit bridge-approach military checkpoint element resolution
+    if (role === 'checkpoint') {
+      const slotId = manifest.infrastructureSlot?.trim();
+      const cp = slotId ? this.geography.getCheckpointSlot(slotId) : undefined;
+      if (!cp) {
+        return {
+          ok: false,
+          reason: `Checkpoint element "${manifest.id}" must declare a valid "infrastructureSlot" checkpoint pad ID.`,
+        };
+      }
+      const occupant = this.occupiedSlots.get(cp.slotId);
+      if (occupant && occupant !== ignoreId) {
+        return {
+          ok: false,
+          reason: `Checkpoint slot "${cp.slotId}" is already occupied by "${occupant}".`,
+        };
+      }
+      const placement: PlacementAssignment = {
+        slotId: cp.slotId,
+        region: cp.region,
+        neighborhood: cp.neighborhood,
+        position: {
+          x: cp.x,
+          y: this.geography.getGroundHeightAt(cp.x, cp.z),
+          z: cp.z,
+        },
+        rotationY: cp.rotationY,
+        footprint: manifest.footprint
+          ? { ...manifest.footprint }
+          : { width: cp.width, depth: cp.depth },
+      };
+      if (!ignoreId) {
+        this.occupiedSlots.set(cp.slotId, manifest.id);
+        this.elementToSlot.set(manifest.id, placement);
+      }
+      return { ok: true, placement };
+    }
+
+    // Standard urban element validation:
     // 1. Explicit bridge zone identifier rejection
     if (this.geography.isBridgeIdentifier(manifest.requestedZone)) {
       return {
@@ -51,10 +132,10 @@ export class PlacementManager {
           reason: `Protected bridge exclusion violation: requested coordinates (${x}, ${z}) fall inside "${bridgeHit.name}" (${bridgeHit.id}).`,
         };
       }
-      if (this.geography.isPointInRiver(z)) {
+      if (this.geography.isPointInRiver(x, z)) {
         return {
           ok: false,
-          reason: `River channel violation: requested z=${z} lies inside the protected waterway.`,
+          reason: `River channel violation: requested (${x}, ${z}) lies inside the protected waterway.`,
         };
       }
     }
@@ -69,7 +150,6 @@ export class PlacementManager {
     }
 
     // 4. If replacing/updating an existing element in the same neighborhood, check if its current slot fits
-    const ignoreId = options?.ignoreElementId;
     if (ignoreId) {
       const current = this.elementToSlot.get(ignoreId);
       if (current && current.neighborhood === manifest.neighborhood && current.region === manifest.region) {
@@ -170,6 +250,12 @@ export class PlacementManager {
   public getOccupancyCounts(): Map<NeighborhoodId, number> {
     const counts = new Map<NeighborhoodId, number>();
     for (const assignment of this.elementToSlot.values()) {
+      if (
+        assignment.slotId.startsWith('bridge-') ||
+        assignment.slotId.startsWith('checkpoint-')
+      ) {
+        continue;
+      }
       counts.set(assignment.neighborhood, (counts.get(assignment.neighborhood) ?? 0) + 1);
     }
     return counts;
@@ -211,12 +297,13 @@ export class PlacementManager {
     footprint: FootprintSize,
     ignoreElementId?: string
   ): boolean {
-    const margin = 0.6;
+    const margin = 1.2;
     const halfW = footprint.width / 2 + margin;
     const halfD = footprint.depth / 2 + margin;
 
     for (const [otherId, other] of this.elementToSlot.entries()) {
       if (ignoreElementId && otherId === ignoreElementId) continue;
+      if (other.slotId.startsWith('bridge-') || other.slotId.startsWith('checkpoint-')) continue;
       const oHalfW = other.footprint.width / 2 + margin;
       const oHalfD = other.footprint.depth / 2 + margin;
       const overlapX = Math.abs(x - other.position.x) < halfW + oHalfW;

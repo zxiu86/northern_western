@@ -3,7 +3,6 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { PlacementAssignment } from '../api/APIContract';
 import { CameraController } from '../camera/CameraController';
 import { Core } from '../kernel/Core';
-import { BridgesBuildResult, createBridges } from './Bridges';
 import { DistrictsBuildResult, createDistricts } from './Districts';
 import { RiverBuildResult, createRiver } from './River';
 import { RoadsBuildResult, createRoads } from './Roads';
@@ -80,7 +79,6 @@ export class WorldScene {
 
   private readonly terrain: TerrainBuildResult;
   private readonly river: RiverBuildResult;
-  private readonly bridges: BridgesBuildResult;
   private readonly roads: RoadsBuildResult;
   private readonly districts: DistrictsBuildResult;
 
@@ -149,7 +147,7 @@ export class WorldScene {
 
     this.scene = new THREE.Scene();
     this.scene.background = _dayBg.clone();
-    this.fog = new THREE.FogExp2(_dayBg.getHex(), 0.0038);
+    this.fog = new THREE.FogExp2(_dayBg.getHex(), 0.00036);
     this.scene.fog = this.fog;
 
     // Studio IBL environment map
@@ -158,7 +156,7 @@ export class WorldScene {
     this.scene.environment = this.envTexture;
     pmrem.dispose();
 
-    this.camera = new THREE.PerspectiveCamera(46, width / height, 0.5, 520);
+    this.camera = new THREE.PerspectiveCamera(46, width / height, 1.0, 5200);
     this.cameraController = new CameraController(this.camera, this.renderer.domElement, this.isSoftwareGl);
 
     // 3-Point Warm/Cool Lighting Rig
@@ -166,36 +164,34 @@ export class WorldScene {
     this.scene.add(this.hemiLight);
 
     this.sunLight = new THREE.DirectionalLight(_daySun, 1.85);
-    this.sunLight.position.set(68, 92, 54);
+    this.sunLight.position.set(450, 680, 380);
     this.sunLight.castShadow = this.shadowsEnabled;
-    this.sunLight.shadow.mapSize.set(1024, 1024);
-    this.sunLight.shadow.camera.near = 10;
-    this.sunLight.shadow.camera.far = 260;
-    const d = 115;
+    this.sunLight.shadow.mapSize.set(2048, 2048);
+    this.sunLight.shadow.camera.near = 40;
+    this.sunLight.shadow.camera.far = 2200;
+    const d = 780;
     this.sunLight.shadow.camera.left = -d;
     this.sunLight.shadow.camera.right = d;
     this.sunLight.shadow.camera.top = d;
     this.sunLight.shadow.camera.bottom = -d;
     this.sunLight.shadow.bias = -0.0005;
-    this.sunLight.shadow.normalBias = 0.02;
+    this.sunLight.shadow.normalBias = 0.04;
     this.scene.add(this.sunLight);
 
     this.fillLight = new THREE.DirectionalLight('#b9d6f2', 0.48);
-    this.fillLight.position.set(-70, 45, -60);
+    this.fillLight.position.set(-450, 320, -400);
     this.scene.add(this.fillLight);
 
-    // Build World Environment
+    // Build World Environment (bridges are independent plugins managed via Assist/WorldAPI/Core)
     const maxAniso = this.renderer.capabilities.getMaxAnisotropy();
     this.terrain = createTerrain(maxAniso);
     this.river = createRiver();
-    this.bridges = createBridges();
     this.roads = createRoads(maxAniso);
     this.districts = createDistricts();
 
     this.scene.add(
       this.terrain.group,
       this.river.group,
-      this.bridges.group,
       this.roads.group,
       this.districts.group
     );
@@ -263,7 +259,7 @@ export class WorldScene {
   }
 
   public setShowBridgeZones(visible: boolean): void {
-    this.bridges.setShowProtectedZones(visible);
+    this.roads.setShowProtectedZones(visible);
   }
 
   public highlightElement(elementId: string | null): void {
@@ -302,13 +298,15 @@ export class WorldScene {
     wrapper.position.set(placement.position.x, startY, placement.position.z);
     wrapper.rotation.y = placement.rotationY;
 
-    // Grounded contact shadow disc
-    const shadowDisc = new THREE.Mesh(this.contactShadowGeo, this.contactShadowMat);
-    const scaleX = Math.max(placement.footprint.width / 4.8, 0.6);
-    const scaleZ = Math.max(placement.footprint.depth / 4.8, 0.6);
-    shadowDisc.scale.set(scaleX, 1, scaleZ);
-    shadowDisc.position.y = 0.03;
-    wrapper.add(shadowDisc);
+    // Grounded contact shadow disc (skip for spanning bridges over open river water)
+    if (!placement.slotId.startsWith('bridge-')) {
+      const shadowDisc = new THREE.Mesh(this.contactShadowGeo, this.contactShadowMat);
+      const scaleX = Math.max(placement.footprint.width / 4.8, 0.6);
+      const scaleZ = Math.max(placement.footprint.depth / 4.8, 0.6);
+      shadowDisc.scale.set(scaleX, 1, scaleZ);
+      shadowDisc.position.y = 0.03;
+      wrapper.add(shadowDisc);
+    }
 
     // Tag all child meshes for raycast identification
     renderable.traverse((child) => {
@@ -354,33 +352,35 @@ export class WorldScene {
   }
 
   private updateLighting(delta: number): void {
-    this.nightFactor = THREE.MathUtils.damp(this.nightFactor, this.targetNightFactor, 7.5, delta);
+    this.nightFactor = this.isSoftwareGl
+      ? this.targetNightFactor
+      : THREE.MathUtils.damp(this.nightFactor, this.targetNightFactor, 7.5, delta);
     const nf = this.nightFactor;
 
-    // Sky & Fog blend (Night remains vibrant indigo twilight so city remains clearly visible)
+    // Sky & Fog blend (crisp aerial clarity across 2 km² with subtle distant horizon haze)
     _tempColor.copy(_dayBg).lerp(_nightBg, nf);
     (this.scene.background as THREE.Color).copy(_tempColor);
     this.fog.color.copy(_tempColor);
-    this.fog.density = THREE.MathUtils.lerp(0.0034, 0.0044, nf);
+    this.fog.density = THREE.MathUtils.lerp(0.00036, 0.00048, nf);
 
     // Dim studio IBL environment during night so moonlight & glowing windows pop
-    this.scene.environmentIntensity = THREE.MathUtils.lerp(0.88, 0.22, nf);
+    this.scene.environmentIntensity = THREE.MathUtils.lerp(0.88, 0.14, nf);
 
     // Sun / Moon directional light
     this.sunLight.color.copy(_daySun).lerp(_nightMoon, nf);
-    this.sunLight.intensity = THREE.MathUtils.lerp(1.85, 0.58, nf);
+    this.sunLight.intensity = THREE.MathUtils.lerp(1.85, 0.42, nf);
     this.sunLight.position.set(
-      THREE.MathUtils.lerp(68, -55, nf),
-      THREE.MathUtils.lerp(92, 74, nf),
-      THREE.MathUtils.lerp(54, -40, nf)
+      THREE.MathUtils.lerp(450, -360, nf),
+      THREE.MathUtils.lerp(680, 520, nf),
+      THREE.MathUtils.lerp(380, -280, nf)
     );
 
     // Hemisphere ambient fill
     this.hemiLight.color.copy(_daySkyHemi).lerp(_nightSkyHemi, nf);
     this.hemiLight.groundColor.copy(_dayGroundHemi).lerp(_nightGroundHemi, nf);
-    this.hemiLight.intensity = THREE.MathUtils.lerp(0.8, 0.45, nf);
-    this.fillLight.intensity = THREE.MathUtils.lerp(0.48, 0.28, nf);
-    this.renderer.toneMappingExposure = THREE.MathUtils.lerp(1.08, 1.12, nf);
+    this.hemiLight.intensity = THREE.MathUtils.lerp(0.8, 0.3, nf);
+    this.fillLight.intensity = THREE.MathUtils.lerp(0.48, 0.18, nf);
+    this.renderer.toneMappingExposure = THREE.MathUtils.lerp(1.08, 1.05, nf);
   }
 
   private startLoop(): void {
@@ -411,7 +411,6 @@ export class WorldScene {
       }
 
       this.river.update(this.elapsed, this.nightFactor);
-      this.bridges.updateNight(this.nightFactor);
       this.roads.updateNight(this.nightFactor);
       this.districts.update(this.elapsed, this.nightFactor);
 
@@ -545,7 +544,6 @@ export class WorldScene {
     this.cameraController.dispose();
     this.terrain.dispose();
     this.river.dispose();
-    this.bridges.dispose();
     this.roads.dispose();
     this.districts.dispose();
     this.contactShadowGeo.dispose();

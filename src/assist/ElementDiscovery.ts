@@ -2,6 +2,7 @@ import {
   ElementFactory,
   ElementManifest,
   ElementModuleDefinition,
+  ElementRole,
   ElementSeedBlueprint,
   ErrorCategory,
   ErrorStage,
@@ -15,6 +16,8 @@ export interface DiscoveredPluginDescriptor {
   type: string;
   label: string;
   description: string;
+  role?: ElementRole;
+  infrastructureSlot?: string;
   defaultVariant: string;
   variants: string[];
   defaultFootprint: FootprintSize;
@@ -311,6 +314,8 @@ export function processDiscoveredModules(
         type: rawType,
         label,
         description: def.description || `${label} plugin (${filename})`,
+        role: def.role,
+        infrastructureSlot: def.infrastructureSlot,
         defaultVariant,
         variants,
         defaultFootprint: { ...defaultFootprint },
@@ -348,6 +353,8 @@ export function processDiscoveredModules(
               ...inst,
               id: seedId,
               type: rawType,
+              role: inst.role ?? def.role,
+              infrastructureSlot: inst.infrastructureSlot ?? def.infrastructureSlot,
               footprint: inst.footprint ?? { ...descriptor.defaultFootprint },
             },
           });
@@ -385,6 +392,8 @@ export function processDiscoveredModules(
             name: def.name || label,
             region: def.region as RegionId,
             neighborhood: def.neighborhood as NeighborhoodId,
+            role: def.role,
+            infrastructureSlot: def.infrastructureSlot,
             variant: def.variant || defaultVariant,
             color: def.color || descriptor.defaultColor,
             accentColor: def.accentColor || descriptor.defaultAccentColor,

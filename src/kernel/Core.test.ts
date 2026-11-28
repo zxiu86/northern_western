@@ -4,6 +4,15 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { ElementInstance, ElementManifest } from '../api/APIContract';
 import { WorldAPI } from '../api/WorldAPI';
+import {
+  BRIDGE_ZONES,
+  NEIGHBORHOODS,
+  ROAD_POLYLINES,
+  WORLD_DIMENSIONS,
+  getRiverBankHalfWidth,
+  getRiverCenterZ,
+  getRiverHalfWidth,
+} from '../data/worldConfig';
 import { Core } from './Core';
 
 function createMockElement(
@@ -234,18 +243,32 @@ test('Core strictly rejects protected bridge zone and coordinate override attemp
   assert.equal(bridgeZoneAttempt.data?.accepted, false);
   assert.match(bridgeZoneAttempt.error?.reason ?? '', /Protected infrastructure violation/i);
 
+  const westBridge = BRIDGE_ZONES[0];
   const bridgeCoordsAttempt = WorldAPI.submit({
     id: 'unit-bridge-reject-02',
     type: 'house',
     name: 'Illegal Bridge Coords House',
     region: 'south',
     neighborhood: 'south-palms',
-    requestedCoordinates: { x: -46, z: 2 },
+    requestedCoordinates: { x: westBridge.centerX, z: westBridge.centerZ },
     implementation: (m) => createMockElement(m),
   });
 
   assert.equal(bridgeCoordsAttempt.ok, false);
   assert.match(bridgeCoordsAttempt.error?.reason ?? '', /bridge exclusion violation/i);
+
+  const riverCoordsAttempt = WorldAPI.submit({
+    id: 'unit-river-reject-03',
+    type: 'house',
+    name: 'Illegal River Coords House',
+    region: 'north',
+    neighborhood: 'north-castle',
+    requestedCoordinates: { x: -200, z: getRiverCenterZ(-200) },
+    implementation: (m) => createMockElement(m),
+  });
+
+  assert.equal(riverCoordsAttempt.ok, false);
+  assert.match(riverCoordsAttempt.error?.reason ?? '', /River channel violation/i);
 });
 
 test('Core rejects North/South region-neighborhood mismatch and invalid neighborhood', () => {
@@ -314,4 +337,81 @@ test('API, Kernel, and Assist layers contain zero Three.js imports', () => {
       );
     }
   }
+});
+
+test('2 km² world layout has winding non-uniform river, 3 connected bridges, non-overlapping roads, and no legacy Bridges.ts', () => {
+  // 1. Legacy monolithic Bridges.ts removed
+  assert.equal(fs.existsSync(path.resolve('src/world/Bridges.ts')), false);
+
+  // 2. ~2 km² playable footprint
+  const playableWidth = WORLD_DIMENSIONS.playableHalfWidth * 2;
+  const playableDepth = WORLD_DIMENSIONS.playableHalfDepth * 2;
+  assert.equal(playableWidth * playableDepth, 2_000_000);
+
+  // 3. Natural winding river with non-uniform width
+  const zSamples: number[] = [];
+  const wSamples: number[] = [];
+  for (let x = -750; x <= 750; x += 50) {
+    zSamples.push(getRiverCenterZ(x));
+    wSamples.push(getRiverHalfWidth(x) * 2);
+  }
+  const zSpread = Math.max(...zSamples) - Math.min(...zSamples);
+  const wSpread = Math.max(...wSamples) - Math.min(...wSamples);
+  assert.ok(zSpread > 50, `Expected winding river centerline spread > 50m, got ${zSpread}`);
+  assert.ok(wSpread > 8, `Expected non-uniform river width spread > 8m, got ${wSpread}`);
+
+  // 4. Exactly 3 bridges with Main Bridge wider than secondary bridges, each connected to North & South roads
+  assert.equal(BRIDGE_ZONES.length, 3);
+  const mainBridge = BRIDGE_ZONES.find((b) => b.id === 'bridge-center')!;
+  const westBridge = BRIDGE_ZONES.find((b) => b.id === 'bridge-west')!;
+  const eastBridge = BRIDGE_ZONES.find((b) => b.id === 'bridge-east')!;
+  assert.ok(mainBridge.deckWidth > westBridge.deckWidth);
+  assert.ok(mainBridge.deckWidth > eastBridge.deckWidth);
+
+  for (const bridge of BRIDGE_ZONES) {
+    const northDist = Math.min(
+      ...ROAD_POLYLINES.filter((r) => r.region === 'north').flatMap((r) =>
+        r.points.map((p) => Math.hypot(p.x - bridge.northEnd.x, p.z - bridge.northEnd.z))
+      )
+    );
+    const southDist = Math.min(
+      ...ROAD_POLYLINES.filter((r) => r.region === 'south').flatMap((r) =>
+        r.points.map((p) => Math.hypot(p.x - bridge.southEnd.x, p.z - bridge.southEnd.z))
+      )
+    );
+    assert.ok(northDist <= 3, `${bridge.id} north end disconnected (${northDist.toFixed(2)}m)`);
+    assert.ok(southDist <= 3, `${bridge.id} south end disconnected (${southDist.toFixed(2)}m)`);
+  }
+
+  // 5. No road segment cuts through the river water channel or any neighborhood parcel
+  for (const road of ROAD_POLYLINES) {
+    for (let i = 0; i < road.points.length - 1; i++) {
+      const a = road.points[i];
+      const b = road.points[i + 1];
+      for (let s = 0; s <= 10; s++) {
+        const t = s / 10;
+        const px = a.x + (b.x - a.x) * t;
+        const pz = a.z + (b.z - a.z) * t;
+        // Road throats connect up to bridge abutments (past riverHalfWidth); check all non-throat roads clear bank
+        const isThroatEnd = road.id.includes('bridge-throat') && i === 0 && s <= 3;
+        if (!isThroatEnd) {
+          const waterHalfW = getRiverHalfWidth(px);
+          assert.ok(
+            Math.abs(pz - getRiverCenterZ(px)) >= waterHalfW + 2,
+            `Road ${road.id} entered river water at (${px.toFixed(1)}, ${pz.toFixed(1)})`
+          );
+        }
+        // Must stay outside all neighborhood parcels
+        for (const n of NEIGHBORHOODS) {
+          const insideNb =
+            px > n.bounds.minX + 1 &&
+            px < n.bounds.maxX - 1 &&
+            pz > n.bounds.minZ + 1 &&
+            pz < n.bounds.maxZ - 1;
+          assert.equal(insideNb, false, `Road ${road.id} cuts through neighborhood ${n.id} at (${px}, ${pz})`);
+        }
+      }
+    }
+  }
+  assert.ok(getRiverBankHalfWidth(0) > getRiverHalfWidth(0));
 });

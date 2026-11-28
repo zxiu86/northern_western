@@ -9,23 +9,23 @@ const _desiredTarget = new THREE.Vector3();
 export class CameraController {
   public readonly controls: OrbitControls;
   private transitionActive = false;
-  private readonly defaultPosition = new THREE.Vector3(0, 62, 108);
-  private readonly defaultTarget = new THREE.Vector3(0, 0, 4);
+  private readonly defaultPosition = new THREE.Vector3(0, 390, 580);
+  private readonly defaultTarget = new THREE.Vector3(0, 0, 10);
 
   constructor(
     private readonly camera: THREE.PerspectiveCamera,
     domElement: HTMLElement,
-    isSoftwareGl: boolean
+    private readonly isSoftwareGl: boolean
   ) {
     this.controls = new OrbitControls(camera, domElement);
     this.controls.enableDamping = !isSoftwareGl;
     this.controls.dampingFactor = 0.06;
     this.controls.rotateSpeed = 0.68;
-    this.controls.panSpeed = 0.78;
-    this.controls.zoomSpeed = 0.85;
+    this.controls.panSpeed = 0.85;
+    this.controls.zoomSpeed = 0.9;
     this.controls.screenSpacePanning = false;
-    this.controls.minDistance = 10;
-    this.controls.maxDistance = 210;
+    this.controls.minDistance = 12;
+    this.controls.maxDistance = 1850;
     this.controls.minPolarAngle = 0.14;
     this.controls.maxPolarAngle = Math.PI / 2 - 0.08;
 
@@ -63,11 +63,11 @@ export class CameraController {
     const cx = (def.bounds.minX + def.bounds.maxX) / 2;
     const cz = (def.bounds.minZ + def.bounds.maxZ) / 2;
     _desiredPos.set(def.cameraPosition.x, def.cameraPosition.y, def.cameraPosition.z);
-    _desiredTarget.set(cx, def.elevation + 1, cz);
+    _desiredTarget.set(cx, def.elevation + 2, cz);
     this.flyTo(_desiredPos, _desiredTarget);
   }
 
-  public focusPosition(pos: WorldPosition, distance = 16, rotationY = 0): void {
+  public focusPosition(pos: WorldPosition, distance = 22, rotationY = 0): void {
     const frontX = Math.sin(rotationY);
     const frontZ = Math.cos(rotationY);
     const rightX = Math.cos(rotationY);
@@ -77,13 +77,20 @@ export class CameraController {
       pos.y + distance * 0.56,
       pos.z + frontZ * distance * 0.88 + rightZ * distance * 0.42
     );
-    _desiredTarget.set(pos.x, pos.y + 1.6, pos.z);
+    _desiredTarget.set(pos.x, pos.y + 1.8, pos.z);
     this.flyTo(_desiredPos, _desiredTarget);
   }
 
   public flyTo(position: THREE.Vector3, target: THREE.Vector3): void {
     _desiredPos.copy(position);
     _desiredTarget.copy(target);
+    if (this.isSoftwareGl) {
+      this.camera.position.copy(_desiredPos);
+      this.controls.target.copy(_desiredTarget);
+      this.transitionActive = false;
+      this.controls.update();
+      return;
+    }
     this.transitionActive = true;
   }
 
@@ -99,8 +106,8 @@ export class CameraController {
       this.controls.target.z = THREE.MathUtils.damp(this.controls.target.z, _desiredTarget.z, lambda, deltaSeconds);
 
       if (
-        this.camera.position.distanceTo(_desiredPos) < 0.12 &&
-        this.controls.target.distanceTo(_desiredTarget) < 0.12
+        this.camera.position.distanceTo(_desiredPos) < 0.2 &&
+        this.controls.target.distanceTo(_desiredTarget) < 0.2
       ) {
         this.camera.position.copy(_desiredPos);
         this.controls.target.copy(_desiredTarget);
@@ -108,10 +115,10 @@ export class CameraController {
       }
     }
 
-    // Clamp pan target within world bounds so user never gets lost in void
-    this.controls.target.x = THREE.MathUtils.clamp(this.controls.target.x, -125, 125);
-    this.controls.target.y = THREE.MathUtils.clamp(this.controls.target.y, -1, 25);
-    this.controls.target.z = THREE.MathUtils.clamp(this.controls.target.z, -110, 110);
+    // Clamp pan target within 2 km² playable bounds so user never gets lost in void
+    this.controls.target.x = THREE.MathUtils.clamp(this.controls.target.x, -820, 820);
+    this.controls.target.y = THREE.MathUtils.clamp(this.controls.target.y, -2, 85);
+    this.controls.target.z = THREE.MathUtils.clamp(this.controls.target.z, -660, 660);
 
     this.controls.update();
   }
