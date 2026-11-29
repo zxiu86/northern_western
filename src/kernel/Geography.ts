@@ -31,7 +31,6 @@ export interface PlacementSlot {
   y: number;
   z: number;
   rotationY: number;
-  maxFootprint: FootprintSize;
 }
 
 /**
@@ -267,7 +266,6 @@ export class Geography {
           y: this.getGroundHeightAt(x, z),
           z,
           rotationY,
-          maxFootprint: { width: 12, depth: 12 },
         });
       }
     }

@@ -92,7 +92,7 @@ export interface RenderJobProgress {
   pipelineDepth?: number;
   inFlightFrames?: number;
   performanceMode?: PerformanceMode;
-  readbackMode?: 'pbo-async' | 'sync-fallback';
+  readbackMode?: 'parallel-gop' | 'zero-copy-videoframe' | 'pbo-async' | 'sync-fallback';
 }
 
 export interface RenderJobTelemetry {
@@ -107,8 +107,12 @@ export interface RenderJobTelemetry {
   avgFrameMs: number;
   effectiveFps: number;
   peakHeapMB: number | null;
-  readbackMode: 'pbo-async' | 'sync-fallback';
-  encoderMode: 'worker-webcodecs' | 'main-webcodecs' | 'mediarecorder';
+  readbackMode: 'parallel-gop' | 'zero-copy-videoframe' | 'pbo-async' | 'sync-fallback';
+  encoderMode:
+    | 'parallel-workers-webcodecs'
+    | 'worker-webcodecs'
+    | 'main-webcodecs'
+    | 'mediarecorder';
   workerCount: number;
   pipelineDepth: number;
   performanceMode: PerformanceMode;
@@ -162,6 +166,8 @@ export interface CodecCapabilityResult {
   codecString: string;
   muxerCodec: string;
   backend: 'webcodecs' | 'mediarecorder' | 'none';
+  hardwareAcceleration?: HardwareAcceleration;
+  latencyMode?: LatencyMode;
   note?: string;
 }
 
@@ -171,6 +177,8 @@ export interface RenderSystemCapabilities {
   videoFrameSupported: boolean;
   workerSupported: boolean;
   workerWebCodecsSupported: boolean;
+  offscreenCanvasSupported: boolean;
+  offscreenWebgl2Supported: boolean;
   pboAsyncSupported: boolean;
   sharedArrayBufferSupported: boolean;
   hardwareConcurrency: number;

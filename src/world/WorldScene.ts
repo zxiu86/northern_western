@@ -13,6 +13,7 @@ import { DistrictsBuildResult, createDistricts } from './Districts';
 import { RiverBuildResult, createRiver } from './River';
 import { RoadsBuildResult, createRoads } from './Roads';
 import { TerrainBuildResult, createTerrain } from './Terrain';
+import { createCanvas2D, getCanvas2DContext } from './canvasUtils';
 
 export interface WorldPerformanceMetrics {
   fps: number;
@@ -63,10 +64,8 @@ export function createOutdoorSkyEnvironment(
 ): THREE.Texture {
   const width = 512;
   const height = 256;
-  const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
-  const ctx = canvas.getContext('2d');
+  const canvas = createCanvas2D(width, height);
+  const ctx = getCanvas2DContext(canvas);
   if (ctx) {
     _colorA.set(envCfg.skyTopColor).lerp(_colorB.set(envCfg.skyHorizonColor), 0.55);
     const midSkyHex = `#${_colorA.getHexString()}`;
@@ -101,7 +100,9 @@ export function createOutdoorSkyEnvironment(
     }
   }
 
-  const skyTex = new THREE.CanvasTexture(canvas);
+  const skyTex = canvas
+    ? new THREE.CanvasTexture(canvas as unknown as HTMLCanvasElement)
+    : new THREE.DataTexture(new Uint8Array([140, 180, 220, 255]), 1, 1);
   skyTex.colorSpace = THREE.SRGBColorSpace;
   skyTex.mapping = THREE.EquirectangularReflectionMapping;
   skyTex.needsUpdate = true;

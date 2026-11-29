@@ -694,3 +694,26 @@ test('Kernel Smart Animation Scheduler excludes static elements, culls offscreen
   }
   Core.detachSceneAdapter();
 });
+
+test('Placement allows arbitrary large footprints beyond 12x12 with no maxFootprint limit', () => {
+  const slots = Core.geography.getSlotsForNeighborhood('north-castle');
+  assert.ok(slots.length > 0);
+  assert.equal('maxFootprint' in slots[0], false);
+
+  const largeManifest: ElementManifest = {
+    id: 'unit-large-compound-01',
+    type: 'house',
+    name: 'Grand Civic Compound',
+    region: 'north',
+    neighborhood: 'north-castle',
+    footprint: { width: 28, depth: 24 },
+    implementation: (m) => createMockElement(m),
+  };
+
+  const res = WorldAPI.submit(largeManifest);
+  assert.equal(res.ok, true, res.error?.reason);
+  assert.equal(res.data?.accepted, true);
+  assert.deepEqual(res.data?.placement?.footprint, { width: 28, depth: 24 });
+
+  assert.equal(WorldAPI.remove(largeManifest.id).ok, true);
+});

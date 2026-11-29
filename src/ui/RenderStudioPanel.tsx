@@ -172,21 +172,26 @@ export const RenderStudioPanel: React.FC<RenderStudioPanelProps> = ({
     [targetBitrate, durationSeconds]
   );
 
-  // Dynamically probe browser encoder support whenever format/dimensions/fps/bitrate change
+  // Dynamically probe browser encoder support whenever format/dimensions/fps/bitrate/mode change
   useEffect(() => {
     let active = true;
     setProbingCodec(true);
-    void probeCodecSupport(format, dimensions.width, dimensions.height, fps, targetBitrate).then(
-      (res) => {
-        if (!active) return;
-        setCodecCap(res);
-        setProbingCodec(false);
-      }
-    );
+    void probeCodecSupport(
+      format,
+      dimensions.width,
+      dimensions.height,
+      fps,
+      targetBitrate,
+      performanceMode
+    ).then((res) => {
+      if (!active) return;
+      setCodecCap(res);
+      setProbingCodec(false);
+    });
     return () => {
       active = false;
     };
-  }, [format, dimensions.width, dimensions.height, fps, targetBitrate]);
+  }, [format, dimensions.width, dimensions.height, fps, targetBitrate, performanceMode]);
 
   const handleSelectTarget = (nextId: string) => {
     setTargetId(nextId);
@@ -495,6 +500,8 @@ export const RenderStudioPanel: React.FC<RenderStudioPanelProps> = ({
                   <option value="2">2 Workers</option>
                   <option value="3">3 Workers</option>
                   <option value="4">4 Workers</option>
+                  <option value="6">6 Workers</option>
+                  <option value="8">8 Workers</option>
                 </select>
               </label>
 
@@ -551,8 +558,12 @@ export const RenderStudioPanel: React.FC<RenderStudioPanelProps> = ({
                 className="inline-flex items-center gap-1 font-mono-tabular text-[10px] text-slate-300"
               >
                 <Cpu className="w-3 h-3 text-amber-400 shrink-0" />
-                {systemCapabilities.pboAsyncSupported ? 'PBO Async' : 'Sync Readback'} ·{' '}
-                {systemCapabilities.workerWebCodecsSupported ? 'Worker WebCodecs' : 'Main Thread'} ·{' '}
+                {systemCapabilities.offscreenWebgl2Supported && systemCapabilities.workerWebCodecsSupported
+                  ? 'Parallel GOP + Zero-Copy'
+                  : systemCapabilities.pboAsyncSupported
+                    ? 'PBO Async'
+                    : 'Sync Readback'}{' '}
+                · {systemCapabilities.workerWebCodecsSupported ? 'Worker WebCodecs' : 'Main Thread'} ·{' '}
                 {systemCapabilities.hardwareConcurrency} cores
               </span>
             )}
@@ -749,8 +760,14 @@ export const RenderStudioPanel: React.FC<RenderStudioPanelProps> = ({
                             {job.progress.encodedFrame ?? job.progress.currentFrame}
                           </span>
                           <span>
-                            {job.progress.readbackMode === 'pbo-async' ? 'PBO Async' : 'Sync'} ·{' '}
-                            {job.progress.activeWorkers ?? 0} workers · depth{' '}
+                            {job.progress.readbackMode === 'parallel-gop'
+                              ? 'Parallel GOP'
+                              : job.progress.readbackMode === 'zero-copy-videoframe'
+                                ? 'Zero-Copy'
+                                : job.progress.readbackMode === 'pbo-async'
+                                  ? 'PBO Async'
+                                  : 'Sync'}{' '}
+                            · {job.progress.activeWorkers ?? 0} workers · depth{' '}
                             {job.progress.pipelineDepth ?? 1}
                           </span>
                         </div>

@@ -96,10 +96,18 @@ export function createCinematicCameraElement(manifest: ElementManifest): Element
     return acquired;
   };
 
+  const safeListElements = () => {
+    try {
+      return WorldAPI.listElements();
+    } catch {
+      return [];
+    }
+  };
+
   const startTour = (restartFromBeginning = false): void => {
     if (tracker.isDisposed()) return;
     if (!spline) {
-      spline = new CinematicTourSpline(WorldAPI.listElements());
+      spline = new CinematicTourSpline(safeListElements());
     }
     if (restartFromBeginning) {
       tourTime = 0;
@@ -239,7 +247,7 @@ export function createCinematicCameraElement(manifest: ElementManifest): Element
 
     mount(ctx: ElementContext): void {
       elementCtx = ctx;
-      spline = new CinematicTourSpline(WorldAPI.listElements());
+      spline = new CinematicTourSpline(safeListElements());
       tourPlaying = shouldAutoStart();
       tourTime = 0;
 
@@ -287,7 +295,7 @@ export function createCinematicCameraElement(manifest: ElementManifest): Element
       }
 
       if (!spline) {
-        spline = new CinematicTourSpline(WorldAPI.listElements());
+        spline = new CinematicTourSpline(safeListElements());
       }
 
       animController.update(dt);
@@ -342,7 +350,7 @@ export function createCinematicCameraElement(manifest: ElementManifest): Element
       }
 
       if (!spline) {
-        spline = new CinematicTourSpline(WorldAPI.listElements());
+        spline = new CinematicTourSpline(safeListElements());
       }
 
       const speed = elementCtx.animation.speed ?? 1;

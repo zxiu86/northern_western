@@ -6,6 +6,7 @@ import {
 } from '../data/worldConfig';
 
 import { AtmosphereConfig } from '../config/WorldConfigTypes';
+import { createCanvas2D, getCanvas2DContext } from './canvasUtils';
 
 export type RiverAppearanceConfig = Pick<
   AtmosphereConfig,
@@ -19,12 +20,15 @@ export interface RiverBuildResult {
   dispose: () => void;
 }
 
-function createWaterRippleTexture(): THREE.CanvasTexture {
+function createWaterRippleTexture(): THREE.Texture {
   const size = 256;
-  const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext('2d');
+  const canvas = createCanvas2D(size, size);
+  const ctx = getCanvas2DContext(canvas);
+  if (!canvas) {
+    const tex = new THREE.DataTexture(new Uint8Array([128, 128, 128, 255]), 1, 1);
+    tex.needsUpdate = true;
+    return tex;
+  }
   if (ctx) {
     const img = ctx.createImageData(size, size);
     for (let y = 0; y < size; y++) {
@@ -45,7 +49,7 @@ function createWaterRippleTexture(): THREE.CanvasTexture {
     }
     ctx.putImageData(img, 0, 0);
   }
-  const tex = new THREE.CanvasTexture(canvas);
+  const tex = new THREE.CanvasTexture(canvas as unknown as HTMLCanvasElement);
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(22, 4);
@@ -53,12 +57,15 @@ function createWaterRippleTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-function createStoneEsplanadeTexture(maxAnisotropy: number): THREE.CanvasTexture {
+function createStoneEsplanadeTexture(maxAnisotropy: number): THREE.Texture {
   const size = 256;
-  const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext('2d');
+  const canvas = createCanvas2D(size, size);
+  const ctx = getCanvas2DContext(canvas);
+  if (!canvas) {
+    const tex = new THREE.DataTexture(new Uint8Array([123, 131, 122, 255]), 1, 1);
+    tex.needsUpdate = true;
+    return tex;
+  }
   if (ctx) {
     ctx.fillStyle = '#7b837a';
     ctx.fillRect(0, 0, size, size);
@@ -84,7 +91,7 @@ function createStoneEsplanadeTexture(maxAnisotropy: number): THREE.CanvasTexture
       ctx.fillRect(px, py, 2, 2);
     }
   }
-  const tex = new THREE.CanvasTexture(canvas);
+  const tex = new THREE.CanvasTexture(canvas as unknown as HTMLCanvasElement);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;

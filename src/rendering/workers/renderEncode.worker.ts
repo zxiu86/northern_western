@@ -1,0 +1,745 @@
+import * as THREE from 'three';
+import {
+  ElementContext,
+  ElementInstance,
+  ElementManifest,
+  ElementSummary,
+  EnvironmentUpdateState,
+} from '../../api/APIContract';
+import {
+  discoverViteElementModules,
+  processDiscoveredModules,
+} from '../../assist/ElementDiscovery';
+import { WorldConfig } from '../../config/WorldConfigTypes';
+import { Core } from '../../kernel/Core';
+import { createDistricts } from '../../world/Districts';
+import { createRiver } from '../../world/River';
+import { createRoads } from '../../world/Roads';
+import { createTerrain } from '../../world/Terrain';
+import {
+  computeSunPositionFromAngles,
+  createOutdoorSkyEnvironment,
+} from '../../world/WorldScene';
+import {
+  computeElementShowcaseCamera,
+  createEnvironmentForTime,
+  getFrameDurationMicroseconds,
+  getFramePtsMicroseconds,
+  getFrameTimestampSeconds,
+} from '../RenderTimeline';
+import { CodecCapabilityResult, LightingMode } from '../RenderTypes';
+
+interface WorkerScope {
+  onmessage: ((ev: MessageEvent<RenderEncodeWorkerRequest>) => void) | null;
+  postMessage: (message: unknown, transfer?: Transferable[]) => void;
+}
+
+const workerSelf = self as unknown as WorkerScope;
+
+export interface RenderEncodeInitMessage {
+  type: 'init';
+  workerIndex: number;
+  width: number;
+  height: number;
+  fps: number;
+  bitrate: number;
+  shadowsEnabled: boolean;
+  msaaEnabled: boolean;
+  shadowMapSize: number;
+  anisotropy: number;
+  shadowRefreshInterval: number;
+  offlineCfg: WorldConfig;
+  codecCap: CodecCapabilityResult;
+  elementsSnapshot: ElementSummary[];
+  targetSummary: ElementSummary;
+  poseTableBuffer: ArrayBuffer | null;
+  poseStride: number;
+  targetId: string;
+  isCameraDirector: boolean;
+  durationSeconds: number;
+  startOffsetSeconds: number;
+  lightingMode: LightingMode;
+  gopKeyframeInterval: number;
+}
+
+export interface RenderEncodeGopMessage {
+  type: 'renderGop';
+  taskId: number;
+  startFrame: number;
+  endFrame: number;
+}
+
+export type RenderEncodeWorkerRequest =
+  | RenderEncodeInitMessage
+  | RenderEncodeGopMessage
+  | { type: 'abort' }
+  | { type: 'dispose' };
+
+export interface SerializedEncodedChunk {
+  frameType: 'key' | 'delta';
+  timestamp: number;
+  duration: number;
+  data: ArrayBuffer;
+  decoderConfig?: EncodedVideoChunkMetadata['decoderConfig'];
+}
+
+interface WorkerMountedElement {
+  summary: ElementSummary;
+  instance: ElementInstance;
+  wrapper: THREE.Group;
+  isAnimated: boolean;
+  isDirector: boolean;
+  legacyStepTime: number;
+}
+
+function freezeObjectMatrices(root: THREE.Object3D): void {
+  root.traverse((obj) => {
+    obj.matrixAutoUpdate = false;
+  });
+}
+
+function evaluateElementDeterministic(
+  el: WorkerMountedElement,
+  t: number,
+  env: EnvironmentUpdateState
+): void {
+  if (typeof el.instance.evaluateAt === 'function') {
+    el.instance.evaluateAt(t, env);
+  } else if (typeof el.instance.update === 'function') {
+    if (el.legacyStepTime > t) {
+      el.legacyStepTime = 0;
+    }
+    const fixedDt = 1 / 60;
+    while (el.legacyStepTime + fixedDt <= t + 1e-6) {
+      el.legacyStepTime += fixedDt;
+      el.instance.update(fixedDt, el.legacyStepTime, env);
+    }
+  }
+}
+
+function cloneDecoderConfig(
+  cfg: EncodedVideoChunkMetadata['decoderConfig']
+): EncodedVideoChunkMetadata['decoderConfig'] | undefined {
+  if (!cfg) return undefined;
+  let description: Uint8Array | undefined;
+  if (cfg.description) {
+    if (cfg.description instanceof ArrayBuffer) {
+      description = new Uint8Array(cfg.description.slice(0));
+    } else if (ArrayBuffer.isView(cfg.description)) {
+      const view = cfg.description;
+      description = new Uint8Array(
+        view.buffer.slice(view.byteOffset, view.byteOffset + view.byteLength)
+      );
+    }
+  }
+  return {
+    ...cfg,
+    ...(description ? { description } : {}),
+  };
+}
+
+let workerIndex = 0;
+let aborted = false;
+let offscreenCanvas: OffscreenCanvas | null = null;
+let renderer: THREE.WebGLRenderer | null = null;
+let offlineScene: THREE.Scene | null = null;
+let offlineCamera: THREE.PerspectiveCamera | null = null;
+let envTexture: THREE.Texture | null = null;
+let sunLight: THREE.DirectionalLight | null = null;
+let offlineTerrain: ReturnType<typeof createTerrain> | null = null;
+let offlineRiver: ReturnType<typeof createRiver> | null = null;
+let offlineRoads: ReturnType<typeof createRoads> | null = null;
+let offlineDistricts: ReturnType<typeof createDistricts> | null = null;
+let offlineElementsRoot: THREE.Group | null = null;
+const mountedElements: WorkerMountedElement[] = [];
+let dynamicElements: WorkerMountedElement[] = [];
+let staticElements: WorkerMountedElement[] = [];
+let hasDynamicNonDirector = false;
+
+let encoder: VideoEncoder | null = null;
+let encoderError: Error | null = null;
+let activeGopChunks: SerializedEncodedChunk[] = [];
+let activeFrameDurationUs = 33333;
+
+let configSnapshot: {
+  width: number;
+  height: number;
+  fps: number;
+  shadowsEnabled: boolean;
+  shadowRefreshInterval: number;
+  offlineCfg: WorldConfig;
+  targetSummary: ElementSummary;
+  poseTable: Float64Array | null;
+  poseStride: number;
+  isCameraDirector: boolean;
+  durationSeconds: number;
+  startOffsetSeconds: number;
+  lightingMode: LightingMode;
+  gopKeyframeInterval: number;
+} | null = null;
+
+let hasRenderedFirstFrame = false;
+let lastStaticNightFactor = -1;
+
+function disposeWorkerResources(): void {
+  aborted = true;
+  try {
+    if (encoder && encoder.state !== 'closed') {
+      encoder.close();
+    }
+  } catch {
+    // Ignore already closed encoder
+  }
+  encoder = null;
+
+  for (const el of mountedElements) {
+    try {
+      el.instance.dispose();
+      el.wrapper.clear();
+    } catch {
+      // Guard element cleanup
+    }
+  }
+  mountedElements.length = 0;
+  dynamicElements = [];
+  staticElements = [];
+  offlineElementsRoot?.clear();
+  offlineElementsRoot = null;
+
+  offlineTerrain?.dispose();
+  offlineRiver?.dispose();
+  offlineRoads?.dispose();
+  offlineDistricts?.dispose();
+  offlineTerrain = null;
+  offlineRiver = null;
+  offlineRoads = null;
+  offlineDistricts = null;
+
+  envTexture?.dispose();
+  envTexture = null;
+  sunLight?.shadow.map?.dispose();
+  sunLight = null;
+  offlineScene?.clear();
+  offlineScene = null;
+  offlineCamera = null;
+
+  if (renderer) {
+    try {
+      const gl = renderer.getContext();
+      renderer.dispose();
+      gl?.getExtension('WEBGL_lose_context')?.loseContext();
+    } catch {
+      // Guard WebGL context release
+    }
+    renderer = null;
+  }
+  offscreenCanvas = null;
+  configSnapshot = null;
+}
+
+workerSelf.onmessage = async (ev: MessageEvent<RenderEncodeWorkerRequest>) => {
+  const msg = ev.data;
+
+  if (msg.type === 'abort') {
+    aborted = true;
+    return;
+  }
+
+  if (msg.type === 'dispose') {
+    disposeWorkerResources();
+    return;
+  }
+
+  if (msg.type === 'init') {
+    workerIndex = msg.workerIndex;
+    aborted = false;
+    encoderError = null;
+    hasRenderedFirstFrame = false;
+    lastStaticNightFactor = -1;
+    activeFrameDurationUs = getFrameDurationMicroseconds(msg.fps);
+
+    try {
+      const poseTable = msg.poseTableBuffer ? new Float64Array(msg.poseTableBuffer) : null;
+      configSnapshot = {
+        width: msg.width,
+        height: msg.height,
+        fps: msg.fps,
+        shadowsEnabled: msg.shadowsEnabled,
+        shadowRefreshInterval: msg.shadowRefreshInterval,
+        offlineCfg: msg.offlineCfg,
+        targetSummary: msg.targetSummary,
+        poseTable,
+        poseStride: msg.poseStride,
+        isCameraDirector: msg.isCameraDirector,
+        durationSeconds: msg.durationSeconds,
+        startOffsetSeconds: msg.startOffsetSeconds,
+        lightingMode: msg.lightingMode,
+        gopKeyframeInterval: Math.max(1, msg.gopKeyframeInterval),
+      };
+
+      offscreenCanvas = new OffscreenCanvas(msg.width, msg.height);
+      renderer = new THREE.WebGLRenderer({
+        canvas: offscreenCanvas as unknown as HTMLCanvasElement,
+        antialias: msg.msaaEnabled,
+        powerPreference: 'high-performance',
+        preserveDrawingBuffer: false,
+      });
+      renderer.setPixelRatio(1);
+      renderer.setSize(msg.width, msg.height, false);
+      renderer.outputColorSpace = THREE.SRGBColorSpace;
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = msg.offlineCfg.rendering.toneMappingExposure;
+      renderer.shadowMap.enabled = msg.shadowsEnabled;
+      renderer.shadowMap.type = THREE.PCFShadowMap;
+      renderer.shadowMap.autoUpdate = false;
+
+      const maxTex = renderer.capabilities.maxTextureSize || 4096;
+      const offlineCfg = msg.offlineCfg;
+
+      offlineScene = new THREE.Scene();
+      offlineScene.background = new THREE.Color(offlineCfg.environment.skyHorizonColor);
+      const fog = new THREE.FogExp2(
+        new THREE.Color(offlineCfg.atmosphere.fogColor).getHex(),
+        offlineCfg.atmosphere.fogDensity
+      );
+      offlineScene.fog = offlineCfg.atmosphere.fogEnabled ? fog : null;
+
+      envTexture = createOutdoorSkyEnvironment(renderer, offlineCfg.environment);
+      offlineScene.environment = envTexture;
+      offlineScene.environmentIntensity = offlineCfg.environment.envIntensity;
+
+      offlineCamera = new THREE.PerspectiveCamera(46, msg.width / msg.height, 1.0, 5200);
+
+      const gIntensity = offlineCfg.lighting.globalIntensity;
+      const hemiLight = new THREE.HemisphereLight(
+        offlineCfg.lighting.ambientSkyColor,
+        offlineCfg.lighting.ambientGroundColor,
+        offlineCfg.lighting.ambientIntensity * gIntensity
+      );
+      offlineScene.add(hemiLight);
+
+      const sunPos = computeSunPositionFromAngles(
+        offlineCfg.lighting.sunAzimuthDeg,
+        offlineCfg.lighting.sunElevationDeg,
+        1255
+      );
+      sunLight = new THREE.DirectionalLight(
+        offlineCfg.lighting.sunColor,
+        offlineCfg.lighting.sunIntensity * gIntensity
+      );
+      sunLight.position.set(sunPos.x, sunPos.y, sunPos.z);
+      sunLight.castShadow = msg.shadowsEnabled;
+      if (msg.shadowsEnabled && msg.shadowMapSize > 0) {
+        const safeShadowSize = Math.min(msg.shadowMapSize, maxTex);
+        sunLight.shadow.mapSize.set(safeShadowSize, safeShadowSize);
+      }
+      sunLight.shadow.camera.near = 60;
+      sunLight.shadow.camera.far = 2800;
+      const d = offlineCfg.lighting.shadowRange;
+      sunLight.shadow.camera.left = -d;
+      sunLight.shadow.camera.right = d;
+      sunLight.shadow.camera.top = d;
+      sunLight.shadow.camera.bottom = -d;
+      sunLight.shadow.bias = offlineCfg.lighting.shadowBias;
+      sunLight.shadow.normalBias = 0.05;
+      offlineScene.add(sunLight);
+
+      const bal = offlineCfg.lighting.regionalBalance;
+      const fillLight = new THREE.DirectionalLight(
+        offlineCfg.lighting.fillColor,
+        offlineCfg.lighting.fillIntensity * gIntensity * (1 + Math.abs(bal) * 0.25)
+      );
+      fillLight.position.set(
+        -sunPos.x * 0.72,
+        Math.max(280, sunPos.y * 0.45),
+        -sunPos.z * 0.72 + bal * 520
+      );
+      offlineScene.add(fillLight);
+
+      const aniso = Math.min(msg.anisotropy, renderer.capabilities.getMaxAnisotropy());
+      offlineTerrain = createTerrain(aniso);
+      offlineTerrain.applyConfig({
+        grassBaseColor: offlineCfg.terrain.grassBaseColor,
+        hillTintColor: offlineCfg.terrain.hillTintColor,
+        bankTintColor: offlineCfg.terrain.bankTintColor,
+        terrainRoughness: offlineCfg.terrain.terrainRoughness,
+      });
+      offlineRiver = createRiver(aniso);
+      offlineRiver.applyConfig({
+        waterColor: offlineCfg.atmosphere.waterColor,
+        waterOpacity: offlineCfg.atmosphere.waterOpacity,
+        waterRoughness: offlineCfg.atmosphere.waterRoughness,
+      });
+      offlineRoads = createRoads(aniso);
+      offlineRoads.applyAppearance(
+        offlineCfg.terrain.roadAsphaltShade,
+        offlineCfg.terrain.grassBaseColor
+      );
+      offlineDistricts = createDistricts(aniso);
+      offlineDistricts.applyNatureConfig({
+        foliageColor: offlineCfg.terrain.foliageColor,
+        treeDensity: offlineCfg.terrain.treeDensity,
+        treeScale: offlineCfg.terrain.treeScale,
+      });
+
+      offlineScene.add(
+        offlineTerrain.group,
+        offlineRiver.group,
+        offlineRoads.group,
+        offlineDistricts.group
+      );
+
+      offlineElementsRoot = new THREE.Group();
+      offlineElementsRoot.name = 'worker-mounted-elements';
+      offlineScene.add(offlineElementsRoot);
+
+      // Instantiate discovered elements using shared catalog
+      const discovery = processDiscoveredModules(discoverViteElementModules());
+      for (const summary of msg.elementsSnapshot) {
+        if (!summary.active) continue;
+        const descriptor = discovery.catalog[summary.type];
+        if (!descriptor) {
+          throw new Error(`Element type "${summary.type}" is not in worker catalog.`);
+        }
+
+        const isTargetDirector =
+          summary.id === msg.targetId && Boolean(summary.interaction?.isCameraDirector);
+
+        const inferredRole =
+          descriptor.role ??
+          (summary.placement.slotId.startsWith('bridge-')
+            ? 'bridge'
+            : summary.placement.slotId.startsWith('checkpoint-')
+              ? 'checkpoint'
+              : 'urban');
+
+        const manifest: ElementManifest = {
+          id: summary.id,
+          type: summary.type,
+          name: summary.name,
+          region: summary.region,
+          neighborhood: summary.neighborhood,
+          role: inferredRole,
+          infrastructureSlot: descriptor.infrastructureSlot ?? summary.placement.slotId,
+          variant: summary.variant,
+          footprint: summary.placement.footprint,
+          settings: summary.settings,
+          metadata: summary.metadata,
+          animation: summary.animation,
+          interaction: summary.interaction,
+          implementation: descriptor.factory,
+        };
+
+        const inst = descriptor.factory(manifest);
+        const ctx: ElementContext = {
+          id: summary.id,
+          type: summary.type,
+          name: summary.name,
+          variant: summary.variant,
+          placement: summary.placement,
+          settings: summary.settings,
+          metadata: summary.metadata,
+          animation: summary.animation,
+          getGroundHeight: (x, z) => Core.geography.getGroundHeightAt(x, z),
+          setAnimationActive: () => {},
+          reportError: () => {},
+        };
+
+        const renderable = inst.build(ctx);
+        if (!(renderable instanceof THREE.Object3D)) {
+          inst.dispose();
+          continue;
+        }
+
+        const wrapper = new THREE.Group();
+        wrapper.name = `worker-el-${summary.id}`;
+        wrapper.position.set(
+          summary.placement.position.x,
+          summary.placement.position.y,
+          summary.placement.position.z
+        );
+        wrapper.rotation.y = summary.placement.rotationY;
+        wrapper.add(renderable);
+        offlineElementsRoot.add(wrapper);
+        inst.mount?.(ctx);
+
+        const isAnimated = Boolean(summary.animation?.hasAnimation) || isTargetDirector;
+        mountedElements.push({
+          summary,
+          instance: inst,
+          wrapper,
+          isAnimated,
+          isDirector: isTargetDirector,
+          legacyStepTime: 0,
+        });
+      }
+
+      dynamicElements = mountedElements.filter((e) => e.isAnimated);
+      staticElements = mountedElements.filter((e) => !e.isAnimated);
+      hasDynamicNonDirector = dynamicElements.some((e) => !e.isDirector);
+
+      offlineScene.updateMatrixWorld(true);
+      freezeObjectMatrices(offlineTerrain.group);
+      freezeObjectMatrices(offlineRoads.group);
+      freezeObjectMatrices(offlineDistricts.group);
+      for (const el of staticElements) {
+        freezeObjectMatrices(el.wrapper);
+      }
+
+      // Initialize worker-local VideoEncoder outputting into activeGopChunks
+      const videoEncoderConfig: VideoEncoderConfig = {
+        codec: msg.codecCap.codecString,
+        width: msg.width,
+        height: msg.height,
+        bitrate: msg.bitrate,
+        framerate: msg.fps,
+        hardwareAcceleration: msg.codecCap.hardwareAcceleration ?? 'prefer-hardware',
+        latencyMode: msg.codecCap.latencyMode ?? 'realtime',
+        ...(msg.codecCap.format === 'mp4' ? { avc: { format: 'avc' as const } } : {}),
+      };
+
+      const supportCheck = await VideoEncoder.isConfigSupported(videoEncoderConfig);
+      if (!supportCheck.supported) {
+        throw new Error(`Worker VideoEncoder rejected config for ${msg.codecCap.codecString}.`);
+      }
+
+      encoder = new VideoEncoder({
+        output: (chunk, meta) => {
+          if (aborted) return;
+          const dataBuf = new ArrayBuffer(chunk.byteLength);
+          chunk.copyTo(new Uint8Array(dataBuf));
+          activeGopChunks.push({
+            frameType: chunk.type,
+            timestamp: chunk.timestamp,
+            duration: chunk.duration ?? activeFrameDurationUs,
+            data: dataBuf,
+            decoderConfig: cloneDecoderConfig(meta?.decoderConfig),
+          });
+        },
+        error: (err) => {
+          encoderError = err instanceof Error ? err : new Error(String(err));
+        },
+      });
+      encoder.configure(videoEncoderConfig);
+
+      workerSelf.postMessage({ type: 'ready', workerIndex });
+    } catch (err) {
+      disposeWorkerResources();
+      workerSelf.postMessage({
+        type: 'error',
+        phase: 'Preparation',
+        workerName: `RenderEncodeWorker-${workerIndex + 1}`,
+        message: err instanceof Error ? err.message : String(err),
+        stack: err instanceof Error ? err.stack : undefined,
+      });
+    }
+    return;
+  }
+
+  if (msg.type === 'renderGop') {
+    if (aborted) return;
+    if (!configSnapshot || !renderer || !offscreenCanvas || !offlineScene || !offlineCamera || !encoder) {
+      workerSelf.postMessage({
+        type: 'error',
+        phase: 'Frame Rendering',
+        workerName: `RenderEncodeWorker-${workerIndex + 1}`,
+        frameIndex: msg.startFrame,
+        message: 'RenderEncodeWorker received renderGop before initialization.',
+      });
+      return;
+    }
+
+    const cfg = configSnapshot;
+    const initialEnv = createEnvironmentForTime(
+      cfg.lightingMode,
+      cfg.offlineCfg.lighting.nightEmissiveFactor
+    );
+
+    activeGopChunks = [];
+    let gopEvalMs = 0;
+    let gopRenderMs = 0;
+    let gopEncodeMs = 0;
+    let deltaFramesReported = 0;
+    let lastProgressReportMs = performance.now();
+
+    try {
+      for (let frameIdx = msg.startFrame; frameIdx < msg.endFrame; frameIdx++) {
+        if (aborted) return;
+        if (encoderError) throw encoderError;
+
+        const t = getFrameTimestampSeconds(frameIdx, cfg.fps, cfg.startOffsetSeconds);
+        const evalStart = performance.now();
+
+        const env =
+          cfg.lightingMode === 'live'
+            ? initialEnv
+            : createEnvironmentForTime(
+                cfg.lightingMode,
+                cfg.offlineCfg.lighting.nightEmissiveFactor
+              );
+
+        offlineRiver?.update(t, env.nightFactor);
+        if (Math.abs(env.nightFactor - lastStaticNightFactor) > 1e-4) {
+          lastStaticNightFactor = env.nightFactor;
+          offlineRoads?.updateNight(env.nightFactor);
+          for (const el of staticElements) {
+            evaluateElementDeterministic(el, t, env);
+          }
+        }
+        offlineDistricts?.update(t, env.nightFactor);
+
+        for (const el of dynamicElements) {
+          if (el.isDirector && cfg.poseTable) {
+            continue;
+          }
+          evaluateElementDeterministic(el, t, env);
+        }
+
+        if (cfg.poseTable) {
+          const base = frameIdx * cfg.poseStride;
+          offlineCamera.position.set(
+            cfg.poseTable[base],
+            cfg.poseTable[base + 1],
+            cfg.poseTable[base + 2]
+          );
+          offlineCamera.lookAt(
+            cfg.poseTable[base + 3],
+            cfg.poseTable[base + 4],
+            cfg.poseTable[base + 5]
+          );
+          const fov = cfg.poseTable[base + 6];
+          if (fov > 0 && Math.abs(offlineCamera.fov - fov) > 0.01) {
+            offlineCamera.fov = fov;
+            offlineCamera.updateProjectionMatrix();
+          }
+        } else {
+          const activePose = computeElementShowcaseCamera(
+            cfg.targetSummary.placement,
+            t - cfg.startOffsetSeconds,
+            cfg.durationSeconds,
+            cfg.targetSummary.animation.boundingRadius ?? 10
+          );
+          offlineCamera.position.set(
+            activePose.position.x,
+            activePose.position.y,
+            activePose.position.z
+          );
+          offlineCamera.lookAt(activePose.target.x, activePose.target.y, activePose.target.z);
+          if (activePose.fov && Math.abs(offlineCamera.fov - activePose.fov) > 0.01) {
+            offlineCamera.fov = activePose.fov;
+            offlineCamera.updateProjectionMatrix();
+          }
+        }
+        offlineCamera.updateMatrixWorld();
+        gopEvalMs += performance.now() - evalStart;
+
+        // Shadow caching: always bake worker's first frame, then refresh only if non-director elements animate
+        const localIdx = frameIdx - msg.startFrame;
+        if (cfg.shadowsEnabled) {
+          if (
+            !hasRenderedFirstFrame ||
+            (hasDynamicNonDirector &&
+              cfg.shadowRefreshInterval > 0 &&
+              localIdx % cfg.shadowRefreshInterval === 0)
+          ) {
+            renderer.shadowMap.needsUpdate = true;
+            hasRenderedFirstFrame = true;
+          }
+        }
+
+        const renderStart = performance.now();
+        renderer.render(offlineScene, offlineCamera);
+        gopRenderMs += performance.now() - renderStart;
+
+        const encodeStart = performance.now();
+        const ptsUs = getFramePtsMicroseconds(frameIdx, cfg.fps);
+        const videoFrame = new VideoFrame(offscreenCanvas, {
+          timestamp: ptsUs,
+          duration: activeFrameDurationUs,
+        });
+        try {
+          const isKeyFrame =
+            localIdx === 0 || localIdx % cfg.gopKeyframeInterval === 0;
+          encoder.encode(videoFrame, { keyFrame: isKeyFrame });
+        } finally {
+          videoFrame.close();
+        }
+        gopEncodeMs += performance.now() - encodeStart;
+
+        deltaFramesReported += 1;
+        const now = performance.now();
+        if (deltaFramesReported >= 4 || now - lastProgressReportMs >= 80) {
+          workerSelf.postMessage({
+            type: 'progress',
+            workerIndex,
+            deltaFrames: deltaFramesReported,
+            latestFrameIndex: frameIdx,
+          });
+          deltaFramesReported = 0;
+          lastProgressReportMs = now;
+        }
+
+        // Apply light backpressure if encoder queue backs up and include wait in encodeMs telemetry
+        if (encoder.encodeQueueSize >= 10) {
+          const waitStart = performance.now();
+          while (encoder.encodeQueueSize >= 10 && !aborted && !encoderError) {
+            await new Promise<void>((r) => setTimeout(r, 1));
+          }
+          gopEncodeMs += performance.now() - waitStart;
+        }
+      }
+
+      if (deltaFramesReported > 0) {
+        workerSelf.postMessage({
+          type: 'progress',
+          workerIndex,
+          deltaFrames: deltaFramesReported,
+          latestFrameIndex: msg.endFrame - 1,
+        });
+      }
+
+      if (aborted) return;
+
+      const flushStart = performance.now();
+      await encoder.flush();
+      gopEncodeMs += performance.now() - flushStart;
+      if (encoderError) throw encoderError;
+
+      const chunks = activeGopChunks;
+      activeGopChunks = [];
+
+      let encodedBytes = 0;
+      const transfers: Transferable[] = [];
+      for (const ch of chunks) {
+        encodedBytes += ch.data.byteLength;
+        transfers.push(ch.data);
+      }
+
+      workerSelf.postMessage(
+        {
+          type: 'gopComplete',
+          workerIndex,
+          taskId: msg.taskId,
+          startFrame: msg.startFrame,
+          endFrame: msg.endFrame,
+          chunks,
+          evalMs: gopEvalMs,
+          renderMs: gopRenderMs,
+          encodeMs: gopEncodeMs,
+          encodedBytes,
+        },
+        transfers
+      );
+    } catch (err) {
+      activeGopChunks = [];
+      workerSelf.postMessage({
+        type: 'error',
+        phase: 'Frame Rendering',
+        workerName: `RenderEncodeWorker-${workerIndex + 1}`,
+        frameIndex: msg.startFrame,
+        message: err instanceof Error ? err.message : String(err),
+        stack: err instanceof Error ? err.stack : undefined,
+      });
+    }
+  }
+};

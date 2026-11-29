@@ -8,6 +8,7 @@ import {
   RoadTier,
 } from '../data/worldConfig';
 import { Core } from '../kernel/Core';
+import { createCanvas2D, getCanvas2DContext } from './canvasUtils';
 
 export interface RoadsBuildResult {
   group: THREE.Group;
@@ -17,11 +18,14 @@ export interface RoadsBuildResult {
   dispose: () => void;
 }
 
-function createRoadAsphaltTexture(tier: RoadTier, maxAnisotropy: number): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 256;
-  const ctx = canvas.getContext('2d');
+function createRoadAsphaltTexture(tier: RoadTier, maxAnisotropy: number): THREE.Texture {
+  const canvas = createCanvas2D(256, 256);
+  const ctx = getCanvas2DContext(canvas);
+  if (!canvas) {
+    const fallback = new THREE.DataTexture(new Uint8Array([52, 58, 68, 255]), 1, 1);
+    fallback.needsUpdate = true;
+    return fallback;
+  }
   if (ctx) {
     const baseHex = tier === 'arterial' ? '#2c323b' : tier === 'secondary' ? '#383f49' : '#474f59';
     ctx.fillStyle = baseHex;
@@ -58,7 +62,7 @@ function createRoadAsphaltTexture(tier: RoadTier, maxAnisotropy: number): THREE.
       }
     }
   }
-  const tex = new THREE.CanvasTexture(canvas);
+  const tex = new THREE.CanvasTexture(canvas as unknown as HTMLCanvasElement);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
@@ -235,14 +239,12 @@ export function createRoads(maxAnisotropy: number): RoadsBuildResult {
   });
   mats.push(arterialMat, secondaryMat, localMat, roundaboutSurfaceMat, curbMat, islandMat, islandRimMat);
 
-  const lampPositions: Array<{ x: number; y: number; z: number }> = [];
-
   // 1. Hierarchical Road Ribbons (Arterial -> Secondary -> Local Neighborhood Streets)
   for (const def of ROAD_POLYLINES) {
     const tierOffset = def.tier === 'arterial' ? 0.24 : def.tier === 'secondary' ? 0.21 : 0.17;
     const roadMat =
       def.tier === 'arterial' ? arterialMat : def.tier === 'secondary' ? secondaryMat : localMat;
-    const { roadGeo, curbGeo, sampled } = buildRoadRibbonGeometry(def, tierOffset);
+    const { roadGeo, curbGeo } = buildRoadRibbonGeometry(def, tierOffset);
     geos.push(roadGeo, curbGeo);
 
     const curbMesh = new THREE.Mesh(curbGeo, curbMat);
@@ -250,26 +252,6 @@ export function createRoads(maxAnisotropy: number): RoadsBuildResult {
     const roadMesh = new THREE.Mesh(roadGeo, roadMat);
     roadMesh.receiveShadow = true;
     group.add(curbMesh, roadMesh);
-
-    for (let i = 0; i < sampled.length - 1; i++) {
-      if ((def.tier === 'arterial' && i % 3 === 0) || (def.tier === 'secondary' && i % 5 === 0)) {
-        const a = sampled[i];
-        const b = sampled[i + 1];
-        const dx = b.x - a.x;
-        const dz = b.z - a.z;
-        const segLen = Math.hypot(dx, dz);
-        if (segLen < 2) continue;
-        const mx = (a.x + b.x) / 2;
-        const mz = (a.z + b.z) / 2;
-        const nx = -dz / segLen;
-        const nz = dx / segLen;
-        const side = i % 2 === 0 ? 1 : -1;
-        const lx = mx + nx * (def.width / 2 + 1.45) * side;
-        const lz = mz + nz * (def.width / 2 + 1.45) * side;
-        const ly = Core.geography.getGroundHeightAt(lx, lz);
-        lampPositions.push({ x: lx, y: ly, z: lz });
-      }
-    }
   }
 
   // 2. Roundabout Junctions + Landscaped Center Islands
@@ -310,46 +292,7 @@ export function createRoads(maxAnisotropy: number): RoadsBuildResult {
     }
   }
 
-  // 3. Instanced Street Lamps along Arterials & Collectors
-  const lampBulbMat = new THREE.MeshStandardMaterial({
-    color: '#fef08a',
-    emissive: '#f59e0b',
-    emissiveIntensity: 0.3,
-    roughness: 0.2,
-  });
-  mats.push(lampBulbMat);
-
-  if (lampPositions.length > 0) {
-    const poleGeo = new THREE.CylinderGeometry(0.11, 0.16, 5.2, 6);
-    const poleMat = new THREE.MeshStandardMaterial({ color: '#27303f', roughness: 0.4, metalness: 0.7 });
-    const bulbGeo = new THREE.SphereGeometry(0.32, 8, 8);
-    geos.push(poleGeo, bulbGeo);
-    mats.push(poleMat);
-
-    const poles = new THREE.InstancedMesh(poleGeo, poleMat, lampPositions.length);
-    const bulbs = new THREE.InstancedMesh(bulbGeo, lampBulbMat, lampPositions.length);
-    const dummy = new THREE.Object3D();
-
-    lampPositions.forEach((lp, idx) => {
-      dummy.position.set(lp.x, lp.y + 2.6, lp.z);
-      dummy.rotation.set(0, 0, 0);
-      dummy.scale.set(1, 1, 1);
-      dummy.updateMatrix();
-      poles.setMatrixAt(idx, dummy.matrix);
-
-      dummy.position.set(lp.x, lp.y + 5.35, lp.z);
-      dummy.updateMatrix();
-      bulbs.setMatrixAt(idx, dummy.matrix);
-    });
-
-    poles.instanceMatrix.needsUpdate = true;
-    bulbs.instanceMatrix.needsUpdate = true;
-    poles.computeBoundingSphere();
-    bulbs.computeBoundingSphere();
-    group.add(poles, bulbs);
-  }
-
-  // 4. Optional Protected Bridge Exclusion Zone Wireframe Overlays (Settings toggle)
+  // 3. Optional Protected Bridge Exclusion Zone Wireframe Overlays (Settings toggle)
   const zoneGroup = new THREE.Group();
   zoneGroup.name = 'bridge-exclusion-overlays';
   zoneGroup.visible = false;
@@ -397,9 +340,7 @@ export function createRoads(maxAnisotropy: number): RoadsBuildResult {
     setShowProtectedZones: (visible: boolean) => {
       zoneGroup.visible = visible;
     },
-    updateNight: (nightFactor: number) => {
-      lampBulbMat.emissiveIntensity = 0.25 + nightFactor * 2.3;
-    },
+    updateNight: (_nightFactor: number) => {},
     dispose: () => {
       arterialTex.dispose();
       secondaryTex.dispose();

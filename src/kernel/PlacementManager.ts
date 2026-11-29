@@ -158,8 +158,6 @@ export class PlacementManager {
           .find((s) => s.slotId === current.slotId);
         if (
           slot &&
-          footprint.width <= slot.maxFootprint.width &&
-          footprint.depth <= slot.maxFootprint.depth &&
           !this.overlapsAnyAssigned(slot.x, slot.z, footprint, ignoreId) &&
           this.geography.isFootprintInsideNeighborhood(manifest.neighborhood, slot.x, slot.z, footprint)
         ) {
@@ -185,7 +183,7 @@ export class PlacementManager {
     if (!candidate) {
       return {
         ok: false,
-        reason: `Neighborhood "${manifest.neighborhood}" is at full capacity (${slots.length}/${slots.length} slots occupied) or cannot accommodate footprint ${footprint.width}x${footprint.depth}.`,
+        reason: `Neighborhood "${manifest.neighborhood}" has no available clear slot for "${manifest.id}" (${footprint.width}x${footprint.depth}).`,
       };
     }
 
@@ -275,11 +273,13 @@ export class PlacementManager {
     const len = slots.length;
     const startIdx = hash % len;
 
+    const halfMax = Math.max(footprint.width, footprint.depth) / 2;
     for (let offset = 0; offset < len; offset++) {
       const slot = slots[(startIdx + offset) % len];
       const occupant = this.occupiedSlots.get(slot.slotId);
       if (occupant && occupant !== ignoreElementId) continue;
-      if (footprint.width > slot.maxFootprint.width || footprint.depth > slot.maxFootprint.depth) {
+      if (this.geography.isPointInBridgeExclusionZone(slot.x, slot.z, halfMax)) continue;
+      if (!this.geography.isFootprintInsideNeighborhood(slot.neighborhood, slot.x, slot.z, footprint)) {
         continue;
       }
       if (this.overlapsAnyAssigned(slot.x, slot.z, footprint, ignoreElementId)) {

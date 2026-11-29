@@ -72,7 +72,7 @@ test('FrameOrderingGate emits out-of-order frames strictly monotonically and rej
   assert.equal(gate.getNextExpectedIndex(), 0);
 });
 
-test('computeAdaptivePipelinePlan scales pipeline depth safely by hardware, mode, and RAM cap', () => {
+test('computeAdaptivePipelinePlan scales up to 8 workers, parallel GOP, and zero-copy safely by hardware and mode', () => {
   const perf720 = computeAdaptivePipelinePlan({
     mode: 'performance',
     quality: 'standard',
@@ -83,13 +83,35 @@ test('computeAdaptivePipelinePlan scales pipeline depth safely by hardware, mode
     pboAsyncSupported: true,
     workerSupported: true,
     workerWebCodecsSupported: true,
+    offscreenWebglSupported: true,
+    totalFrames: 180,
   });
 
   assert.equal(perf720.usePboAsync, true);
   assert.equal(perf720.useAnimationWorker, true);
   assert.equal(perf720.useEncoderWorker, true);
+  assert.equal(perf720.useParallelGop, true);
+  assert.equal(perf720.useZeroCopyVideoFrame, true);
+  assert.equal(perf720.renderWorkerCount, 6);
   assert.equal(perf720.pboRingSize, 3);
   assert.equal(perf720.singlePassUnsignedTarget, false);
+
+  const maxThroughput8Core = computeAdaptivePipelinePlan({
+    mode: 'max-throughput',
+    quality: 'standard',
+    width: 1280,
+    height: 720,
+    hardwareConcurrency: 8,
+    isSoftwareGl: false,
+    pboAsyncSupported: true,
+    workerSupported: true,
+    workerWebCodecsSupported: true,
+    offscreenWebglSupported: true,
+    totalFrames: 240,
+  });
+  assert.equal(maxThroughput8Core.renderWorkerCount, 8);
+  assert.equal(maxThroughput8Core.useParallelGop, true);
+  assert.equal(maxThroughput8Core.shadowRefreshInterval, 0);
 
   // At 4K (~33.1 MB RGBA/frame), RAM cap keeps buffers bounded safely
   const plan4k = computeAdaptivePipelinePlan({
@@ -102,9 +124,12 @@ test('computeAdaptivePipelinePlan scales pipeline depth safely by hardware, mode
     pboAsyncSupported: true,
     workerSupported: true,
     workerWebCodecsSupported: true,
+    offscreenWebglSupported: true,
+    totalFrames: 240,
   });
   assert.ok(plan4k.pboRingSize >= 2 && plan4k.pboRingSize <= 4);
   assert.ok(plan4k.bufferPoolSize <= 8);
+  assert.equal(plan4k.renderWorkerCount, 8);
 
   const previewSw = computeAdaptivePipelinePlan({
     mode: 'max-throughput',
@@ -116,9 +141,11 @@ test('computeAdaptivePipelinePlan scales pipeline depth safely by hardware, mode
     pboAsyncSupported: true,
     workerSupported: true,
     workerWebCodecsSupported: true,
+    offscreenWebglSupported: false,
     workerThreadsOverride: 2,
   });
   assert.equal(previewSw.processorWorkerCount, 2);
+  assert.equal(previewSw.useParallelGop, false);
   assert.equal(previewSw.singlePassUnsignedTarget, true);
 });
 

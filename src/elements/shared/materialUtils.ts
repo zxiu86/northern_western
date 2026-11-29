@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createCanvas2D, getCanvas2DContext } from '../../world/canvasUtils';
 
 const SHARED_FLAG = '__twinBankSharedResource';
 
@@ -143,13 +144,11 @@ export function createSignTexture(
   textColor = '#f8e6c8',
   accentColor = '#d97706'
 ): THREE.Texture {
-  if (typeof document === 'undefined') {
+  const canvas = createCanvas2D(512, 160);
+  const ctx = getCanvas2DContext(canvas);
+  if (!canvas) {
     return createFallbackDataTexture(44, 30, 22);
   }
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 160;
-  const ctx = canvas.getContext('2d');
 
   if (ctx) {
     ctx.fillStyle = bgColor;
@@ -172,7 +171,7 @@ export function createSignTexture(
     }
   }
 
-  const texture = new THREE.CanvasTexture(canvas);
+  const texture = new THREE.CanvasTexture(canvas as unknown as HTMLCanvasElement);
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.needsUpdate = true;
   return texture;
@@ -182,13 +181,11 @@ export function createStripedAwningTexture(
   primaryColor = '#9a3412',
   secondaryColor = '#fef3c7'
 ): THREE.Texture {
-  if (typeof document === 'undefined') {
+  const canvas = createCanvas2D(256, 128);
+  const ctx = getCanvas2DContext(canvas);
+  if (!canvas) {
     return createFallbackDataTexture(154, 52, 18);
   }
-  const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 128;
-  const ctx = canvas.getContext('2d');
 
   if (ctx) {
     const stripeCount = 8;
@@ -201,7 +198,7 @@ export function createStripedAwningTexture(
     ctx.fillRect(0, canvas.height - 14, canvas.width, 14);
   }
 
-  const texture = new THREE.CanvasTexture(canvas);
+  const texture = new THREE.CanvasTexture(canvas as unknown as HTMLCanvasElement);
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.wrapS = THREE.RepeatWrapping;
   texture.wrapT = THREE.ClampToEdgeWrapping;
@@ -210,14 +207,12 @@ export function createStripedAwningTexture(
 }
 
 export function createPlasterBumpTexture(): THREE.Texture {
-  if (typeof document === 'undefined') {
+  const size = 128;
+  const canvas = createCanvas2D(size, size);
+  const ctx = getCanvas2DContext(canvas);
+  if (!canvas) {
     return createFallbackDataTexture(140, 140, 140);
   }
-  const size = 128;
-  const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext('2d');
   if (ctx) {
     const img = ctx.createImageData(size, size);
     for (let i = 0; i < img.data.length; i += 4) {
@@ -229,7 +224,7 @@ export function createPlasterBumpTexture(): THREE.Texture {
     }
     ctx.putImageData(img, 0, 0);
   }
-  const tex = new THREE.CanvasTexture(canvas);
+  const tex = new THREE.CanvasTexture(canvas as unknown as HTMLCanvasElement);
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(2, 2);

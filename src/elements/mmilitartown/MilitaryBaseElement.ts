@@ -1,7 +1,7 @@
 // src/elements/militaryBase/MilitaryBaseElement.ts
 // Twin-Bank World Engine - Element: Military Base (North / north-castle ONLY)
 // No DOM. No document, no canvas, no innerHTML. Pure Three.js + ElementResourceTracker.
-// Local space: 1 local unit = 10 world meters. Footprint 12x12 local = 120x120m base.
+// Local space: 1 local unit = 10 world meters. Base ground spans 12 x 8.2 local units.
 // Build at local (0,0,0), y=0, facing +Z. Core aligns to ground + slot rotationY.
 import * as THREE from 'three';
 import type { ElementContext, ElementInstance, ElementManifest, ElementModuleDefinition, EnvironmentUpdateState } from '../../api/APIContract';
@@ -61,7 +61,7 @@ export function createMilitaryBaseElement(manifest: ElementManifest): ElementIns
       const yellow = mat(tracker, '#f5c518', 0.7);
       const green = mat(tracker, '#4a5230', 0.85);
 
-      // ---- Ground 12 x 8.2 (inside 12x12 slot) ----
+      // ---- Ground 12 x 8.2 ----
       const ground = new THREE.Mesh(tracker.trackGeo(new THREE.PlaneGeometry(12, 8.2)), grass);
       ground.rotation.x = -Math.PI / 2; ground.position.y = 0; root.add(ground);
 

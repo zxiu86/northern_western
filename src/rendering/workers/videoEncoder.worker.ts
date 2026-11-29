@@ -25,6 +25,12 @@ export type VideoEncoderWorkerRequest =
       timestampSeconds: number;
       buffer: ArrayBuffer;
     }
+  | {
+      type: 'encodeVideoFrame';
+      frameIndex: number;
+      timestampSeconds: number;
+      frame: VideoFrame;
+    }
   | { type: 'finalize' }
   | { type: 'abort' };
 
@@ -132,7 +138,8 @@ workerSelf.onmessage = async (ev: MessageEvent<VideoEncoderWorkerRequest>) => {
         height,
         bitrate: msg.bitrate,
         framerate: fps,
-        latencyMode: 'quality',
+        hardwareAcceleration: msg.capability.hardwareAcceleration ?? 'prefer-hardware',
+        latencyMode: msg.capability.latencyMode ?? 'realtime',
         ...(msg.capability.format === 'mp4' ? { avc: { format: 'avc' as const } } : {}),
       });
 
@@ -223,6 +230,55 @@ workerSelf.onmessage = async (ev: MessageEvent<VideoEncoderWorkerRequest>) => {
       },
       [msg.buffer]
     );
+    return;
+  }
+
+  if (msg.type === 'encodeVideoFrame') {
+    if (aborted) {
+      msg.frame.close();
+      return;
+    }
+    if (fatalError || !encoder || encoder.state === 'closed') {
+      msg.frame.close();
+      workerSelf.postMessage({
+        type: 'error',
+        phase: 'Encoding',
+        workerName: 'VideoEncoderWorker',
+        frameIndex: msg.frameIndex,
+        timestampSeconds: msg.timestampSeconds,
+        message: fatalError ? fatalError.message : 'VideoEncoder closed unexpectedly.',
+        stack: fatalError?.stack,
+      });
+      return;
+    }
+    const t0 = performance.now();
+    try {
+      const keyFrame = msg.frameIndex === 0 || msg.frameIndex % keyframeInterval === 0;
+      encoder.encode(msg.frame, { keyFrame });
+      encodedCount += 1;
+    } catch (err) {
+      workerSelf.postMessage({
+        type: 'error',
+        phase: 'Encoding',
+        workerName: 'VideoEncoderWorker',
+        frameIndex: msg.frameIndex,
+        timestampSeconds: msg.timestampSeconds,
+        message: err instanceof Error ? err.message : String(err),
+        stack: err instanceof Error ? err.stack : undefined,
+      });
+      return;
+    } finally {
+      msg.frame.close();
+    }
+    const encodeMs = performance.now() - t0;
+    workerSelf.postMessage({
+      type: 'frameAck',
+      frameIndex: msg.frameIndex,
+      encodedBytes,
+      encodedCount,
+      encodeQueueSize: encoder.encodeQueueSize,
+      encodeMs,
+    });
     return;
   }
 

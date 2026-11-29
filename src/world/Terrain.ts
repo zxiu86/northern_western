@@ -7,17 +7,21 @@ import {
 } from '../data/worldConfig';
 import { TerrainConfig } from '../config/WorldConfigTypes';
 import { Core } from '../kernel/Core';
+import { createCanvas2D, getCanvas2DContext } from './canvasUtils';
 
 /**
  * Generates a 100% seamlessly tileable meadow grass texture using periodic
  * trigonometric harmonics + deterministic pixel turf grain (zero edge seams).
  */
-function createGrassAlbedoTexture(maxAnisotropy: number): THREE.CanvasTexture {
+function createGrassAlbedoTexture(maxAnisotropy: number): THREE.Texture {
   const size = 256;
-  const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext('2d');
+  const canvas = createCanvas2D(size, size);
+  const ctx = getCanvas2DContext(canvas);
+  if (!canvas) {
+    const tex = new THREE.DataTexture(new Uint8Array([216, 216, 212, 255]), 1, 1);
+    tex.needsUpdate = true;
+    return tex;
+  }
   if (ctx) {
     const img = ctx.createImageData(size, size);
     const tau = Math.PI * 2;
@@ -45,7 +49,7 @@ function createGrassAlbedoTexture(maxAnisotropy: number): THREE.CanvasTexture {
     ctx.putImageData(img, 0, 0);
   }
 
-  const tex = new THREE.CanvasTexture(canvas);
+  const tex = new THREE.CanvasTexture(canvas as unknown as HTMLCanvasElement);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
@@ -55,12 +59,15 @@ function createGrassAlbedoTexture(maxAnisotropy: number): THREE.CanvasTexture {
   return tex;
 }
 
-function createGroundMicroTexture(maxAnisotropy: number): THREE.CanvasTexture {
+function createGroundMicroTexture(maxAnisotropy: number): THREE.Texture {
   const size = 256;
-  const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext('2d');
+  const canvas = createCanvas2D(size, size);
+  const ctx = getCanvas2DContext(canvas);
+  if (!canvas) {
+    const tex = new THREE.DataTexture(new Uint8Array([128, 128, 128, 255]), 1, 1);
+    tex.needsUpdate = true;
+    return tex;
+  }
   if (ctx) {
     const img = ctx.createImageData(size, size);
     for (let i = 0; i < img.data.length; i += 4) {
@@ -73,7 +80,7 @@ function createGroundMicroTexture(maxAnisotropy: number): THREE.CanvasTexture {
     }
     ctx.putImageData(img, 0, 0);
   }
-  const tex = new THREE.CanvasTexture(canvas);
+  const tex = new THREE.CanvasTexture(canvas as unknown as HTMLCanvasElement);
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(120, 100);

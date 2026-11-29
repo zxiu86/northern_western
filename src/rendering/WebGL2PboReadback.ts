@@ -15,7 +15,22 @@ interface PendingPboSlot {
   submittedAtMs: number;
 }
 
+const yieldChannel = typeof MessageChannel !== 'undefined' ? new MessageChannel() : null;
+const yieldQueue: Array<() => void> = [];
+if (yieldChannel) {
+  yieldChannel.port1.onmessage = () => {
+    const fn = yieldQueue.shift();
+    fn?.();
+  };
+}
+
 function yieldTick(): Promise<void> {
+  if (yieldChannel) {
+    return new Promise<void>((resolve) => {
+      yieldQueue.push(resolve);
+      yieldChannel.port2.postMessage(undefined);
+    });
+  }
   return new Promise<void>((resolve) => {
     setTimeout(resolve, 0);
   });
@@ -156,7 +171,6 @@ export class WebGL2PboReadbackRing {
 
     beforeReadPixels?.();
     this.gl.bindBuffer(this.gl.PIXEL_PACK_BUFFER, slot.pbo);
-    this.gl.bufferData(this.gl.PIXEL_PACK_BUFFER, this.byteLength, this.gl.DYNAMIC_READ);
     this.gl.pixelStorei(this.gl.PACK_ALIGNMENT, 4);
     this.gl.readPixels(0, 0, this.width, this.height, this.gl.RGBA, this.gl.UNSIGNED_BYTE, 0);
     this.gl.bindBuffer(this.gl.PIXEL_PACK_BUFFER, null);

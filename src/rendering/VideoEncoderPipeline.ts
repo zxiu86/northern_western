@@ -99,6 +99,8 @@ class WebCodecsMuxerEncoder implements OfflineVideoEncoderSession {
       height: options.height,
       bitrate: options.bitrate,
       framerate: options.fps,
+      hardwareAcceleration: options.capability.hardwareAcceleration ?? 'prefer-hardware',
+      latencyMode: options.capability.latencyMode ?? 'realtime',
       ...(options.capability.format === 'mp4' ? { avc: { format: 'avc' as const } } : {}),
     });
   }
