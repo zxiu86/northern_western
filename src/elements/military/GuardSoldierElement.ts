@@ -12,6 +12,37 @@ import {
   enableCastReceiveShadows,
 } from '../shared/materialUtils';
 
+function createUniformCamoTexture(baseHex: string, gearHex: string): THREE.Texture {
+  if (typeof document === 'undefined') {
+    const tex = new THREE.DataTexture(new Uint8Array([68, 82, 62, 255]), 1, 1);
+    tex.needsUpdate = true;
+    return tex;
+  }
+  const size = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.fillStyle = baseHex;
+    ctx.fillRect(0, 0, size, size);
+    ctx.fillStyle = gearHex;
+    for (let i = 0; i < 20; i++) {
+      const px = ((Math.sin(i * 19.7) * 43758.5) % 1 + 1) % 1 * size;
+      const py = ((Math.sin(i * 43.3) * 19843.3) % 1 + 1) % 1 * size;
+      ctx.beginPath();
+      ctx.ellipse(px, py, 14 + (i % 8), 8 + (i % 6), i * 0.6, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.needsUpdate = true;
+  return tex;
+}
+
 export function createGuardSoldierElement(manifest: ElementManifest): ElementInstance {
   const tracker = new ElementResourceTracker();
   const root = new THREE.Group();
@@ -25,15 +56,16 @@ export function createGuardSoldierElement(manifest: ElementManifest): ElementIns
     id: manifest.id,
 
     build(ctx: ElementContext): THREE.Group {
-      const uniformHex = ctx.settings.color || '#4a5542';
-      const gearHex = ctx.settings.accentColor || '#2c3329';
+      const uniformHex = ctx.settings.color || '#45543e';
+      const gearHex = ctx.settings.accentColor || '#263024';
       const isAlertPose = ctx.variant === 'patrol-ready';
 
+      const camoTex = tracker.trackTex(createUniformCamoTexture(uniformHex, gearHex));
       const uniformMat = tracker.trackMat(
-        new THREE.MeshStandardMaterial({ color: uniformHex, roughness: 0.85, metalness: 0.05 })
+        new THREE.MeshStandardMaterial({ color: '#ffffff', map: camoTex, roughness: 0.86, metalness: 0.04 })
       );
       const gearMat = tracker.trackMat(
-        new THREE.MeshStandardMaterial({ color: gearHex, roughness: 0.72, metalness: 0.15 })
+        new THREE.MeshStandardMaterial({ color: gearHex, roughness: 0.72, metalness: 0.16 })
       );
       const bootMat = tracker.trackMat(
         new THREE.MeshStandardMaterial({ color: '#1b1d20', roughness: 0.82 })
@@ -62,7 +94,7 @@ export function createGuardSoldierElement(manifest: ElementManifest): ElementIns
         soldier.add(boot, leg);
       }
 
-      // 2. Upper body pivot (pelvis/belt + armored vest + arms + rifle + helmeted head)
+      // 2. Upper body pivot (belt + armored vest + magazine pouches + radio + arms + rifle + helmeted head)
       upperBodyPivot = new THREE.Group();
       upperBodyPivot.position.set(0, 0.9, 0);
 
@@ -70,9 +102,15 @@ export function createGuardSoldierElement(manifest: ElementManifest): ElementIns
       belt.position.y = 0.04;
       const torso = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(0.46, 0.52, 0.28)), uniformMat);
       torso.position.y = 0.34;
-      const vest = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(0.49, 0.42, 0.33)), gearMat);
+      const vest = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(0.5, 0.42, 0.34)), gearMat);
       vest.position.y = 0.36;
-      upperBodyPivot.add(belt, torso, vest);
+      const pouches = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(0.36, 0.16, 0.1)), gearMat);
+      pouches.position.set(0, 0.22, 0.18);
+      const radioPack = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(0.24, 0.32, 0.12)), gearMat);
+      radioPack.position.set(0, 0.38, -0.2);
+      const radioWhip = new THREE.Mesh(tracker.trackGeo(new THREE.CylinderGeometry(0.008, 0.012, 0.45, 6)), rifleMat);
+      radioWhip.position.set(-0.08, 0.72, -0.22);
+      upperBodyPivot.add(belt, torso, vest, pouches, radioPack, radioWhip);
 
       // Shoulders & articulated arms
       const shoulderGeo = tracker.trackGeo(new THREE.SphereGeometry(0.095, 8, 8));
@@ -87,8 +125,8 @@ export function createGuardSoldierElement(manifest: ElementManifest): ElementIns
           arm.rotation.x = -0.85;
           arm.rotation.z = side * 0.22;
         } else {
-          arm.position.set(sx, 0.32, side === 1 ? 0.1 : 0);
-          arm.rotation.x = side === 1 ? -0.35 : 0;
+          arm.position.set(sx, 0.32, side === 1 ? 0.14 : -0.02);
+          arm.rotation.x = side === 1 ? -0.45 : 0.08;
         }
         upperBodyPivot.add(shoulder, arm);
       }
@@ -105,8 +143,8 @@ export function createGuardSoldierElement(manifest: ElementManifest): ElementIns
         rifleGroup.position.set(0.05, 0.28, 0.28);
         rifleGroup.rotation.set(0.15, -0.75, 0);
       } else {
-        rifleGroup.position.set(0.28, 0.22, 0.15);
-        rifleGroup.rotation.set(1.05, 0, 0);
+        rifleGroup.position.set(0.28, 0.24, 0.16);
+        rifleGroup.rotation.set(1.08, 0, 0);
       }
       upperBodyPivot.add(rifleGroup);
 
@@ -129,7 +167,7 @@ export function createGuardSoldierElement(manifest: ElementManifest): ElementIns
 
       soldier.add(upperBodyPivot);
 
-      // Slight uniform visual clarity at aerial/mid distances (1.15x soldier scale = crisp ~2.1m heroic readable figure)
+      // Clear ~2.1m heroic readable checkpoint guard silhouette
       soldier.scale.setScalar(1.15);
       enableCastReceiveShadows(soldier);
       root.add(soldier);
@@ -171,13 +209,13 @@ const soldierSlots = CHECKPOINT_SLOTS.filter((s) => s.roleKind === 'soldier');
 const guardSoldierDefinition: ElementModuleDefinition = {
   type: 'guard-soldier',
   label: 'Checkpoint Guard Soldier',
-  description: 'Articulated checkpoint guard soldier with ballistic vest, helmet, goggles, and rifle.',
+  description: 'Articulated checkpoint guard soldier with woodland camo uniform, ballistic vest, tactical pouches, radio, and rifle.',
   role: 'checkpoint',
   defaultVariant: 'patrol-ready',
   variants: ['patrol-ready', 'watch-post'],
   defaultFootprint: { width: 1.4, depth: 1.4 },
-  defaultColor: '#4a5542',
-  defaultAccentColor: '#2c3329',
+  defaultColor: '#45543e',
+  defaultAccentColor: '#263024',
   instances: soldierSlots.map((slot, idx) => ({
     id: slot.slotId,
     name: `${slot.bridgeId.replace('bridge-', '').toUpperCase()} ${slot.side.toUpperCase()} Guard ${idx % 2 === 0 ? 'Alpha' : 'Bravo'}`,
@@ -186,8 +224,8 @@ const guardSoldierDefinition: ElementModuleDefinition = {
     role: 'checkpoint',
     infrastructureSlot: slot.slotId,
     variant: idx % 2 === 0 ? 'patrol-ready' : 'watch-post',
-    color: idx % 2 === 0 ? '#4a5542' : '#55604c',
-    accentColor: '#2c3329',
+    color: idx % 2 === 0 ? '#45543e' : '#4e5c47',
+    accentColor: '#263024',
     footprint: { width: slot.width, depth: slot.depth },
     source: `Standing guard soldier at ${slot.bridgeId} (${slot.side} checkpoint)`,
   })),

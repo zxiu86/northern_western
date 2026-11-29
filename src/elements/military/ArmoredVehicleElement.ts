@@ -12,6 +12,48 @@ import {
   enableCastReceiveShadows,
 } from '../shared/materialUtils';
 
+function createArmorCamoTexture(baseHex: string, accentHex: string): THREE.Texture {
+  if (typeof document === 'undefined') {
+    const tex = new THREE.DataTexture(new Uint8Array([70, 82, 62, 255]), 1, 1);
+    tex.needsUpdate = true;
+    return tex;
+  }
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.fillStyle = baseHex;
+    ctx.fillRect(0, 0, size, size);
+
+    // Subtle woodland tactical NATO camo patches
+    ctx.fillStyle = accentHex;
+    for (let i = 0; i < 18; i++) {
+      const px = ((Math.sin(i * 23.1) * 43758.5) % 1 + 1) % 1 * size;
+      const py = ((Math.sin(i * 61.7) * 19843.3) % 1 + 1) % 1 * size;
+      ctx.beginPath();
+      ctx.ellipse(px, py, 24 + (i % 16), 14 + (i % 12), i * 0.7, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Panel seam lines & rivets
+    ctx.strokeStyle = 'rgba(20, 26, 20, 0.32)';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(12, 12, size - 24, size - 24);
+    ctx.beginPath();
+    ctx.moveTo(0, size / 2);
+    ctx.lineTo(size, size / 2);
+    ctx.stroke();
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.needsUpdate = true;
+  return tex;
+}
+
 export function createArmoredVehicleElement(manifest: ElementManifest): ElementInstance {
   const tracker = new ElementResourceTracker();
   const root = new THREE.Group();
@@ -27,14 +69,24 @@ export function createArmoredVehicleElement(manifest: ElementManifest): ElementI
     id: manifest.id,
 
     build(ctx: ElementContext): THREE.Group {
-      const armorHex = ctx.settings.color || '#4f5845';
-      const trimHex = ctx.settings.accentColor || '#2f362b';
+      const armorHex = ctx.settings.color || '#46543f';
+      const trimHex = ctx.settings.accentColor || '#2a3326';
 
+      const armorTex = tracker.trackTex(createArmorCamoTexture(armorHex, trimHex));
       const armorMat = tracker.trackMat(
-        new THREE.MeshStandardMaterial({ color: armorHex, roughness: 0.68, metalness: 0.25 })
+        new THREE.MeshStandardMaterial({
+          color: '#ffffff',
+          map: armorTex,
+          roughness: 0.72,
+          metalness: 0.22,
+          envMapIntensity: 0.28,
+        })
       );
       const darkArmorMat = tracker.trackMat(
-        new THREE.MeshStandardMaterial({ color: trimHex, roughness: 0.62, metalness: 0.35 })
+        new THREE.MeshStandardMaterial({ color: trimHex, roughness: 0.68, metalness: 0.32 })
+      );
+      const padMat = tracker.trackMat(
+        new THREE.MeshStandardMaterial({ color: '#6b7268', roughness: 0.92, metalness: 0.02 })
       );
       const rubberMat = tracker.trackMat(
         new THREE.MeshStandardMaterial({ color: '#1b1f24', roughness: 0.92, metalness: 0.06 })
@@ -43,7 +95,7 @@ export function createArmoredVehicleElement(manifest: ElementManifest): ElementI
         new THREE.MeshStandardMaterial({ color: '#2b323d', roughness: 0.4, metalness: 0.72 })
       );
       const slitMat = tracker.trackMat(
-        new THREE.MeshStandardMaterial({ color: '#1e293b', roughness: 0.2, metalness: 0.6 })
+        new THREE.MeshStandardMaterial({ color: '#16202e', roughness: 0.22, metalness: 0.6 })
       );
       headlightMat = tracker.trackMat(
         new THREE.MeshStandardMaterial({
@@ -72,96 +124,112 @@ export function createArmoredVehicleElement(manifest: ElementManifest): ElementI
 
       const apc = new THREE.Group();
 
-      // 1. Six heavy off-road tires grounded cleanly at y = 0 (radius = 0.52)
+      // 0. Prepared reinforced shoulder parking apron grounded at y = 0
+      const padH = 0.08;
+      const shoulderPad = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(3.8, padH, 6.7)), padMat);
+      shoulderPad.position.set(0, padH * 0.5, 0);
+      apc.add(shoulderPad);
+
+      // 1. Six heavy off-road tires grounded cleanly onto shoulder apron (y = padH)
       const wheelRadius = 0.52;
-      const tireGeo = tracker.trackGeo(new THREE.CylinderGeometry(wheelRadius, wheelRadius, 0.42, 16));
+      const tireGeo = tracker.trackGeo(new THREE.CylinderGeometry(wheelRadius, wheelRadius, 0.44, 16));
       tireGeo.rotateZ(Math.PI / 2);
-      const hubGeo = tracker.trackGeo(new THREE.CylinderGeometry(0.26, 0.26, 0.46, 10));
+      const hubGeo = tracker.trackGeo(new THREE.CylinderGeometry(0.26, 0.26, 0.48, 10));
       hubGeo.rotateZ(Math.PI / 2);
-      const axleGeo = tracker.trackGeo(new THREE.CylinderGeometry(0.11, 0.11, 2.35, 8));
+      const axleGeo = tracker.trackGeo(new THREE.CylinderGeometry(0.11, 0.11, 2.38, 8));
       axleGeo.rotateZ(Math.PI / 2);
 
       for (const wz of [-1.75, 0, 1.75]) {
         const axle = new THREE.Mesh(axleGeo, steelMat);
-        axle.position.set(0, wheelRadius, wz);
+        axle.position.set(0, padH + wheelRadius, wz);
         apc.add(axle);
 
         for (const side of [-1, 1]) {
-          const wx = side * 1.12;
+          const wx = side * 1.14;
           const tire = new THREE.Mesh(tireGeo, rubberMat);
-          tire.position.set(wx, wheelRadius, wz);
+          tire.position.set(wx, padH + wheelRadius, wz);
           const hub = new THREE.Mesh(hubGeo, darkArmorMat);
-          hub.position.set(wx, wheelRadius, wz);
+          hub.position.set(wx, padH + wheelRadius, wz);
           apc.add(tire, hub);
         }
       }
 
-      // 2. Armored V-hull chassis + sloped troop compartment
-      const lowerHull = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(2.1, 0.62, 5.1)), darkArmorMat);
-      lowerHull.position.set(0, 0.92, 0);
+      // 2. Armored V-hull chassis + sloped troop compartment + fender mudguards
+      const lowerHull = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(2.12, 0.64, 5.15)), darkArmorMat);
+      lowerHull.position.set(0, padH + 0.92, 0);
       apc.add(lowerHull);
 
-      const upperHull = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(2.38, 0.86, 4.65)), armorMat);
-      upperHull.position.set(0, 1.62, -0.18);
+      const upperHull = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(2.4, 0.88, 4.7)), armorMat);
+      upperHull.position.set(0, padH + 1.62, -0.18);
       apc.add(upperHull);
 
-      // Sloped armored nose glacis & heavy front bullbar
       const glacis = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(2.26, 0.65, 1.25)), armorMat);
-      glacis.position.set(0, 1.44, 2.15);
+      glacis.position.set(0, padH + 1.44, 2.15);
       glacis.rotation.x = 0.48;
       apc.add(glacis);
 
-      const bumper = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(2.48, 0.34, 0.32)), steelMat);
-      bumper.position.set(0, 0.96, 2.66);
+      const bumper = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(2.5, 0.34, 0.34)), steelMat);
+      bumper.position.set(0, padH + 0.96, 2.68);
       apc.add(bumper);
 
-      // Armored cab windshield slits + side armor skirts & stowage bins
       const visor = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(1.75, 0.28, 0.16)), slitMat);
-      visor.position.set(0, 1.78, 2.08);
+      visor.position.set(0, padH + 1.78, 2.1);
       apc.add(visor);
 
-      const skirtGeo = tracker.trackGeo(new THREE.BoxGeometry(0.18, 0.48, 4.3));
-      const binGeo = tracker.trackGeo(new THREE.BoxGeometry(0.22, 0.38, 1.25));
+      const skirtGeo = tracker.trackGeo(new THREE.BoxGeometry(0.18, 0.48, 4.35));
+      const binGeo = tracker.trackGeo(new THREE.BoxGeometry(0.24, 0.4, 1.25));
       for (const side of [-1, 1]) {
         const skirt = new THREE.Mesh(skirtGeo, darkArmorMat);
-        skirt.position.set(side * 1.22, 1.22, -0.15);
+        skirt.position.set(side * 1.24, padH + 1.22, -0.15);
         const bin = new THREE.Mesh(binGeo, darkArmorMat);
-        bin.position.set(side * 1.24, 1.65, -0.95);
+        bin.position.set(side * 1.25, padH + 1.66, -0.95);
         apc.add(skirt, bin);
       }
 
-      // Rear armored boarding ramp
-      const rearRamp = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(1.65, 1.1, 0.2)), darkArmorMat);
-      rearRamp.position.set(0, 1.38, -2.55);
-      apc.add(rearRamp);
+      // Rear armored boarding ramp + spare tire mounted on rear door
+      const rearRamp = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(1.68, 1.12, 0.2)), darkArmorMat);
+      rearRamp.position.set(0, padH + 1.38, -2.56);
+      const spareTire = new THREE.Mesh(tracker.trackGeo(new THREE.CylinderGeometry(0.42, 0.42, 0.28, 14)), rubberMat);
+      spareTire.rotation.x = Math.PI / 2;
+      spareTire.position.set(-0.35, padH + 1.42, -2.74);
+      apc.add(rearRamp, spareTire);
 
       // Headlights & Taillights
       const lightGeo = tracker.trackGeo(new THREE.BoxGeometry(0.28, 0.16, 0.12));
       for (const side of [-1, 1]) {
         const hl = new THREE.Mesh(lightGeo, headlightMat);
-        hl.position.set(side * 0.85, 1.18, 2.64);
+        hl.position.set(side * 0.85, padH + 1.18, 2.66);
         const tl = new THREE.Mesh(lightGeo, taillightMat);
-        tl.position.set(side * 0.88, 1.22, -2.58);
+        tl.position.set(side * 0.88, padH + 1.22, -2.6);
         apc.add(hl, tl);
       }
 
-      // 3. Roof remote turret cupola + optic + barrel + whip antenna
+      // 3. Roof remote turret cupola + smoke dischargers + optic + barrel + whip antenna
       turretPivot = new THREE.Group();
-      turretPivot.position.set(0, 2.06, 0.15);
+      turretPivot.position.set(0, padH + 2.08, 0.15);
 
       const turretRing = new THREE.Mesh(tracker.trackGeo(new THREE.CylinderGeometry(0.68, 0.76, 0.22, 12)), darkArmorMat);
       turretRing.position.y = 0.11;
-      const turretBody = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(0.95, 0.44, 1.15)), armorMat);
+      const turretBody = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(0.98, 0.44, 1.18)), armorMat);
       turretBody.position.y = 0.42;
       const optic = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(0.28, 0.24, 0.28)), slitMat);
       optic.position.set(0.32, 0.56, 0.35);
 
-      const barrel = new THREE.Mesh(tracker.trackGeo(new THREE.CylinderGeometry(0.055, 0.075, 1.85, 8)), steelMat);
-      barrel.rotation.x = Math.PI / 2;
-      barrel.position.set(0, 0.44, 1.38);
+      const smokeGeo = tracker.trackGeo(new THREE.CylinderGeometry(0.05, 0.05, 0.24, 6));
+      for (const side of [-1, 1]) {
+        const smoke = new THREE.Mesh(smokeGeo, steelMat);
+        smoke.rotation.x = 0.65;
+        smoke.rotation.z = side * -0.25;
+        smoke.position.set(side * 0.52, 0.44, 0.25);
+        turretPivot.add(smoke);
+      }
 
-      const antenna = new THREE.Mesh(tracker.trackGeo(new THREE.CylinderGeometry(0.015, 0.025, 1.65, 6)), steelMat);
-      antenna.position.set(-0.85, 0.75, -1.55);
+      const barrel = new THREE.Mesh(tracker.trackGeo(new THREE.CylinderGeometry(0.055, 0.075, 1.9, 8)), steelMat);
+      barrel.rotation.x = Math.PI / 2;
+      barrel.position.set(0, 0.44, 1.42);
+
+      const antenna = new THREE.Mesh(tracker.trackGeo(new THREE.CylinderGeometry(0.015, 0.025, 1.75, 6)), steelMat);
+      antenna.position.set(-0.85, padH + 0.78, -1.55);
 
       const beacon = new THREE.Mesh(tracker.trackGeo(new THREE.SphereGeometry(0.11, 8, 8)), beaconMat);
       beacon.position.set(0, 0.74, -0.35);
@@ -183,7 +251,6 @@ export function createArmoredVehicleElement(manifest: ElementManifest): ElementI
     update(_dt: number, elapsed: number, env: EnvironmentUpdateState): void {
       if (tracker.isDisposed()) return;
       if (turretPivot) {
-        // Subtle autonomous watch scan unique per instance ID phase
         const phase = manifest.id.length * 0.9;
         turretPivot.rotation.y = Math.sin(elapsed * 0.42 + phase) * 0.24;
       }
@@ -219,13 +286,13 @@ const vehicleSlots = CHECKPOINT_SLOTS.filter((s) => s.roleKind === 'vehicle');
 const armoredVehicleDefinition: ElementModuleDefinition = {
   type: 'armored-vehicle',
   label: 'Armored Tactical APC',
-  description: '6x6 armored security vehicle with sloped V-hull, roof turret, optics, and night headlights.',
+  description: '6x6 woodland-camo armored security vehicle with concrete pull-out pad, remote turret, smoke launchers, and night headlights.',
   role: 'checkpoint',
   defaultVariant: 'olive-drab',
-  variants: ['olive-drab', 'desert-tan'],
-  defaultFootprint: { width: 3.6, depth: 6.4 },
-  defaultColor: '#4f5845',
-  defaultAccentColor: '#2f362b',
+  variants: ['olive-drab', 'forest-camo'],
+  defaultFootprint: { width: 4.0, depth: 7.0 },
+  defaultColor: '#46543f',
+  defaultAccentColor: '#2a3326',
   instances: vehicleSlots.map((slot, idx) => ({
     id: slot.slotId,
     name: `${slot.bridgeId.replace('bridge-', '').toUpperCase()} ${slot.side.toUpperCase()} Armored APC`,
@@ -233,9 +300,9 @@ const armoredVehicleDefinition: ElementModuleDefinition = {
     neighborhood: slot.neighborhood,
     role: 'checkpoint',
     infrastructureSlot: slot.slotId,
-    variant: idx % 2 === 0 ? 'olive-drab' : 'desert-tan',
-    color: idx % 2 === 0 ? '#4f5845' : '#8a7e63',
-    accentColor: idx % 2 === 0 ? '#2f362b' : '#574f3d',
+    variant: idx % 2 === 0 ? 'olive-drab' : 'forest-camo',
+    color: idx % 2 === 0 ? '#46543f' : '#3a4b39',
+    accentColor: idx % 2 === 0 ? '#2a3326' : '#222d22',
     footprint: { width: slot.width, depth: slot.depth },
     source: `Armored patrol vehicle stationed at ${slot.bridgeId} (${slot.side} checkpoint)`,
   })),

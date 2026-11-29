@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import {
-  NEIGHBORHOODS,
   WORLD_DIMENSIONS,
   getRiverBankHalfWidth,
   getRiverCenterZ,
@@ -8,7 +7,56 @@ import {
 } from '../data/worldConfig';
 import { Core } from '../kernel/Core';
 
-function createGroundMicroTexture(): THREE.CanvasTexture {
+/**
+ * Generates a 100% seamlessly tileable meadow grass texture using periodic
+ * trigonometric harmonics + deterministic pixel turf grain (zero edge seams).
+ */
+function createGrassAlbedoTexture(maxAnisotropy: number): THREE.CanvasTexture {
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    const img = ctx.createImageData(size, size);
+    const tau = Math.PI * 2;
+    for (let y = 0; y < size; y++) {
+      const v = (y / size) * tau;
+      for (let x = 0; x < size; x++) {
+        const u = (x / size) * tau;
+        // Periodic multi-scale botanical variation (wraps cleanly across 0..2pi)
+        const patch =
+          Math.sin(u * 2 + Math.cos(v * 2) * 0.8) * 5 +
+          Math.cos(u * 3 - v * 2) * 4 +
+          Math.sin(u * 5 + v * 5) * 2.5;
+        const hash = ((Math.sin(x * 12.9898 + y * 78.233) * 43758.5453) % 1 + 1) % 1;
+        const grain = (hash - 0.5) * 14;
+
+        const baseR = Math.max(165, Math.min(242, Math.round(208 + patch + grain * 0.7)));
+        const baseG = Math.max(185, Math.min(248, Math.round(224 + patch * 1.15 + grain * 0.9)));
+        const baseB = Math.max(155, Math.min(232, Math.round(196 + patch * 0.65 + grain * 0.6)));
+
+        const idx = (y * size + x) * 4;
+        img.data[idx] = baseR;
+        img.data[idx + 1] = baseG;
+        img.data[idx + 2] = baseB;
+        img.data[idx + 3] = 255;
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(64, 54);
+  tex.anisotropy = maxAnisotropy;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function createGroundMicroTexture(maxAnisotropy: number): THREE.CanvasTexture {
   const size = 256;
   const canvas = document.createElement('canvas');
   canvas.width = size;
@@ -17,7 +65,8 @@ function createGroundMicroTexture(): THREE.CanvasTexture {
   if (ctx) {
     const img = ctx.createImageData(size, size);
     for (let i = 0; i < img.data.length; i += 4) {
-      const n = 122 + Math.floor(Math.random() * 34);
+      const p = i / 4;
+      const n = 112 + Math.floor((((Math.sin(p * 12.9898) * 43758.5453) % 1 + 1) % 1) * 44);
       img.data[i] = n;
       img.data[i + 1] = n;
       img.data[i + 2] = n;
@@ -28,7 +77,8 @@ function createGroundMicroTexture(): THREE.CanvasTexture {
   const tex = new THREE.CanvasTexture(canvas);
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(140, 120);
+  tex.repeat.set(120, 100);
+  tex.anisotropy = maxAnisotropy;
   tex.needsUpdate = true;
   return tex;
 }
@@ -45,32 +95,27 @@ export function createTerrain(maxAnisotropy: number): TerrainBuildResult {
   const geo = new THREE.PlaneGeometry(
     WORLD_DIMENSIONS.terrainWidth,
     WORLD_DIMENSIONS.terrainDepth,
-    160,
-    140
+    180,
+    150
   );
   geo.rotateX(-Math.PI / 2);
 
   const pos = geo.attributes.position;
   const colors = new Float32Array(pos.count * 3);
   const c = new THREE.Color();
+  const cRiverSilt = new THREE.Color('#2d4b48');
+  const cBankMoss = new THREE.Color('#4a6645');
+  const cNorthGrass = new THREE.Color('#517a49');
+  const cNorthMeadow = new THREE.Color('#648d56');
+  const cSouthGrass = new THREE.Color('#56834b');
+  const cSouthMeadow = new THREE.Color('#699557');
+  const cForestHill = new THREE.Color('#3e633a');
+  const cRidgeSlope = new THREE.Color('#4c7146');
 
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i);
     const z = pos.getZ(i);
-    let y = Core.geography.getGroundHeightAt(x, z);
-
-    // Depress terrain slightly underneath neighborhood pads so pads never Z-fight
-    for (const n of NEIGHBORHOODS) {
-      if (
-        x >= n.bounds.minX - 2 &&
-        x <= n.bounds.maxX + 2 &&
-        z >= n.bounds.minZ - 2 &&
-        z <= n.bounds.maxZ + 2
-      ) {
-        y -= 0.14;
-        break;
-      }
-    }
+    const y = Core.geography.getGroundHeightAt(x, z);
     pos.setY(i, y);
 
     const riverZ = getRiverCenterZ(x);
@@ -79,16 +124,23 @@ export function createTerrain(maxAnisotropy: number): TerrainBuildResult {
     const riverHalfW = getRiverHalfWidth(x);
     const bankHalfW = getRiverBankHalfWidth(x);
 
+    const macroWave = 0.5 + 0.5 * Math.sin(x * 0.009 + Math.cos(z * 0.011) * 1.4);
+    const detailWave = 0.5 + 0.5 * Math.cos(x * 0.023 - z * 0.021);
+
     if (absDz < riverHalfW) {
-      c.set('#355250'); // Submerged riverbed silt
+      c.copy(cRiverSilt);
     } else if (absDz < bankHalfW) {
-      c.set('#c4b496'); // Sandy stone embankment
+      const bankT = Math.min(1, Math.max(0, (absDz - riverHalfW) / (bankHalfW - riverHalfW)));
+      c.copy(cBankMoss).lerp(dz < 0 ? cNorthGrass : cSouthGrass, bankT * 0.72);
     } else if (y > 4.2) {
-      c.set(dz < 0 ? '#4a6244' : '#7f7154'); // Outer hills
+      const hillT = Math.min(1, (y - 4.2) / 14);
+      c.copy(cRidgeSlope).lerp(cForestHill, hillT * 0.78 + detailWave * 0.18);
     } else if (dz < 0) {
-      c.set('#667d58'); // North highland grass
+      c.copy(cNorthGrass).lerp(cNorthMeadow, macroWave * 0.65 + detailWave * 0.25);
+      c.offsetHSL((detailWave - 0.5) * 0.02, -0.02, (macroWave - 0.5) * 0.04);
     } else {
-      c.set('#ad9d7f'); // South warm coastal earth
+      c.copy(cSouthGrass).lerp(cSouthMeadow, macroWave * 0.65 + detailWave * 0.25);
+      c.offsetHSL((macroWave - 0.5) * 0.02, -0.01, (detailWave - 0.5) * 0.04);
     }
 
     colors[i * 3] = c.r;
@@ -99,24 +151,32 @@ export function createTerrain(maxAnisotropy: number): TerrainBuildResult {
   geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   geo.computeVertexNormals();
 
-  const bumpTex = createGroundMicroTexture();
-  bumpTex.anisotropy = maxAnisotropy;
+  const albedoTex = createGrassAlbedoTexture(maxAnisotropy);
+  const bumpTex = createGroundMicroTexture(maxAnisotropy);
 
   const terrainMat = new THREE.MeshStandardMaterial({
+    color: '#ffffff',
+    map: albedoTex,
     vertexColors: true,
-    roughness: 0.92,
-    metalness: 0.02,
+    roughness: 0.97,
+    metalness: 0.0,
+    envMapIntensity: 0.16,
     bumpMap: bumpTex,
-    bumpScale: 0.08,
+    bumpScale: 0.12,
   });
 
   const terrainMesh = new THREE.Mesh(geo, terrainMat);
   terrainMesh.receiveShadow = true;
   group.add(terrainMesh);
 
-  // Perimeter instanced geological rocks along outer hills outside the 2 km² playable basin
-  const rockGeo = new THREE.DodecahedronGeometry(3.5, 0);
-  const rockMat = new THREE.MeshStandardMaterial({ color: '#78716c', roughness: 0.9 });
+  // Perimeter instanced mossy granite boulders along outer green foothills
+  const rockGeo = new THREE.DodecahedronGeometry(3.4, 0);
+  const rockMat = new THREE.MeshStandardMaterial({
+    color: '#ffffff',
+    roughness: 0.92,
+    metalness: 0.02,
+    envMapIntensity: 0.2,
+  });
   const rockCount = 96;
   const rocks = new THREE.InstancedMesh(rockGeo, rockMat, rockCount);
   const dummy = new THREE.Object3D();
@@ -124,33 +184,33 @@ export function createTerrain(maxAnisotropy: number): TerrainBuildResult {
 
   for (let i = 0; i < rockCount; i++) {
     const angle = (i / rockCount) * Math.PI * 2;
-    const radiusX = 870 + (i % 5) * 48;
-    const radiusZ = 690 + (i % 4) * 42;
+    const radiusX = 875 + (i % 5) * 48;
+    const radiusZ = 695 + (i % 4) * 42;
     const rx = Math.cos(angle) * radiusX;
     let rz = Math.sin(angle) * radiusZ;
 
-    // Keep clear of the winding river corridor on East & West horizons
     const riverZ = getRiverCenterZ(rx);
-    const minClear = getRiverBankHalfWidth(rx) + 28;
+    const minClear = getRiverBankHalfWidth(rx) + 30;
     if (Math.abs(rz - riverZ) < minClear) {
       rz = riverZ + (rz >= riverZ ? minClear : -minClear);
     }
 
     const ry = Core.geography.getGroundHeightAt(rx, rz);
-    dummy.position.set(rx, ry + 0.6, rz);
+    dummy.position.set(rx, ry + 0.55, rz);
     dummy.rotation.set(i * 0.31, i * 0.77, 0);
-    const s = 0.8 + (i % 4) * 0.45;
-    dummy.scale.set(s * 1.6, s * 0.85, s * 1.2);
+    const s = 0.8 + (i % 4) * 0.42;
+    dummy.scale.set(s * 1.55, s * 0.82, s * 1.2);
     dummy.updateMatrix();
     rocks.setMatrixAt(i, dummy.matrix);
 
-    tint.set(i % 2 === 0 ? '#78716c' : '#8c8379').offsetHSL(0, 0, ((i % 3) - 1) * 0.04);
+    tint.set(i % 2 === 0 ? '#626d61' : '#526052').offsetHSL(0, 0, ((i % 3) - 1) * 0.04);
     rocks.setColorAt(i, tint);
   }
   rocks.instanceMatrix.needsUpdate = true;
   if (rocks.instanceColor) rocks.instanceColor.needsUpdate = true;
   rocks.computeBoundingSphere();
   rocks.receiveShadow = true;
+  rocks.castShadow = true;
   group.add(rocks);
 
   return {
@@ -158,6 +218,7 @@ export function createTerrain(maxAnisotropy: number): TerrainBuildResult {
     dispose: () => {
       geo.dispose();
       terrainMat.dispose();
+      albedoTex.dispose();
       bumpTex.dispose();
       rockGeo.dispose();
       rockMat.dispose();

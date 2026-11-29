@@ -339,7 +339,7 @@ test('API, Kernel, and Assist layers contain zero Three.js imports', () => {
   }
 });
 
-test('2 km² world layout has winding non-uniform river, 3 connected bridges, non-overlapping roads, and no legacy Bridges.ts', () => {
+test('2 km² world layout has winding non-uniform river, 3 connected bridges, non-overlapping roads, and no legacy Bridges.ts', async () => {
   // 1. Legacy monolithic Bridges.ts removed
   assert.equal(fs.existsSync(path.resolve('src/world/Bridges.ts')), false);
 
@@ -379,11 +379,52 @@ test('2 km² world layout has winding non-uniform river, 3 connected bridges, no
         r.points.map((p) => Math.hypot(p.x - bridge.southEnd.x, p.z - bridge.southEnd.z))
       )
     );
-    assert.ok(northDist <= 3, `${bridge.id} north end disconnected (${northDist.toFixed(2)}m)`);
-    assert.ok(southDist <= 3, `${bridge.id} south end disconnected (${southDist.toFixed(2)}m)`);
+    assert.ok(northDist <= 2, `${bridge.id} north end disconnected (${northDist.toFixed(2)}m)`);
+    assert.ok(southDist <= 2, `${bridge.id} south end disconnected (${southDist.toFixed(2)}m)`);
   }
 
-  // 5. No road segment cuts through the river water channel or any neighborhood parcel
+  // 5. Full usable-land neighborhood coverage (zero unassigned gaps) & non-overlapping polygons
+  const { isPointInPolygon } = await import('../data/worldConfig.ts');
+  let usableSamples = 0;
+  let coveredSamples = 0;
+  for (let sx = -770; sx <= 770; sx += 55) {
+    for (let sz = -595; sz <= 595; sz += 55) {
+      const rz = getRiverCenterZ(sx);
+      if (Math.abs(sz - rz) <= getRiverBankHalfWidth(sx) + 4) continue;
+      usableSamples += 1;
+      const matches = NEIGHBORHOODS.filter((n) => isPointInPolygon(sx, sz, n.polygon));
+      assert.ok(matches.length <= 1, `Neighborhood overlap at (${sx}, ${sz}): ${matches.map((m) => m.id).join(', ')}`);
+      if (matches.length === 1) coveredSamples += 1;
+    }
+  }
+  const coverageRatio = coveredSamples / Math.max(usableSamples, 1);
+  assert.ok(
+    coverageRatio >= 0.98,
+    `Expected >=98% usable land covered by the 8 neighborhoods, got ${(coverageRatio * 100).toFixed(1)}%`
+  );
+
+  // 6. Every neighborhood has internal local streets whose endpoints connect cleanly to the road network
+  for (const n of NEIGHBORHOODS) {
+    const locals = ROAD_POLYLINES.filter((r) => r.tier === 'local' && r.neighborhoodId === n.id);
+    assert.ok(locals.length >= 1, `Neighborhood ${n.id} is missing internal local streets`);
+    for (const local of locals) {
+      for (const endpoint of [local.points[0], local.points[local.points.length - 1]]) {
+        let minLink = Infinity;
+        for (const other of ROAD_POLYLINES) {
+          if (other.id === local.id) continue;
+          for (const op of other.points) {
+            minLink = Math.min(minLink, Math.hypot(endpoint.x - op.x, endpoint.z - op.z));
+          }
+        }
+        assert.ok(
+          minLink <= 3,
+          `Local street ${local.id} endpoint (${endpoint.x}, ${endpoint.z}) is disconnected (${minLink.toFixed(2)}m)`
+        );
+      }
+    }
+  }
+
+  // 7. No non-throat road enters the river water channel
   for (const road of ROAD_POLYLINES) {
     for (let i = 0; i < road.points.length - 1; i++) {
       const a = road.points[i];
@@ -392,7 +433,6 @@ test('2 km² world layout has winding non-uniform river, 3 connected bridges, no
         const t = s / 10;
         const px = a.x + (b.x - a.x) * t;
         const pz = a.z + (b.z - a.z) * t;
-        // Road throats connect up to bridge abutments (past riverHalfWidth); check all non-throat roads clear bank
         const isThroatEnd = road.id.includes('bridge-throat') && i === 0 && s <= 3;
         if (!isThroatEnd) {
           const waterHalfW = getRiverHalfWidth(px);
@@ -400,15 +440,6 @@ test('2 km² world layout has winding non-uniform river, 3 connected bridges, no
             Math.abs(pz - getRiverCenterZ(px)) >= waterHalfW + 2,
             `Road ${road.id} entered river water at (${px.toFixed(1)}, ${pz.toFixed(1)})`
           );
-        }
-        // Must stay outside all neighborhood parcels
-        for (const n of NEIGHBORHOODS) {
-          const insideNb =
-            px > n.bounds.minX + 1 &&
-            px < n.bounds.maxX - 1 &&
-            pz > n.bounds.minZ + 1 &&
-            pz < n.bounds.maxZ - 1;
-          assert.equal(insideNb, false, `Road ${road.id} cuts through neighborhood ${n.id} at (${px}, ${pz})`);
         }
       }
     }

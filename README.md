@@ -2,10 +2,10 @@
 
 An extensible, production-quality 3D interactive world engine built with TypeScript, Vite, React, and Three.js.
 
-The world consists of **North City** and **South City** separated by an animated **River** and connected by **three protected Bridges** controlled exclusively by the Kernel. New 3D buildings, landmarks, and props enter the world through a strict architectural pipeline without modifying the locked Kernel or rendering engine.
+The world consists of **North City** and **South City** — a continuous 2 km² natural green urban landscape separated by an animated winding **River** and connected by **three independently managed Bridge plugins** (`bridge-west`, `bridge-center`, `bridge-east`) guarded by **six military checkpoints**. New 3D buildings, landmarks, and props enter the world through Vite auto-discovery (`src/elements/`) and a strict lifecycle pipeline without modifying the locked Kernel or rendering engine.
 
 ```
-ELEMENT CREATES ITSELF → ASSIST COLLECTS IT → WorldAPI DELIVERS IT → CORE VALIDATES & MANAGES IT → WORLD RECEIVES IT
+ELEMENT CREATES ITSELF → ASSIST AUTO-DISCOVERS IT → WorldAPI DELIVERS IT → CORE VALIDATES & MANAGES IT → WORLD RECEIVES IT
 ```
 
 ---
@@ -15,45 +15,41 @@ ELEMENT CREATES ITSELF → ASSIST COLLECTS IT → WorldAPI DELIVERS IT → CORE 
 ### 1. Locked Core / Kernel (`src/kernel/`)
 The permanent central authority for world state, geography, placement, lifecycle, and error isolation:
 - `Core.ts`: Implements `CoreReceiver`, binds to `WorldAPI`, coordinates subsystems, and emits state snapshots. **Never imports individual elements or Assist.**
-- `Geography.ts`: Defines North (`north-castle`, `north-market`, `north-school`, `north-quiet`) and South (`south-port`, `south-palms`, `south-artists`, `south-cafes`) neighborhoods, terrain elevation, and the **3 protected non-buildable bridge zones** (`bridge-west`, `bridge-center`, `bridge-east`).
-- `PlacementManager.ts`: Resolves deterministic neighborhood slots, prevents AABB footprint overlaps, enforces capacity limits, and rejects any placement targeting bridges or the river channel.
-- `LifecycleManager.ts`: Executes the explicit lifecycle (`CREATE → PREPARE → ASSIST → SUBMIT → API → VALIDATE → RESOLVE → ACCEPT / REJECT → BUILD → INITIALIZE → MOUNT → ACTIVE → UPDATE → REMOVE → CLEANUP`) with transactional rollback if initialization or mounting fails.
+- `Geography.ts`: Defines contiguous, river-hugging North (`north-castle`, `north-market`, `north-school`, `north-quiet`) and South (`south-port`, `south-palms`, `south-artists`, `south-cafes`) neighborhood polygons, terrain elevation, road clearances, and the **3 protected non-buildable bridge zones** (`bridge-west`, `bridge-center`, `bridge-east`).
+- `PlacementManager.ts`: Resolves deterministic neighborhood slots and designated infrastructure slots, prevents AABB footprint overlaps, enforces capacity limits, and rejects civilian placement targeting bridges or the river channel.
+- `LifecycleManager.ts`: Executes the explicit lifecycle (`DISCOVERED → READY → VALIDATING → INITIALIZING → MOUNTED → ACTIVE / DISABLED / REMOVED / FAILED`) with transactional rollback if initialization or mounting fails.
 - `ElementRegistry.ts`: Enforces unique IDs and prevents duplicate registrations.
 - `WorldManager.ts`: Integrates accepted opaque renderables via `SceneMountAdapter` and runs distance-culled element updates.
 - `ErrorSystem.ts`: Captures structured errors with ID, element ID, module, stage, exact reason, location, stack trace, timestamp, and severity.
 
 ### 2. Permanent `WorldAPI` Contract (`src/api/`)
-An engine-agnostic boundary (`WORLD_API_VERSION = "1.2.0"`) with **zero Three.js types or imports** in its public interface:
-- `WorldAPI.submit(manifest)` — Validate envelope and deliver an `ElementManifest` to Core.
-- `WorldAPI.submitBatch(manifests)` — Deliver multiple manifests sequentially.
-- `WorldAPI.remove(elementId)` — Trigger `REMOVE → CLEANUP` and release the placement slot.
-- `WorldAPI.updateElement(elementId, patch)` — Update element settings safely.
-- `WorldAPI.getElementStatus(elementId)` / `WorldAPI.listElements()` — Query active elements.
+An engine-agnostic boundary (`WORLD_API_VERSION = "2.0.0"`) with **zero Three.js types or imports** in its public interface:
+- `WorldAPI.submit(manifest)` / `WorldAPI.submitBatch(manifests)` — Validate envelope and deliver `ElementManifest` payloads to Core.
+- `WorldAPI.disable(id)` / `WorldAPI.enable(id)` / `WorldAPI.replace(manifest)` / `WorldAPI.remove(id)` — Full runtime lifecycle control.
+- `WorldAPI.updateElement(id, patch)` — Update element settings safely.
+- `WorldAPI.getElementStatus(id)` / `WorldAPI.listElements()` — Query active elements.
 - `WorldAPI.getGeography()` / `WorldAPI.getErrors()` / `WorldAPI.getSnapshot()` — Inspect map state and diagnostics.
 - `WorldAPI.subscribe(listener)` — Subscribe to reactive world snapshots.
 
 ### 3. Central Assist Hub (`src/assist/`)
-- `ElementRegistry.ts`: **The single designated extension point** where plugin factories are registered (`ASSIST_ELEMENT_CATALOG`) and initial seed elements are declared (`INITIAL_ASSIST_ELEMENTS`).
+- `ElementDiscovery.ts`: Uses Vite `import.meta.glob` to auto-discover `.ts` and `.js` element modules under `src/elements/`.
 - `ElementLoader.ts`: Prepares strict `ElementManifest` payloads and transforms `src/data/followers.json` into deterministic residence house manifests (`follower-house-<name>`).
-- `Assist.ts`: Collects elements, submits them through `WorldAPI`, tracks `SubmissionReceipt` results, and synchronizes followers without creating duplicates.
+- `Assist.ts`: Collects discovered elements, submits them through `WorldAPI`, tracks `SubmissionReceipt` results, and synchronizes followers without creating duplicates.
 
 ### 4. Independent Self-Contained Elements (`src/elements/`)
 Each element owns its own Three.js geometry, procedural `CanvasTexture`s, materials, animations, day/night response, and `dispose()` cleanup:
-- `cafe/CafeElement.ts` — Full café with visible espresso bar interior, striped awning, rooftop signboard, patio tables/chairs/umbrella, swinging brass lantern, and rising steam wisps.
-- `house/HouseElement.ts` — Regional North (gabled stone) & South (terracotta terrace) residences with glowing night windows and resident plaques.
-- `tree/TreeElement.ts` — Palm, cypress, and oak variants with wind sway.
-- `shop/ShopElement.ts` — Market boutique with rolled awning, merchandise stall, and signboard.
-- `lanternPavilion/LanternPavilionElement.ts` — Example landmark added exclusively through Assist to demonstrate zero-Core-edit extensibility.
+- `bridges/` — Independent `MainCentralBridgeElement.ts` (4-lane cable-stayed), `WestSecondaryBridgeElement.ts` (2-lane steel arch), and `EastSecondaryBridgeElement.ts` (2-lane girder promenade).
+- `military/` — Six bridge-approach checkpoints built from `CheckpointPostElement.ts`, `ArmoredVehicleElement.ts`, and `GuardSoldierElement.ts`.
+- `cafe/CafeElement.ts`, `house/HouseElement.ts`, `tree/TreeElement.ts`, `shop/ShopElement.ts`, `lanternPavilion/LanternPavilionElement.ts` — Neighborhood urban elements.
 
 ---
 
 ## How to Add Future Elements (Without Touching Core)
 
-1. **Create your self-contained element module** under `src/elements/<my-element>/MyElement.ts` implementing `ElementFactory` (`(manifest: ElementManifest) => ElementInstance` with `build(ctx)`, optional `update(dt, elapsed, env)`, and `dispose()`).
-2. **Register it in `src/assist/ElementRegistry.ts`** inside `ASSIST_ELEMENT_CATALOG` (and optionally add a seed entry in `INITIAL_ASSIST_ELEMENTS`).
-3. **Run the app** — Assist automatically submits it through `WorldAPI` to `Core`, which validates geography, assigns a non-overlapping slot, mounts it with a rise-from-ground animation, and tracks its lifecycle in the UI.
+1. **Create one self-contained element module** under `src/elements/<my-element>/MyElement.ts` (or `.js`) exporting `ElementModuleDefinition` (see `ELEMENT_DEVELOPMENT_GUIDE.md`).
+2. **Run or rebuild the app** — `ElementDiscovery` auto-discovers it and Assist submits it through `WorldAPI` to `Core`, which validates geography, assigns a non-overlapping slot, mounts it, and tracks its lifecycle in the UI.
 
-No changes to `src/kernel/*`, `src/api/*`, `src/world/*`, or `src/App.tsx` are required.
+No changes to `src/kernel/*`, `src/api/*`, `src/assist/*`, `src/world/*`, or `src/App.tsx` are required.
 
 ---
 
@@ -73,7 +69,7 @@ npm install
 npm run dev
 
 # Run Core/API/Assist unit tests
-npx --yes tsx --test src/kernel/Core.test.ts
+npx --yes tsx --test src/kernel/Core.test.ts src/assist/Assist.test.ts
 
 # Typecheck and build static production bundle
 npm run lint

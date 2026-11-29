@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { PlacementAssignment } from '../api/APIContract';
 import { CameraController } from '../camera/CameraController';
 import { Core } from '../kernel/Core';
@@ -26,15 +25,59 @@ export interface MountedEntry {
 
 const _raycaster = new THREE.Raycaster();
 const _pointerNdc = new THREE.Vector2();
-const _dayBg = new THREE.Color('#b8d6ea');
+const _dayBg = new THREE.Color('#b6d6ec');
 const _nightBg = new THREE.Color('#111e38');
 const _daySun = new THREE.Color('#fff5e0');
 const _nightMoon = new THREE.Color('#86b0f5');
-const _daySkyHemi = new THREE.Color('#cce7ff');
+const _daySkyHemi = new THREE.Color('#cfe6ff');
 const _nightSkyHemi = new THREE.Color('#304a78');
-const _dayGroundHemi = new THREE.Color('#6b5e4c');
-const _nightGroundHemi = new THREE.Color('#192233');
+const _dayGroundHemi = new THREE.Color('#3d5c37');
+const _nightGroundHemi = new THREE.Color('#18241d');
 const _tempColor = new THREE.Color();
+
+/**
+ * Procedural outdoor sky-dome IBL environment map using PMREMGenerator.
+ * Replaces indoor studio RoomEnvironment softboxes so river water & rooftops
+ * never show artificial circular studio spotlight reflections.
+ */
+function createOutdoorSkyEnvironment(renderer: THREE.WebGLRenderer): THREE.Texture {
+  const width = 512;
+  const height = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    const grad = ctx.createLinearGradient(0, 0, 0, height);
+    grad.addColorStop(0.0, '#6ba4df'); // Sky zenith
+    grad.addColorStop(0.36, '#a5ccf0'); // Mid sky
+    grad.addColorStop(0.5, '#d7eaf7'); // Horizon haze
+    grad.addColorStop(0.54, '#506f47'); // Green landscape bounce
+    grad.addColorStop(1.0, '#2c4427'); // Ground nadir
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, width, height);
+
+    // Soft diffuse solar hemisphere warmth (ultra-broad & gentle, never a localized bright patch)
+    const sunGlow = ctx.createRadialGradient(width * 0.72, height * 0.22, 16, width * 0.72, height * 0.22, 160);
+    sunGlow.addColorStop(0, 'rgba(255, 248, 228, 0.22)');
+    sunGlow.addColorStop(0.55, 'rgba(255, 242, 214, 0.08)');
+    sunGlow.addColorStop(1, 'rgba(255, 242, 214, 0)');
+    ctx.fillStyle = sunGlow;
+    ctx.fillRect(0, 0, width, height);
+  }
+
+  const skyTex = new THREE.CanvasTexture(canvas);
+  skyTex.colorSpace = THREE.SRGBColorSpace;
+  skyTex.mapping = THREE.EquirectangularReflectionMapping;
+  skyTex.needsUpdate = true;
+
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  pmrem.compileEquirectangularShader();
+  const envTex = pmrem.fromEquirectangular(skyTex).texture;
+  skyTex.dispose();
+  pmrem.dispose();
+  return envTex;
+}
 
 function createSoftShadowTexture(): THREE.CanvasTexture {
   const size = 128;
@@ -44,8 +87,8 @@ function createSoftShadowTexture(): THREE.CanvasTexture {
   const ctx = canvas.getContext('2d');
   if (ctx) {
     const grad = ctx.createRadialGradient(size / 2, size / 2, 4, size / 2, size / 2, size / 2);
-    grad.addColorStop(0, 'rgba(10, 15, 28, 0.52)');
-    grad.addColorStop(0.55, 'rgba(10, 15, 28, 0.24)');
+    grad.addColorStop(0, 'rgba(10, 15, 28, 0.48)');
+    grad.addColorStop(0.55, 'rgba(10, 15, 28, 0.2)');
     grad.addColorStop(1, 'rgba(10, 15, 28, 0)');
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, size, size);
@@ -137,7 +180,7 @@ export class WorldScene {
     this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.08;
+    this.renderer.toneMappingExposure = 1.05;
     this.renderer.shadowMap.enabled = this.shadowsEnabled;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.domElement.style.display = 'block';
@@ -147,47 +190,46 @@ export class WorldScene {
 
     this.scene = new THREE.Scene();
     this.scene.background = _dayBg.clone();
-    this.fog = new THREE.FogExp2(_dayBg.getHex(), 0.00036);
+    this.fog = new THREE.FogExp2(_dayBg.getHex(), 0.00032);
     this.scene.fog = this.fog;
 
-    // Studio IBL environment map
-    const pmrem = new THREE.PMREMGenerator(this.renderer);
-    this.envTexture = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    // Coherent outdoor sky-dome IBL environment map
+    this.envTexture = createOutdoorSkyEnvironment(this.renderer);
     this.scene.environment = this.envTexture;
-    pmrem.dispose();
+    this.scene.environmentIntensity = 0.45;
 
     this.camera = new THREE.PerspectiveCamera(46, width / height, 1.0, 5200);
     this.cameraController = new CameraController(this.camera, this.renderer.domElement, this.isSoftwareGl);
 
-    // 3-Point Warm/Cool Lighting Rig
-    this.hemiLight = new THREE.HemisphereLight(_daySkyHemi, _dayGroundHemi, 0.78);
+    // Coherent Global Sun + Sky Hemisphere + Soft Fill Rig covering full 2 km² world evenly
+    this.hemiLight = new THREE.HemisphereLight(_daySkyHemi, _dayGroundHemi, 0.85);
     this.scene.add(this.hemiLight);
 
-    this.sunLight = new THREE.DirectionalLight(_daySun, 1.85);
-    this.sunLight.position.set(450, 680, 380);
+    this.sunLight = new THREE.DirectionalLight(_daySun, 1.92);
+    this.sunLight.position.set(680, 920, 520);
     this.sunLight.castShadow = this.shadowsEnabled;
     this.sunLight.shadow.mapSize.set(2048, 2048);
-    this.sunLight.shadow.camera.near = 40;
-    this.sunLight.shadow.camera.far = 2200;
-    const d = 780;
+    this.sunLight.shadow.camera.near = 60;
+    this.sunLight.shadow.camera.far = 2800;
+    const d = 980;
     this.sunLight.shadow.camera.left = -d;
     this.sunLight.shadow.camera.right = d;
     this.sunLight.shadow.camera.top = d;
     this.sunLight.shadow.camera.bottom = -d;
-    this.sunLight.shadow.bias = -0.0005;
-    this.sunLight.shadow.normalBias = 0.04;
+    this.sunLight.shadow.bias = -0.0004;
+    this.sunLight.shadow.normalBias = 0.05;
     this.scene.add(this.sunLight);
 
-    this.fillLight = new THREE.DirectionalLight('#b9d6f2', 0.48);
-    this.fillLight.position.set(-450, 320, -400);
+    this.fillLight = new THREE.DirectionalLight('#b9d6f2', 0.42);
+    this.fillLight.position.set(-540, 360, -480);
     this.scene.add(this.fillLight);
 
     // Build World Environment (bridges are independent plugins managed via Assist/WorldAPI/Core)
     const maxAniso = this.renderer.capabilities.getMaxAnisotropy();
     this.terrain = createTerrain(maxAniso);
-    this.river = createRiver();
+    this.river = createRiver(maxAniso);
     this.roads = createRoads(maxAniso);
-    this.districts = createDistricts();
+    this.districts = createDistricts(maxAniso);
 
     this.scene.add(
       this.terrain.group,
@@ -206,7 +248,7 @@ export class WorldScene {
     this.contactShadowMat = new THREE.MeshBasicMaterial({
       map: this.contactShadowTex,
       transparent: true,
-      opacity: 0.9,
+      opacity: 0.85,
       depthWrite: false,
     });
 
@@ -240,6 +282,28 @@ export class WorldScene {
     if (!this.isSoftwareGl) {
       this.renderer.compile(this.scene, this.camera);
     }
+
+    (window as unknown as Record<string, unknown>).__WORLD_INSPECT__ = {
+      setView: (px: number, py: number, pz: number, tx: number, ty: number, tz: number) => {
+        this.cameraController.flyTo(new THREE.Vector3(px, py, pz), new THREE.Vector3(tx, ty, tz));
+        this.renderer.render(this.scene, this.camera);
+      },
+      setNight: (isNight: boolean) => {
+        this.setNightFactorImmediate(isNight ? 1 : 0);
+        this.updateLighting(0.5);
+        this.river.update(this.elapsed, this.nightFactor);
+        this.roads.updateNight(this.nightFactor);
+        this.districts.update(this.elapsed, this.nightFactor);
+        this.renderer.render(this.scene, this.camera);
+      },
+      getStats: () => ({
+        fps: this.currentFps,
+        drawCalls: this.renderer.info.render.calls,
+        triangles: this.renderer.info.render.triangles,
+        mountedCount: this.mounted.size,
+        isSoftwareGl: this.isSoftwareGl,
+      }),
+    };
 
     this.startLoop();
   }
@@ -361,32 +425,46 @@ export class WorldScene {
     _tempColor.copy(_dayBg).lerp(_nightBg, nf);
     (this.scene.background as THREE.Color).copy(_tempColor);
     this.fog.color.copy(_tempColor);
-    this.fog.density = THREE.MathUtils.lerp(0.00036, 0.00048, nf);
+    this.fog.density = THREE.MathUtils.lerp(0.00032, 0.00046, nf);
 
-    // Dim studio IBL environment during night so moonlight & glowing windows pop
-    this.scene.environmentIntensity = THREE.MathUtils.lerp(0.88, 0.14, nf);
+    // Balance sky-dome IBL between crisp daylight and moonlit night
+    this.scene.environmentIntensity = THREE.MathUtils.lerp(0.45, 0.12, nf);
 
     // Sun / Moon directional light
     this.sunLight.color.copy(_daySun).lerp(_nightMoon, nf);
-    this.sunLight.intensity = THREE.MathUtils.lerp(1.85, 0.42, nf);
+    this.sunLight.intensity = THREE.MathUtils.lerp(1.92, 0.44, nf);
     this.sunLight.position.set(
-      THREE.MathUtils.lerp(450, -360, nf),
-      THREE.MathUtils.lerp(680, 520, nf),
-      THREE.MathUtils.lerp(380, -280, nf)
+      THREE.MathUtils.lerp(680, -480, nf),
+      THREE.MathUtils.lerp(920, 620, nf),
+      THREE.MathUtils.lerp(520, -340, nf)
     );
 
     // Hemisphere ambient fill
     this.hemiLight.color.copy(_daySkyHemi).lerp(_nightSkyHemi, nf);
     this.hemiLight.groundColor.copy(_dayGroundHemi).lerp(_nightGroundHemi, nf);
-    this.hemiLight.intensity = THREE.MathUtils.lerp(0.8, 0.3, nf);
-    this.fillLight.intensity = THREE.MathUtils.lerp(0.48, 0.18, nf);
-    this.renderer.toneMappingExposure = THREE.MathUtils.lerp(1.08, 1.05, nf);
+    this.hemiLight.intensity = THREE.MathUtils.lerp(0.85, 0.32, nf);
+    this.fillLight.intensity = THREE.MathUtils.lerp(0.42, 0.16, nf);
+    this.renderer.toneMappingExposure = THREE.MathUtils.lerp(1.05, 1.05, nf);
   }
 
   private startLoop(): void {
     this.lastTickMs = performance.now();
     const tick = () => {
       if (this.disposed) return;
+
+      const scheduleNext = () => {
+        if (this.isSoftwareGl) {
+          this.afterDraw(tick);
+        } else {
+          this.frameId = requestAnimationFrame(tick);
+        }
+      };
+
+      if (typeof document !== 'undefined' && document.hidden) {
+        this.lastTickMs = performance.now();
+        this.frameId = window.setTimeout(tick, 250);
+        return;
+      }
 
       const now = performance.now();
       const rawDelta = Math.max((now - this.lastTickMs) / 1000, 0.001);
@@ -445,11 +523,7 @@ export class WorldScene {
         });
       }
 
-      if (this.isSoftwareGl) {
-        this.afterDraw(tick);
-      } else {
-        this.frameId = requestAnimationFrame(tick);
-      }
+      scheduleNext();
     };
 
     if (this.isSoftwareGl) {
@@ -556,6 +630,7 @@ export class WorldScene {
     if (this.renderer.domElement.parentNode === this.mountContainer) {
       this.mountContainer.removeChild(this.renderer.domElement);
     }
+    delete (window as unknown as Record<string, unknown>).__WORLD_INSPECT__;
     this.renderer.dispose();
   }
 }

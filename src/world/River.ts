@@ -11,6 +11,81 @@ export interface RiverBuildResult {
   dispose: () => void;
 }
 
+function createWaterRippleTexture(): THREE.CanvasTexture {
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    const img = ctx.createImageData(size, size);
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        const u = (x / size) * Math.PI * 2;
+        const v = (y / size) * Math.PI * 2;
+        const wave =
+          Math.sin(u * 4 + Math.cos(v * 3) * 1.5) * 0.35 +
+          Math.cos(v * 6 - Math.sin(u * 2) * 1.2) * 0.3 +
+          Math.sin((u + v) * 8) * 0.15;
+        const val = Math.max(0, Math.min(255, Math.round(128 + wave * 64)));
+        const idx = (y * size + x) * 4;
+        img.data[idx] = val;
+        img.data[idx + 1] = val;
+        img.data[idx + 2] = val;
+        img.data[idx + 3] = 255;
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(22, 4);
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function createStoneEsplanadeTexture(maxAnisotropy: number): THREE.CanvasTexture {
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.fillStyle = '#7b837a';
+    ctx.fillRect(0, 0, size, size);
+    ctx.strokeStyle = 'rgba(54, 62, 56, 0.35)';
+    ctx.lineWidth = 2;
+    for (let y = 0; y < size; y += 32) {
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(size, y);
+      ctx.stroke();
+    }
+    for (let x = 0; x < size; x += 64) {
+      ctx.beginPath();
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x, size);
+      ctx.stroke();
+    }
+    for (let i = 0; i < 900; i++) {
+      const px = ((Math.sin(i * 19.7) * 43758.5) % 1 + 1) % 1 * size;
+      const py = ((Math.sin(i * 53.1) * 19823.3) % 1 + 1) % 1 * size;
+      const v = 104 + (i % 34);
+      ctx.fillStyle = `rgb(${v},${v + 5},${v + 2})`;
+      ctx.fillRect(px, py, 2, 2);
+    }
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(90, 2);
+  tex.anisotropy = maxAnisotropy;
+  tex.needsUpdate = true;
+  return tex;
+}
+
 function buildCurvedWaterGeometry(
   minX: number,
   maxX: number,
@@ -70,8 +145,8 @@ function buildEmbankmentStripGeometry(
   bottomY: number,
   topY: number
 ): THREE.BufferGeometry {
-  // 4 vertices per cross section: inner-bottom -> inner-top -> outer-top -> outer-bottom
   const positions: number[] = [];
+  const uvs: number[] = [];
   const indices: number[] = [];
 
   for (let i = 0; i <= lengthSegs; i++) {
@@ -88,6 +163,7 @@ function buildEmbankmentStripGeometry(
       x, topY, zOuter,
       x, bottomY, zOuter
     );
+    uvs.push(u, 0, u, 0.35, u, 0.85, u, 1);
   }
 
   for (let i = 0; i < lengthSegs; i++) {
@@ -108,32 +184,41 @@ function buildEmbankmentStripGeometry(
 
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
   geo.setIndex(indices);
   geo.computeVertexNormals();
   return geo;
 }
 
-export function createRiver(): RiverBuildResult {
+export function createRiver(maxAnisotropy = 4): RiverBuildResult {
   const group = new THREE.Group();
   group.name = 'world-river';
 
   const geos: THREE.BufferGeometry[] = [];
   const mats: THREE.Material[] = [];
+  const texs: THREE.Texture[] = [];
 
-  // 1. Winding curved river surface spanning full extended terrain width
+  // 1. Winding curved river surface with natural ripple normal variation & subdued outdoor sky reflection
   const halfSpanX = WORLD_DIMENSIONS.terrainWidth / 2;
-  const waterGeo = buildCurvedWaterGeometry(-halfSpanX, halfSpanX, 150, 8);
+  const waterGeo = buildCurvedWaterGeometry(-halfSpanX, halfSpanX, 160, 10);
   geos.push(waterGeo);
+
+  const rippleTex = createWaterRippleTexture();
+  rippleTex.anisotropy = maxAnisotropy;
+  texs.push(rippleTex);
 
   const timeUniform = { value: 0 };
   const waterMat = new THREE.MeshPhysicalMaterial({
-    color: '#186a82',
-    roughness: 0.14,
-    metalness: 0.1,
-    clearcoat: 0.9,
-    clearcoatRoughness: 0.12,
+    color: '#175b6f',
+    roughness: 0.4,
+    metalness: 0.04,
+    clearcoat: 0.08,
+    clearcoatRoughness: 0.55,
+    envMapIntensity: 0.32,
+    bumpMap: rippleTex,
+    bumpScale: 0.08,
     transparent: true,
-    opacity: 0.88,
+    opacity: 0.91,
   });
 
   waterMat.onBeforeCompile = (shader) => {
@@ -147,7 +232,7 @@ export function createRiver(): RiverBuildResult {
       .replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
-         transformed.y += sin(transformed.x * 0.08 + uTime * 1.4) * 0.09 + cos(transformed.z * 0.18 + uTime * 1.8) * 0.06;`
+         transformed.y += sin(transformed.x * 0.07 + uTime * 1.25) * 0.065 + cos(transformed.z * 0.16 + uTime * 1.55) * 0.045;`
       );
   };
   mats.push(waterMat);
@@ -157,24 +242,31 @@ export function createRiver(): RiverBuildResult {
   waterMesh.receiveShadow = true;
   group.add(waterMesh);
 
-  // 2. Curved North & South Stone Waterfront Embankments + Esplanade Curbs
+  // 2. Curved North & South Wet Mossy Stone Retaining Walls + Grey-Green Stone Esplanade Curbs (zero desert beige)
+  const esplanadeTex = createStoneEsplanadeTexture(maxAnisotropy);
+  texs.push(esplanadeTex);
+
   const stoneMat = new THREE.MeshStandardMaterial({
-    color: '#7d7569',
+    color: '#576158',
     roughness: 0.88,
     metalness: 0.04,
+    envMapIntensity: 0.25,
     side: THREE.DoubleSide,
   });
   const walkwayMat = new THREE.MeshStandardMaterial({
-    color: '#c4b59e',
-    roughness: 0.82,
+    color: '#ffffff',
+    map: esplanadeTex,
+    roughness: 0.86,
+    metalness: 0.02,
+    envMapIntensity: 0.22,
     side: THREE.DoubleSide,
   });
   mats.push(stoneMat, walkwayMat);
 
   const playableHalfX = WORLD_DIMENSIONS.playableHalfWidth + 60;
   for (const side of [-1, 1] as const) {
-    const wallGeo = buildEmbankmentStripGeometry(-playableHalfX, playableHalfX, 120, side, 0.2, 2.4, -1.8, 0.95);
-    const walkGeo = buildEmbankmentStripGeometry(-playableHalfX, playableHalfX, 120, side, 2.2, 8.2, 0.2, 1.05);
+    const wallGeo = buildEmbankmentStripGeometry(-playableHalfX, playableHalfX, 128, side, 0.2, 2.4, -1.8, 0.98);
+    const walkGeo = buildEmbankmentStripGeometry(-playableHalfX, playableHalfX, 128, side, 2.2, 7.6, 0.2, 1.06);
     geos.push(wallGeo, walkGeo);
 
     const wall = new THREE.Mesh(wallGeo, stoneMat);
@@ -190,9 +282,9 @@ export function createRiver(): RiverBuildResult {
   const pierX = -615;
   const pierWaterZ = getRiverCenterZ(pierX) + getRiverHalfWidth(pierX) - 1.5;
 
-  const woodMat = new THREE.MeshStandardMaterial({ color: '#6e472b', roughness: 0.72 });
-  const hullMat = new THREE.MeshStandardMaterial({ color: '#8c3b2b', roughness: 0.65 });
-  const sailMat = new THREE.MeshStandardMaterial({ color: '#f5efe6', roughness: 0.8 });
+  const woodMat = new THREE.MeshStandardMaterial({ color: '#614128', roughness: 0.78 });
+  const hullMat = new THREE.MeshStandardMaterial({ color: '#7f3528', roughness: 0.68 });
+  const sailMat = new THREE.MeshStandardMaterial({ color: '#ece7dd', roughness: 0.8 });
   mats.push(woodMat, hullMat, sailMat);
 
   const pierGeo = new THREE.BoxGeometry(14, 0.3, 7);
@@ -244,10 +336,11 @@ export function createRiver(): RiverBuildResult {
     group,
     update: (elapsedSeconds: number, nightFactor: number) => {
       timeUniform.value = elapsedSeconds;
+      rippleTex.offset.x = (elapsedSeconds * 0.025) % 1;
       waterMat.color.setRGB(
-        0.095 * (1 - nightFactor * 0.45),
-        0.415 * (1 - nightFactor * 0.35),
-        0.51 * (1 - nightFactor * 0.15)
+        0.09 * (1 - nightFactor * 0.45),
+        0.36 * (1 - nightFactor * 0.35),
+        0.44 * (1 - nightFactor * 0.18)
       );
       for (const b of boats) {
         b.group.position.y = b.baseY + Math.sin(elapsedSeconds * 1.5 + b.phase) * 0.09;
@@ -255,6 +348,7 @@ export function createRiver(): RiverBuildResult {
       }
     },
     dispose: () => {
+      texs.forEach((t) => t.dispose());
       geos.forEach((g) => g.dispose());
       mats.forEach((m) => m.dispose());
     },

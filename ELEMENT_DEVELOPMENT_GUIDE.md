@@ -318,15 +318,15 @@ Disabled, replaced, or removed elements must release every resource they own wit
 - **Do NOT modify `src/kernel/` or `src/api/`** when adding or updating elements.
 - **Do NOT import Three.js** inside `src/api/`, `src/kernel/`, or `src/assist/`.
 - **Do NOT bypass Core placement**: Always build at local `(0, 0, 0)` resting on `y = 0` facing `+Z`, and respect `ctx.placement`.
-- **2 km² Urban World (`1600m × 1250m` playable inside `2400m × 2000m` terrain)**:
-  - **Winding Central River**: Divides `'north'` and `'south'` cities along an analytical meandering curve (`getRiverCenterZ(x)` / `getRiverHalfWidth(x)` in `src/data/worldConfig.ts`) with curved stone embankments.
-  - **Regions & Neighborhoods**:
+- **2 km² Green Urban World (`1600m × 1250m` playable inside `2400m × 2000m` continuous green terrain)**:
+  - **Winding Central River**: Divides green **North** and **South** cities along an analytical meandering curve (`getRiverCenterZ(x)` / `getRiverHalfWidth(x)` in `src/data/worldConfig.ts`) with stone embankments and waterfront promenades.
+  - **Regions & Full-Territory Neighborhoods**: Every meter of usable North & South land is partitioned into 8 contiguous, river-hugging neighborhood polygons served by arterial, secondary, and internal local streets:
     - `'north'`: `'north-quiet'`, `'north-castle'`, `'north-market'`, `'north-school'`
     - `'south'`: `'south-port'`, `'south-palms'`, `'south-artists'`, `'south-cafes'`
 - **Element Roles (`role` & `infrastructureSlot`)**:
-  - `'urban'` *(default)*: Placed automatically in neighborhood slots; rejected if targeting river channels, protected bridge exclusion zones, or bridge coordinates (`Protected infrastructure violation` / `River channel violation`).
+  - `'urban'` *(default)*: Placed automatically in road-clear neighborhood slots; rejected if targeting river channels, protected bridge exclusion zones, or bridge coordinates (`Protected infrastructure violation` / `River channel violation`).
   - `'bridge'`: Reserved for independent bridge plugins in `src/elements/bridges/` (`MainCentralBridgeElement.ts`, `WestSecondaryBridgeElement.ts`, `EastSecondaryBridgeElement.ts`) bound to `infrastructureSlot: 'bridge-west' | 'bridge-center' | 'bridge-east'`. Bridges can be removed, disabled, or replaced independently via Assist/WorldAPI.
-  - `'checkpoint'`: Reserved for bridge approach security plugins in `src/elements/military/` (`CheckpointPostElement.ts`, `ArmoredVehicleElement.ts`, `GuardSoldierElement.ts`) bound to `CHECKPOINT_SLOTS` shoulders across all 6 bridge entrances.
-- **Footprint Limit**: Maximum urban neighborhood slot footprint is `7.4 × 7.4` (bridge and checkpoint slots carry explicit engineered dimensions).
+  - `'checkpoint'`: Reserved for fortified bridge approach security plugins in `src/elements/military/` (`CheckpointPostElement.ts`, `ArmoredVehicleElement.ts`, `GuardSoldierElement.ts`) bound to `CHECKPOINT_SLOTS` shoulders across all 6 bridge entrances.
+- **Footprint Limit**: Maximum urban neighborhood slot footprint is `12 × 12` (bridge and checkpoint slots carry explicit engineered dimensions).
 - **Node/Test Compatibility**: Helpers in `materialUtils.ts` (`createSignTexture`, `createStripedAwningTexture`, `createPlasterBumpTexture`) fall back to `THREE.DataTexture` when `document` is undefined. If your element uses `<canvas>` directly, guard `typeof document === 'undefined'`.
-- **Verify After Changes**: Run `npx tsx --test src/kernel/Core.test.ts src/assist/Assist.test.ts`, `npm run lint`, and `npm run build` after adding or modifying elements.
+- **Verify After Changes**: Run `npx --yes tsx --test src/kernel/Core.test.ts src/assist/Assist.test.ts`, `npm run lint`, and `npm run build` after adding or modifying elements.

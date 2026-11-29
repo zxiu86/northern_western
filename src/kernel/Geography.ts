@@ -15,9 +15,12 @@ import {
   NEIGHBORHOODS,
   NeighborhoodDefinition,
   REGIONS,
+  ROAD_POLYLINES,
+  ROAD_ROUNDABOUTS,
   getRiverBankHalfWidth,
   getRiverCenterZ,
   getTerrainGroundHeight,
+  isPointInNeighborhoodPolygon,
 } from '../data/worldConfig';
 
 export interface PlacementSlot {
@@ -127,12 +130,19 @@ export class Geography {
     if (!def) return false;
     const hw = footprint.width / 2;
     const hd = footprint.depth / 2;
-    return (
-      x - hw >= def.bounds.minX &&
-      x + hw <= def.bounds.maxX &&
-      z - hd >= def.bounds.minZ &&
-      z + hd <= def.bounds.maxZ
-    );
+    const corners: Array<[number, number]> = [
+      [x, z],
+      [x - hw, z - hd],
+      [x + hw, z - hd],
+      [x - hw, z + hd],
+      [x + hw, z + hd],
+    ];
+    for (const [cx, cz] of corners) {
+      if (!isPointInNeighborhoodPolygon(neighborhood, cx, cz)) return false;
+      if (this.isPointInRiver(cx, cz)) return false;
+      if (this.isPointInBridgeExclusionZone(cx, cz, 2)) return false;
+    }
+    return true;
   }
 
   public getGroundHeightAt(x: number, z: number): number {
@@ -181,29 +191,76 @@ export class Geography {
     };
   }
 
+  private isClearOfRoadsAndInfra(x: number, z: number, pad = 9.5): boolean {
+    if (this.isPointInRiver(x, z)) return false;
+    const rz = getRiverCenterZ(x);
+    if (Math.abs(z - rz) < getRiverBankHalfWidth(x) + pad) return false;
+    if (this.isPointInBridgeExclusionZone(x, z, pad)) return false;
+
+    for (const cp of CHECKPOINT_SLOTS) {
+      if (Math.hypot(x - cp.x, z - cp.z) < 16) return false;
+    }
+    for (const rb of ROAD_ROUNDABOUTS) {
+      if (Math.hypot(x - rb.center.x, z - rb.center.z) < rb.radius + rb.roadWidth * 0.5 + pad) {
+        return false;
+      }
+    }
+    for (const road of ROAD_POLYLINES) {
+      for (let i = 0; i < road.points.length - 1; i++) {
+        const a = road.points[i];
+        const b = road.points[i + 1];
+        const dx = b.x - a.x;
+        const dz = b.z - a.z;
+        const lenSq = dx * dx + dz * dz;
+        const t = lenSq === 0 ? 0 : Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / lenSq));
+        const dist = Math.hypot(x - (a.x + t * dx), z - (a.z + t * dz));
+        if (dist < road.width * 0.5 + pad) return false;
+      }
+    }
+    return true;
+  }
+
   private buildSlotsForNeighborhood(def: NeighborhoodDefinition): PlacementSlot[] {
     const slots: PlacementSlot[] = [];
     const { minX, maxX, minZ, maxZ } = def.bounds;
-    const padX = 16;
-    const padZ = 14;
-    const usableW = maxX - minX - padX * 2;
-    const usableD = maxZ - minZ - padZ * 2;
-    const cols = def.slotColumns;
-    const rows = def.slotRows;
+    const targetCount = Math.max(16, def.slotColumns * def.slotRows);
     const blockRot = def.blockRotation ?? 0;
 
-    for (let r = 0; r < rows; r++) {
-      for (let c = 0; c < cols; c++) {
+    // Sample candidate urban block coordinates across the entire polygon territory
+    const cols = 10;
+    const rows = 9;
+    const padX = 24;
+    const padZ = 22;
+    const usableW = Math.max(40, maxX - minX - padX * 2);
+    const usableD = Math.max(40, maxZ - minZ - padZ * 2);
+
+    let index = 0;
+    for (let r = 0; r < rows && slots.length < targetCount; r++) {
+      for (let c = 0; c < cols && slots.length < targetCount; c++) {
         const tx = cols > 1 ? c / (cols - 1) : 0.5;
         const tz = rows > 1 ? r / (rows - 1) : 0.5;
-        // Subtle organic street-row stagger so blocks feel lived-in rather than rigid checkerboards
-        const staggerX = r % 2 === 1 ? 6.5 : -6.5;
-        const x = Number(Math.min(maxX - padX, Math.max(minX + padX, minX + padX + tx * usableW + staggerX)).toFixed(2));
+        const staggerX = r % 2 === 1 ? 11 : -11;
+        const x = Number((minX + padX + tx * usableW + staggerX).toFixed(2));
         const z = Number((minZ + padZ + tz * usableD).toFixed(2));
+
+        if (!isPointInNeighborhoodPolygon(def.id, x, z)) continue;
+        if (!this.isFootprintInsideNeighborhood(def.id, x, z, { width: 8, depth: 8 })) continue;
+        if (!this.isClearOfRoadsAndInfra(x, z, 10)) continue;
+
+        let tooClose = false;
+        for (const prev of slots) {
+          if (Math.hypot(x - prev.x, z - prev.z) < 28) {
+            tooClose = true;
+            break;
+          }
+        }
+        if (tooClose) continue;
+
+        index += 1;
         const baseYaw = def.region === 'north' ? 0 : Math.PI;
-        const rotationY = Number((baseYaw + blockRot + ((r + c) % 3 - 1) * 0.06).toFixed(4));
+        const rotationY = Number((baseYaw + blockRot + ((r + c) % 3 - 1) * 0.08).toFixed(4));
         slots.push({
-          slotId: `${def.id}-slot-${r + 1}-${c + 1}`,
+          slotId: `${def.id}-slot-${index}`,
           region: def.region,
           neighborhood: def.id,
           x,

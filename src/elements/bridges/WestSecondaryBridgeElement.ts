@@ -7,41 +7,91 @@ import {
   EnvironmentUpdateState,
 } from '../../api/APIContract';
 import { BRIDGE_ZONES } from '../../data/worldConfig';
-import {
-  ElementResourceTracker,
-  enableCastReceiveShadows,
-} from '../shared/materialUtils';
+import { ElementResourceTracker } from '../shared/materialUtils';
 
 const WEST_BRIDGE_SPEC = BRIDGE_ZONES.find((b) => b.id === 'bridge-west')!;
 
 function createTwoLaneTexture(): THREE.Texture {
   if (typeof document === 'undefined') {
-    const tex = new THREE.DataTexture(new Uint8Array([68, 72, 80, 255]), 1, 1);
+    const tex = new THREE.DataTexture(new Uint8Array([56, 63, 73, 255]), 1, 1);
     tex.needsUpdate = true;
     return tex;
   }
   const canvas = document.createElement('canvas');
-  canvas.width = 128;
+  canvas.width = 256;
   canvas.height = 256;
   const ctx = canvas.getContext('2d');
   if (ctx) {
-    ctx.fillStyle = '#414650';
-    ctx.fillRect(0, 0, 128, 256);
+    ctx.fillStyle = '#383f49';
+    ctx.fillRect(0, 0, 256, 256);
+    for (let i = 0; i < 1200; i++) {
+      const px = ((Math.sin(i * 19.31) * 43758.5) % 1 + 1) % 1 * 256;
+      const py = ((Math.sin(i * 47.17) * 21893.7) % 1 + 1) % 1 * 256;
+      const v = 48 + (i % 22);
+      ctx.fillStyle = `rgb(${v},${v + 2},${v + 5})`;
+      ctx.fillRect(px, py, 2, 2);
+    }
+    ctx.fillStyle = '#d9e2ec';
+    ctx.fillRect(9, 0, 4, 256);
+    ctx.fillRect(243, 0, 4, 256);
     ctx.fillStyle = '#e2e8f0';
-    ctx.fillRect(10, 0, 3, 256);
-    ctx.fillRect(115, 0, 3, 256);
-    ctx.fillStyle = '#fbbf24';
     for (let y = 14; y < 256; y += 64) {
-      ctx.fillRect(62, y, 4, 34);
+      ctx.fillRect(126, y, 4, 34);
     }
   }
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(1, 9);
+  tex.repeat.set(1, 1);
   tex.needsUpdate = true;
   return tex;
+}
+
+function buildContinuousStrip(
+  centerX: number,
+  width: number,
+  thickness: number,
+  zStart: number,
+  zEnd: number,
+  steps: number,
+  topYFn: (z: number) => number,
+  uvScaleZ = 0.08
+): THREE.BufferGeometry {
+  const hw = width / 2;
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps;
+    const z = zStart + (zEnd - zStart) * t;
+    const topY = topYFn(z);
+    const botY = topY - thickness;
+    const v = (z - zStart) * uvScaleZ;
+    positions.push(
+      centerX - hw, botY, z,
+      centerX - hw, topY, z,
+      centerX + hw, topY, z,
+      centerX + hw, botY, z
+    );
+    uvs.push(0, v, 0, v, 1, v, 1, v);
+  }
+
+  for (let i = 0; i < steps; i++) {
+    const b = i * 4;
+    const n = (i + 1) * 4;
+    indices.push(b, b + 1, n, b + 1, n + 1, n);
+    indices.push(b + 1, b + 2, n + 1, b + 2, n + 2, n + 1);
+    indices.push(b + 2, b + 3, n + 2, b + 3, n + 3, n + 2);
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
 }
 
 export function createWestSecondaryBridgeElement(manifest: ElementManifest): ElementInstance {
@@ -58,17 +108,34 @@ export function createWestSecondaryBridgeElement(manifest: ElementManifest): Ele
     build(ctx: ElementContext): THREE.Group {
       const len = ctx.placement.footprint.depth || WEST_BRIDGE_SPEC.deckLength;
       const w = ctx.placement.footprint.width || WEST_BRIDGE_SPEC.deckWidth;
-      const roadW = w - 2.4;
+      const roadW = w - 2.5;
 
       const roadTex = tracker.trackTex(createTwoLaneTexture());
       const deckMat = tracker.trackMat(
-        new THREE.MeshStandardMaterial({ color: '#ffffff', map: roadTex, roughness: 0.84 })
+        new THREE.MeshStandardMaterial({
+          color: '#ffffff',
+          map: roadTex,
+          roughness: 0.86,
+          envMapIntensity: 0.22,
+          side: THREE.DoubleSide,
+        })
       );
       const stoneMat = tracker.trackMat(
-        new THREE.MeshStandardMaterial({ color: '#9c9284', roughness: 0.86, metalness: 0.04 })
+        new THREE.MeshStandardMaterial({
+          color: '#8d948c',
+          roughness: 0.88,
+          metalness: 0.03,
+          envMapIntensity: 0.2,
+          side: THREE.DoubleSide,
+        })
       );
       const steelArchMat = tracker.trackMat(
-        new THREE.MeshStandardMaterial({ color: ctx.settings.accentColor || '#3b5266', roughness: 0.42, metalness: 0.68 })
+        new THREE.MeshStandardMaterial({
+          color: ctx.settings.accentColor || '#3b5266',
+          roughness: 0.42,
+          metalness: 0.68,
+          side: THREE.DoubleSide,
+        })
       );
       lampMat = tracker.trackMat(
         new THREE.MeshStandardMaterial({
@@ -80,61 +147,94 @@ export function createWestSecondaryBridgeElement(manifest: ElementManifest): Ele
       );
 
       const bridgeGroup = new THREE.Group();
-      const segments = 10;
-      const segLen = len / segments;
-      const archRise = 2.1;
+      const apronLen = 5.5;
+      const spanStart = -len / 2 + apronLen;
+      const spanLen = len - apronLen * 2;
+      const archRise = 1.9;
 
       const deckYAt = (z: number) => {
-        const t = Math.max(0, Math.min(1, (z + len / 2) / len));
-        return 0.22 + Math.sin(t * Math.PI) * archRise;
+        if (Math.abs(z) >= len / 2 - apronLen) return 0.21;
+        const u = (z - spanStart) / spanLen;
+        return 0.21 + 0.5 * (1 - Math.cos(u * Math.PI * 2)) * archRise;
       };
 
-      const segGeo = tracker.trackGeo(new THREE.BoxGeometry(roadW, 0.55, segLen + 0.3));
-      const walkGeo = tracker.trackGeo(new THREE.BoxGeometry(1.2, 0.78, segLen + 0.28));
-      const railGeo = tracker.trackGeo(new THREE.BoxGeometry(0.24, 0.9, segLen + 0.26));
+      const steps = 30;
+      const roadGeo = tracker.trackGeo(
+        buildContinuousStrip(0, roadW, 0.62, -len / 2 - 0.12, len / 2 + 0.12, steps, deckYAt, 0.08)
+      );
+      const roadMesh = new THREE.Mesh(roadGeo, deckMat);
+      roadMesh.castShadow = true;
+      roadMesh.receiveShadow = true;
+      bridgeGroup.add(roadMesh);
 
-      for (let i = 0; i < segments; i++) {
-        const t = (i + 0.5) / segments;
-        const z = -len / 2 + t * len;
-        const y = deckYAt(z);
-        const slope = Math.cos(t * Math.PI) * (archRise * Math.PI / len);
+      for (const side of [-1, 1] as const) {
+        const walkGeo = tracker.trackGeo(
+          buildContinuousStrip(
+            side * (roadW / 2 + 0.625),
+            1.25,
+            0.78,
+            -len / 2 - 0.12,
+            len / 2 + 0.12,
+            steps,
+            (z) => deckYAt(z) + 0.22,
+            0.08
+          )
+        );
+        const walk = new THREE.Mesh(walkGeo, stoneMat);
+        walk.castShadow = true;
+        walk.receiveShadow = true;
 
-        const deck = new THREE.Mesh(segGeo, deckMat);
-        deck.position.set(0, y - 0.28, z);
-        deck.rotation.x = -slope;
-        bridgeGroup.add(deck);
+        const railGeo = tracker.trackGeo(
+          buildContinuousStrip(
+            side * (w / 2 - 0.14),
+            0.24,
+            0.9,
+            -len / 2,
+            len / 2,
+            steps,
+            (z) => deckYAt(z) + 1.08,
+            0.08
+          )
+        );
+        const rail = new THREE.Mesh(railGeo, steelArchMat);
+        rail.castShadow = true;
+        bridgeGroup.add(walk, rail);
+      }
 
-        for (const side of [-1, 1]) {
-          const walk = new THREE.Mesh(walkGeo, stoneMat);
-          walk.position.set(side * (roadW / 2 + 0.6), y - 0.1, z);
-          walk.rotation.x = -slope;
-          const rail = new THREE.Mesh(railGeo, steelArchMat);
-          rail.position.set(side * (w / 2 - 0.14), y + 0.65, z);
-          rail.rotation.x = -slope;
-          bridgeGroup.add(walk, rail);
+      // Flared stone wingwalls at river abutments
+      const wingGeo = tracker.trackGeo(new THREE.BoxGeometry(0.75, 1.3, 4.0));
+      for (const endSign of [-1, 1] as const) {
+        for (const side of [-1, 1] as const) {
+          const wing = new THREE.Mesh(wingGeo, stoneMat);
+          wing.position.set(side * (w / 2 + 0.75), 0.1, endSign * (len / 2 + 1.5));
+          wing.rotation.y = endSign * side * 0.3;
+          wing.castShadow = true;
+          wing.receiveShadow = true;
+          bridgeGroup.add(wing);
         }
       }
 
-      // Abutments & river piers anchored into riverbed
-      const abutGeo = tracker.trackGeo(new THREE.BoxGeometry(w + 1.4, 4.4, 4.4));
+      const abutGeo = tracker.trackGeo(new THREE.BoxGeometry(w + 1.6, 4.4, 4.4));
       for (const endZ of [-len / 2 + 2.0, len / 2 - 2.0]) {
         const abut = new THREE.Mesh(abutGeo, stoneMat);
         abut.position.set(0, -2.2, endZ);
+        abut.receiveShadow = true;
         bridgeGroup.add(abut);
       }
 
-      const pierGeo = tracker.trackGeo(new THREE.BoxGeometry(w + 1.0, 8.6, 3.0));
-      for (const pz of [-len * 0.26, len * 0.26]) {
+      const pierGeo = tracker.trackGeo(new THREE.BoxGeometry(w + 1.1, 8.6, 3.0));
+      for (const pz of [-len * 0.25, len * 0.25]) {
         const pier = new THREE.Mesh(pierGeo, stoneMat);
         pier.position.set(0, deckYAt(pz) - 4.5, pz);
+        pier.castShadow = true;
+        pier.receiveShadow = true;
         bridgeGroup.add(pier);
       }
 
-      // Steel through-arch ribs + vertical hangers across center river span
       const ribSegs = 12;
-      const spanLen = len * 0.56;
+      const archSpanLen = len * 0.56;
       const archHeight = 10.5;
-      const ribSegGeo = tracker.trackGeo(new THREE.BoxGeometry(0.55, 0.72, spanLen / ribSegs + 0.35));
+      const ribSegGeo = tracker.trackGeo(new THREE.BoxGeometry(0.55, 0.72, archSpanLen / ribSegs + 0.35));
       const hangerGeo = tracker.trackGeo(new THREE.CylinderGeometry(0.08, 0.08, 1, 6));
       const braceGeo = tracker.trackGeo(new THREE.BoxGeometry(w - 0.6, 0.45, 0.55));
 
@@ -142,15 +242,16 @@ export function createWestSecondaryBridgeElement(manifest: ElementManifest): Ele
         const t0 = i / ribSegs;
         const t1 = (i + 1) / ribSegs;
         const tm = (t0 + t1) * 0.5;
-        const z = -spanLen / 2 + tm * spanLen;
+        const z = -archSpanLen / 2 + tm * archSpanLen;
         const ribY = deckYAt(z) + Math.sin(tm * Math.PI) * archHeight;
-        const ribSlope = Math.cos(tm * Math.PI) * (archHeight * Math.PI / spanLen);
+        const ribSlope = Math.cos(tm * Math.PI) * (archHeight * Math.PI / archSpanLen);
 
         for (const side of [-1, 1]) {
           const rx = side * (w / 2 - 0.45);
           const rib = new THREE.Mesh(ribSegGeo, steelArchMat);
           rib.position.set(rx, ribY, z);
           rib.rotation.x = -ribSlope;
+          rib.castShadow = true;
           bridgeGroup.add(rib);
 
           const hLen = Math.max(0.5, ribY - deckYAt(z));
@@ -163,11 +264,11 @@ export function createWestSecondaryBridgeElement(manifest: ElementManifest): Ele
         if (i >= 3 && i <= ribSegs - 4) {
           const brace = new THREE.Mesh(braceGeo, steelArchMat);
           brace.position.set(0, ribY, z);
+          brace.castShadow = true;
           bridgeGroup.add(brace);
         }
       }
 
-      // Bridge lamps
       const poleGeo = tracker.trackGeo(new THREE.CylinderGeometry(0.09, 0.12, 3.6, 8));
       const globeGeo = tracker.trackGeo(new THREE.SphereGeometry(0.28, 10, 10));
       for (const lz of [-len * 0.35, 0, len * 0.35]) {
@@ -182,7 +283,6 @@ export function createWestSecondaryBridgeElement(manifest: ElementManifest): Ele
         }
       }
 
-      enableCastReceiveShadows(bridgeGroup);
       root.add(bridgeGroup);
 
       meshCount = 0;
@@ -207,7 +307,7 @@ export function createWestSecondaryBridgeElement(manifest: ElementManifest): Ele
     },
 
     getStats() {
-      return { meshCount, triangleEstimate: meshCount * 26 };
+      return { meshCount, triangleEstimate: meshCount * 28 };
     },
   };
 }
@@ -227,7 +327,7 @@ const westSecondaryBridgeDefinition: ElementModuleDefinition = {
     width: WEST_BRIDGE_SPEC.deckWidth,
     depth: WEST_BRIDGE_SPEC.deckLength,
   },
-  defaultColor: '#9c9284',
+  defaultColor: '#8d948c',
   defaultAccentColor: '#3b5266',
   create: createWestSecondaryBridgeElement,
 };
