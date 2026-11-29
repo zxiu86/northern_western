@@ -10,6 +10,8 @@ export type VideoFormat = 'webm' | 'mp4';
 
 export type LightingMode = 'live' | 'daylight' | 'night';
 
+export type PerformanceMode = 'balanced' | 'performance' | 'max-throughput';
+
 export type RenderPhase =
   | 'Preparation'
   | 'Animation Evaluation'
@@ -22,7 +24,9 @@ export type RenderJobStatus =
   | 'Queued'
   | 'Preparing'
   | 'Rendering'
+  | 'Processing'
   | 'Encoding'
+  | 'Finalizing'
   | 'Completed'
   | 'Cancelled'
   | 'Failed';
@@ -65,6 +69,10 @@ export interface RenderSettings {
   format: VideoFormat;
   lightingMode: LightingMode;
   filename: string;
+  performanceMode?: PerformanceMode;
+  workerThreads?: number | 'auto';
+  shadowsOverride?: 'profile' | 'on' | 'off';
+  antialiasOverride?: 'profile' | 'on' | 'off';
 }
 
 export interface RenderJobProgress {
@@ -76,6 +84,35 @@ export interface RenderJobProgress {
   estimatedRemainingSeconds: number;
   renderSpeedFps: number;
   encodedBytes: number;
+  renderedFrame?: number;
+  processedFrame?: number;
+  encodedFrame?: number;
+  encodingSpeedFps?: number;
+  activeWorkers?: number;
+  pipelineDepth?: number;
+  inFlightFrames?: number;
+  performanceMode?: PerformanceMode;
+  readbackMode?: 'pbo-async' | 'sync-fallback';
+}
+
+export interface RenderJobTelemetry {
+  prepMs: number;
+  evalMs: number;
+  renderMs: number;
+  readbackMs: number;
+  processingMs: number;
+  encodeMs: number;
+  finalizeMs: number;
+  totalMs: number;
+  avgFrameMs: number;
+  effectiveFps: number;
+  peakHeapMB: number | null;
+  readbackMode: 'pbo-async' | 'sync-fallback';
+  encoderMode: 'worker-webcodecs' | 'main-webcodecs' | 'mediarecorder';
+  workerCount: number;
+  pipelineDepth: number;
+  performanceMode: PerformanceMode;
+  singlePass: boolean;
 }
 
 export interface RenderJobResult {
@@ -91,11 +128,19 @@ export interface RenderJobResult {
   durationSeconds: number;
   byteSize: number;
   createdAt: string;
+  telemetry?: RenderJobTelemetry;
 }
 
 export interface RenderJobError {
   phase: RenderPhase;
   reason: string;
+  jobId?: string;
+  workerName?: string;
+  frameIndex?: number;
+  timestampSeconds?: number;
+  elementId?: string;
+  filename?: string;
+  stack?: string;
 }
 
 export interface RenderJob {
@@ -124,6 +169,11 @@ export interface RenderSystemCapabilities {
   secureContext: boolean;
   webCodecsSupported: boolean;
   videoFrameSupported: boolean;
+  workerSupported: boolean;
+  workerWebCodecsSupported: boolean;
+  pboAsyncSupported: boolean;
+  sharedArrayBufferSupported: boolean;
+  hardwareConcurrency: number;
   maxTextureSize: number;
   maxRenderbufferSize: number;
   maxSamples: number;

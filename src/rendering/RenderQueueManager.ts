@@ -10,15 +10,28 @@ import {
 export interface RenderExecutionControls {
   isCancelled: () => boolean;
   waitIfPaused: () => Promise<void>;
+  jobId?: string;
+}
+
+export interface RenderPhaseErrorContext {
+  jobId?: string;
+  workerName?: string;
+  frameIndex?: number;
+  timestampSeconds?: number;
+  elementId?: string;
+  filename?: string;
+  stack?: string;
 }
 
 export class RenderPhaseError extends Error {
   public readonly phase: RenderPhase;
+  public readonly context: RenderPhaseErrorContext;
 
-  constructor(phase: RenderPhase, message: string) {
+  constructor(phase: RenderPhase, message: string, context: RenderPhaseErrorContext = {}) {
     super(message);
     this.name = 'RenderPhaseError';
     this.phase = phase;
+    this.context = context;
   }
 }
 
@@ -145,7 +158,13 @@ export class RenderQueueManager {
     const job = this.jobs.find((j) => j.id === jobId);
     const ctrl = this.controls.get(jobId);
     if (!job || !ctrl) return false;
-    if (job.status !== 'Preparing' && job.status !== 'Rendering' && job.status !== 'Encoding') {
+    if (
+      job.status !== 'Preparing' &&
+      job.status !== 'Rendering' &&
+      job.status !== 'Processing' &&
+      job.status !== 'Encoding' &&
+      job.status !== 'Finalizing'
+    ) {
       return false;
     }
     ctrl.paused = true;
@@ -180,7 +199,13 @@ export class RenderQueueManager {
       return true;
     }
 
-    if (job.status === 'Preparing' || job.status === 'Rendering' || job.status === 'Encoding') {
+    if (
+      job.status === 'Preparing' ||
+      job.status === 'Rendering' ||
+      job.status === 'Processing' ||
+      job.status === 'Encoding' ||
+      job.status === 'Finalizing'
+    ) {
       if (ctrl) {
         ctrl.cancelled = true;
         ctrl.paused = false;
@@ -289,6 +314,7 @@ export class RenderQueueManager {
     let lastPhase: RenderPhase = 'Preparation';
 
     const executionControls: RenderExecutionControls = {
+      jobId: job.id,
       isCancelled: () => ctrl.cancelled,
       waitIfPaused: async () => {
         if (ctrl.cancelled) {
@@ -311,8 +337,12 @@ export class RenderQueueManager {
         job.progress = { ...progress };
         if (progress.phase === 'Preparation') {
           job.status = 'Preparing';
-        } else if (progress.phase === 'Encoding' || progress.phase === 'Finalization') {
+        } else if (progress.phase === 'Frame Processing') {
+          job.status = 'Processing';
+        } else if (progress.phase === 'Encoding') {
           job.status = 'Encoding';
+        } else if (progress.phase === 'Finalization') {
+          job.status = 'Finalizing';
         } else {
           job.status = 'Rendering';
         }
@@ -343,12 +373,26 @@ export class RenderQueueManager {
         job.status = 'Cancelled';
       } else if (err instanceof RenderPhaseError) {
         job.status = 'Failed';
-        job.error = { phase: err.phase, reason: err.message };
+        job.error = {
+          phase: err.phase,
+          reason: err.message,
+          jobId: err.context.jobId ?? job.id,
+          workerName: err.context.workerName,
+          frameIndex: err.context.frameIndex,
+          timestampSeconds: err.context.timestampSeconds,
+          elementId: err.context.elementId ?? job.settings.targetId,
+          filename: err.context.filename ?? job.settings.filename,
+          stack: err.context.stack ?? err.stack,
+        };
       } else {
         job.status = 'Failed';
         job.error = {
           phase: lastPhase,
           reason: err instanceof Error ? err.message : String(err),
+          jobId: job.id,
+          elementId: job.settings.targetId,
+          filename: job.settings.filename,
+          stack: err instanceof Error ? err.stack : undefined,
         };
       }
       job.completedAt = new Date().toISOString();

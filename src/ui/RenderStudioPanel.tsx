@@ -2,7 +2,10 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Clapperboard,
+  Cpu,
   Download,
   ListPlus,
   Pause,
@@ -29,6 +32,7 @@ import {
   AspectRatioPreset,
   CodecCapabilityResult,
   LightingMode,
+  PerformanceMode,
   RenderFpsOption,
   RenderJob,
   RenderQualityPreset,
@@ -96,10 +100,22 @@ export const RenderStudioPanel: React.FC<RenderStudioPanelProps> = ({
   const [quality, setQuality] = useState<RenderQualityPreset>('standard');
   const [format, setFormat] = useState<VideoFormat>('webm');
   const [lightingMode, setLightingMode] = useState<LightingMode>('live');
+  const [performanceMode, setPerformanceMode] = useState<PerformanceMode>('performance');
+  const [showAdvanced, setShowAdvanced] = useState(false);
+  const advancedSectionRef = React.useRef<HTMLDivElement | null>(null);
+  const [workerThreads, setWorkerThreads] = useState<number | 'auto'>('auto');
+  const [shadowsOverride, setShadowsOverride] = useState<'profile' | 'on' | 'off'>('profile');
+  const [antialiasOverride, setAntialiasOverride] = useState<'profile' | 'on' | 'off'>('profile');
   const [filename, setFilename] = useState<string>('twin-bank-tour');
   const [filenameDirty, setFilenameDirty] = useState(false);
   const [codecCap, setCodecCap] = useState<CodecCapabilityResult | null>(null);
   const [probingCodec, setProbingCodec] = useState(false);
+
+  useEffect(() => {
+    if (showAdvanced) {
+      advancedSectionRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    }
+  }, [showAdvanced]);
 
   // Sync default selection once catalog populates or preselectedTargetId arrives
   useEffect(() => {
@@ -200,6 +216,10 @@ export const RenderStudioPanel: React.FC<RenderStudioPanelProps> = ({
       format,
       lightingMode,
       filename: sanitizeFilename(filename || selectedEntry.id, format),
+      performanceMode,
+      workerThreads,
+      shadowsOverride,
+      antialiasOverride,
     };
   };
 
@@ -217,8 +237,8 @@ export const RenderStudioPanel: React.FC<RenderStudioPanelProps> = ({
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-3">
       {/* Left: Offline Render Configuration */}
-      <div className="lg:col-span-6 p-2.5 rounded-lg bg-slate-950/80 border border-slate-800 flex flex-col gap-2">
-        <div className="flex items-center justify-between gap-2">
+      <div className="lg:col-span-6 p-2.5 rounded-lg bg-slate-950/80 border border-slate-800 flex flex-col gap-2 min-h-[240px]">
+        <div className="flex items-center justify-between gap-2 shrink-0">
           <h3 className="text-xs font-semibold text-slate-100 flex items-center gap-1.5 whitespace-nowrap">
             <Clapperboard className="w-3.5 h-3.5 text-amber-400 shrink-0" />
             Offline Render Settings
@@ -227,6 +247,8 @@ export const RenderStudioPanel: React.FC<RenderStudioPanelProps> = ({
             Fixed-Time · Viewport Independent
           </span>
         </div>
+
+        <div className="max-h-[250px] overflow-y-auto world-scroll pr-1 flex flex-col gap-2">
 
         {/* Animation Target Selector */}
         <label className="flex flex-col gap-0.5">
@@ -379,15 +401,15 @@ export const RenderStudioPanel: React.FC<RenderStudioPanelProps> = ({
           </div>
         )}
 
-        {/* Quality, Format & Filename */}
-        <div className="grid grid-cols-3 gap-2">
-          <label className="flex flex-col gap-1">
+        {/* Quality, Format, Performance Mode & Filename */}
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+          <label className="flex flex-col gap-0.5">
             <span className="text-[11px] text-slate-400">Quality Preset</span>
             <select
               data-testid="render-quality-select"
               value={quality}
               onChange={(e) => setQuality(e.target.value as RenderQualityPreset)}
-              className="h-9 px-2 rounded-md bg-slate-900 border border-slate-700 text-xs text-slate-100 focus:outline-none focus:border-amber-500"
+              className="h-8 px-2 rounded-md bg-slate-900 border border-slate-700 text-xs text-slate-100 focus:outline-none focus:border-amber-500"
             >
               {(Object.keys(QUALITY_PROFILES) as RenderQualityPreset[]).map((key) => (
                 <option key={key} value={key}>
@@ -397,20 +419,34 @@ export const RenderStudioPanel: React.FC<RenderStudioPanelProps> = ({
             </select>
           </label>
 
-          <label className="flex flex-col gap-1">
+          <label className="flex flex-col gap-0.5">
             <span className="text-[11px] text-slate-400">Container Format</span>
             <select
               data-testid="render-format-select"
               value={format}
               onChange={(e) => setFormat(e.target.value as VideoFormat)}
-              className="h-9 px-2 rounded-md bg-slate-900 border border-slate-700 text-xs font-mono-tabular text-slate-100 focus:outline-none focus:border-amber-500"
+              className="h-8 px-2 rounded-md bg-slate-900 border border-slate-700 text-xs font-mono-tabular text-slate-100 focus:outline-none focus:border-amber-500"
             >
               <option value="webm">WebM (VP9 / VP8)</option>
               <option value="mp4">MP4 (H.264 / AVC)</option>
             </select>
           </label>
 
-          <label className="flex flex-col gap-1">
+          <label className="flex flex-col gap-0.5">
+            <span className="text-[11px] text-slate-400">Pipeline Mode</span>
+            <select
+              data-testid="render-perf-mode-select"
+              value={performanceMode}
+              onChange={(e) => setPerformanceMode(e.target.value as PerformanceMode)}
+              className="h-8 px-2 rounded-md bg-slate-900 border border-slate-700 text-xs text-slate-100 focus:outline-none focus:border-amber-500"
+            >
+              <option value="balanced">Balanced</option>
+              <option value="performance">Performance</option>
+              <option value="max-throughput">Max Throughput</option>
+            </select>
+          </label>
+
+          <label className="flex flex-col gap-0.5">
             <span className="text-[11px] text-slate-400">Output Filename</span>
             <input
               data-testid="render-filename-input"
@@ -421,13 +457,83 @@ export const RenderStudioPanel: React.FC<RenderStudioPanelProps> = ({
                 setFilename(e.target.value);
               }}
               placeholder="twin-bank-render"
-              className="h-9 px-2.5 rounded-md bg-slate-900 border border-slate-700 text-xs font-mono-tabular text-slate-100 focus:outline-none focus:border-amber-500"
+              className="h-8 px-2 rounded-md bg-slate-900 border border-slate-700 text-xs font-mono-tabular text-slate-100 focus:outline-none focus:border-amber-500"
             />
           </label>
         </div>
 
+        {/* Collapsible Advanced Pipeline Overrides */}
+        <div>
+          <button
+            type="button"
+            data-testid="render-advanced-toggle"
+            aria-expanded={showAdvanced}
+            onClick={() => setShowAdvanced((v) => !v)}
+            className="text-[11px] text-slate-400 hover:text-slate-200 inline-flex items-center gap-1 transition-colors"
+          >
+            {showAdvanced ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
+            <span>Advanced Pipeline & Quality Overrides</span>
+          </button>
+
+          {showAdvanced && (
+            <div
+              ref={advancedSectionRef}
+              className="grid grid-cols-3 gap-2 mt-1.5 p-2 rounded-md bg-slate-900/70 border border-slate-800"
+            >
+              <label className="flex flex-col gap-0.5">
+                <span className="text-[10px] text-slate-400">Worker Threads</span>
+                <select
+                  data-testid="render-workers-select"
+                  value={String(workerThreads)}
+                  onChange={(e) =>
+                    setWorkerThreads(e.target.value === 'auto' ? 'auto' : Number(e.target.value))
+                  }
+                  className="h-7 px-1.5 rounded bg-slate-950 border border-slate-700 text-[11px] font-mono-tabular text-slate-100"
+                >
+                  <option value="auto">Auto</option>
+                  <option value="1">1 Worker</option>
+                  <option value="2">2 Workers</option>
+                  <option value="3">3 Workers</option>
+                  <option value="4">4 Workers</option>
+                </select>
+              </label>
+
+              <label className="flex flex-col gap-0.5">
+                <span className="text-[10px] text-slate-400">Shadows</span>
+                <select
+                  data-testid="render-shadows-select"
+                  value={shadowsOverride}
+                  onChange={(e) => setShadowsOverride(e.target.value as 'profile' | 'on' | 'off')}
+                  className="h-7 px-1.5 rounded bg-slate-950 border border-slate-700 text-[11px] text-slate-100"
+                >
+                  <option value="profile">Match Preset</option>
+                  <option value="on">Force On</option>
+                  <option value="off">Force Off</option>
+                </select>
+              </label>
+
+              <label className="flex flex-col gap-0.5">
+                <span className="text-[10px] text-slate-400">Antialiasing</span>
+                <select
+                  data-testid="render-antialias-select"
+                  value={antialiasOverride}
+                  onChange={(e) =>
+                    setAntialiasOverride(e.target.value as 'profile' | 'on' | 'off')
+                  }
+                  className="h-7 px-1.5 rounded bg-slate-950 border border-slate-700 text-[11px] text-slate-100"
+                >
+                  <option value="profile">Match Preset</option>
+                  <option value="on">Force MSAA</option>
+                  <option value="off">Off</option>
+                </select>
+              </label>
+            </div>
+          )}
+        </div>
+        </div>
+
         {/* Summary & Verified Capability Status */}
-        <div className="p-2 rounded-md bg-slate-900/90 border border-slate-800 flex flex-col gap-1 text-[11px]">
+        <div className="p-2 rounded-md bg-slate-900/90 border border-slate-800 flex flex-col gap-1 text-[11px] shrink-0">
           <div className="flex flex-wrap items-center justify-between gap-2 text-slate-300 font-mono-tabular">
             <span>
               Output: <strong className="text-slate-100">{dimensions.width}×{dimensions.height}</strong> ·{' '}
@@ -437,7 +543,20 @@ export const RenderStudioPanel: React.FC<RenderStudioPanelProps> = ({
               {(targetBitrate / 1_000_000).toFixed(1)} Mbps · ~{formatBytes(estimatedBytes)}
             </span>
           </div>
-          <div className="text-slate-400">{QUALITY_PROFILES[quality].description}</div>
+          <div className="flex flex-wrap items-center justify-between gap-2 text-slate-400">
+            <span>{QUALITY_PROFILES[quality].description}</span>
+            {systemCapabilities && (
+              <span
+                data-testid="render-hardware-pipeline-info"
+                className="inline-flex items-center gap-1 font-mono-tabular text-[10px] text-slate-300"
+              >
+                <Cpu className="w-3 h-3 text-amber-400 shrink-0" />
+                {systemCapabilities.pboAsyncSupported ? 'PBO Async' : 'Sync Readback'} ·{' '}
+                {systemCapabilities.workerWebCodecsSupported ? 'Worker WebCodecs' : 'Main Thread'} ·{' '}
+                {systemCapabilities.hardwareConcurrency} cores
+              </span>
+            )}
+          </div>
           <div
             data-testid="render-capability-status"
             className={`flex items-center gap-1.5 font-mono-tabular ${
@@ -521,7 +640,9 @@ export const RenderStudioPanel: React.FC<RenderStudioPanelProps> = ({
               const isRunning =
                 job.status === 'Preparing' ||
                 job.status === 'Rendering' ||
-                job.status === 'Encoding';
+                job.status === 'Processing' ||
+                job.status === 'Encoding' ||
+                job.status === 'Finalizing';
               const paused = isJobPaused(job.id);
 
               return (
@@ -620,17 +741,44 @@ export const RenderStudioPanel: React.FC<RenderStudioPanelProps> = ({
                             : `Elapsed ${formatDuration(job.progress.elapsedSeconds)}`}
                         </span>
                       </div>
+                      {(job.progress.activeWorkers != null || job.progress.renderedFrame != null) && (
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono-tabular text-slate-500">
+                          <span>
+                            R:{job.progress.renderedFrame ?? job.progress.currentFrame} · P:
+                            {job.progress.processedFrame ?? job.progress.currentFrame} · E:
+                            {job.progress.encodedFrame ?? job.progress.currentFrame}
+                          </span>
+                          <span>
+                            {job.progress.readbackMode === 'pbo-async' ? 'PBO Async' : 'Sync'} ·{' '}
+                            {job.progress.activeWorkers ?? 0} workers · depth{' '}
+                            {job.progress.pipelineDepth ?? 1}
+                          </span>
+                        </div>
+                      )}
                     </div>
                   )}
 
-                  {/* Explicit Error Phase & Reason */}
+                  {/* Explicit Error Phase, Worker, Frame & Reason */}
                   {job.status === 'Failed' && job.error && (
-                    <div className="p-2 rounded bg-rose-950/60 border border-rose-900/70 text-[11px] text-rose-200">
-                      <strong>Failed in {job.error.phase}:</strong> {job.error.reason}
+                    <div
+                      data-testid="render-job-error"
+                      className="p-2 rounded bg-rose-950/60 border border-rose-900/70 text-[11px] text-rose-200 flex flex-col gap-0.5"
+                    >
+                      <div>
+                        <strong>Failed in {job.error.phase}:</strong> {job.error.reason}
+                      </div>
+                      <div className="text-[10px] font-mono-tabular text-rose-300/80 flex flex-wrap gap-x-2">
+                        {job.error.workerName && <span>Worker: {job.error.workerName}</span>}
+                        {job.error.frameIndex != null && <span>Frame: #{job.error.frameIndex}</span>}
+                        {job.error.timestampSeconds != null && (
+                          <span>t={job.error.timestampSeconds.toFixed(3)}s</span>
+                        )}
+                        {job.error.elementId && <span>Target: {job.error.elementId}</span>}
+                      </div>
                     </div>
                   )}
 
-                  {/* Completed Output Preview + Download */}
+                  {/* Completed Output Preview + Real Measured Benchmark + Download */}
                   {job.status === 'Completed' && job.result && (
                     <div className="flex flex-col gap-2 pt-1 border-t border-slate-800/80">
                       <video
@@ -657,6 +805,25 @@ export const RenderStudioPanel: React.FC<RenderStudioPanelProps> = ({
                           Download .{job.result.format}
                         </a>
                       </div>
+                      {job.result.telemetry && (
+                        <div
+                          data-testid="render-job-telemetry"
+                          data-telemetry={JSON.stringify(job.result.telemetry)}
+                          className="text-[10px] font-mono-tabular text-slate-400 flex flex-wrap items-center justify-between gap-2"
+                        >
+                          <span>
+                            {(job.result.telemetry.totalMs / 1000).toFixed(2)}s wall ·{' '}
+                            {job.result.telemetry.avgFrameMs} ms/f ({job.result.telemetry.effectiveFps} f/s)
+                          </span>
+                          <span>
+                            {job.result.telemetry.readbackMode} · {job.result.telemetry.encoderMode} ·{' '}
+                            {job.result.telemetry.workerCount}w · PBO×{job.result.telemetry.pipelineDepth}
+                            {job.result.telemetry.peakHeapMB != null
+                              ? ` · ${job.result.telemetry.peakHeapMB} MB heap`
+                              : ''}
+                          </span>
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>

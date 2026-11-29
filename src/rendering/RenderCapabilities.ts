@@ -74,10 +74,21 @@ export function detectSystemCapabilities(
   const secureContext = typeof window !== 'undefined' ? Boolean(window.isSecureContext) : false;
   const webCodecsSupported = typeof VideoEncoder !== 'undefined';
   const videoFrameSupported = typeof VideoFrame !== 'undefined';
+  const workerSupported = typeof Worker !== 'undefined';
+  const sharedArrayBufferSupported = Boolean(
+    typeof window !== 'undefined' &&
+      window.crossOriginIsolated &&
+      typeof SharedArrayBuffer !== 'undefined'
+  );
+  const hardwareConcurrency =
+    typeof navigator !== 'undefined' && navigator.hardwareConcurrency
+      ? navigator.hardwareConcurrency
+      : 2;
 
   let maxTextureSize = 4096;
   let maxRenderbufferSize = 4096;
   let maxSamples = 4;
+  let pboAsyncSupported = false;
 
   if (renderer) {
     maxTextureSize = renderer.capabilities.maxTextureSize || 4096;
@@ -85,6 +96,15 @@ export function detectSystemCapabilities(
     const gl = renderer.getContext();
     if (gl) {
       maxRenderbufferSize = Number(gl.getParameter(gl.MAX_RENDERBUFFER_SIZE) || 4096);
+      if (
+        typeof WebGL2RenderingContext !== 'undefined' &&
+        gl instanceof WebGL2RenderingContext &&
+        typeof gl.fenceSync === 'function' &&
+        typeof gl.getBufferSubData === 'function' &&
+        typeof gl.PIXEL_PACK_BUFFER === 'number'
+      ) {
+        pboAsyncSupported = true;
+      }
     }
   }
 
@@ -92,6 +112,11 @@ export function detectSystemCapabilities(
     secureContext,
     webCodecsSupported,
     videoFrameSupported,
+    workerSupported,
+    workerWebCodecsSupported: workerSupported && webCodecsSupported && videoFrameSupported,
+    pboAsyncSupported,
+    sharedArrayBufferSupported,
+    hardwareConcurrency,
     maxTextureSize,
     maxRenderbufferSize,
     maxSamples,

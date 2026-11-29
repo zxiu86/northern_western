@@ -262,7 +262,7 @@ const villaDefinition: ElementModuleDefinition = {
     ambientMotion: false,
     hasAnimation: true,
     visibilityPolicy: 'cull-when-offscreen',
-    importance: 'medium',
+    importance: 'normal',
     boundingRadius: 8,
     durationSeconds: 1.6,
   },

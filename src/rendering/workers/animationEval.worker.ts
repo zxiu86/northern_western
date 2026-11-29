@@ -1,0 +1,94 @@
+import { ElementSummary, PlacementAssignment } from '../../api/APIContract';
+import { CinematicTourSpline } from '../../elements/shared/CinematicTourPlanner';
+import { computeElementShowcaseCamera, getFrameTimestampSeconds } from '../RenderTimeline';
+
+interface WorkerScope {
+  onmessage: ((ev: MessageEvent<AnimationEvalRequest>) => void) | null;
+  postMessage: (message: unknown, transfer?: Transferable[]) => void;
+}
+
+const workerSelf = self as unknown as WorkerScope;
+
+export interface AnimationEvalInitMessage {
+  type: 'init';
+  isCameraDirector: boolean;
+  elements: ElementSummary[];
+  targetPlacement: PlacementAssignment;
+  targetBoundingRadius: number;
+  directorSpeed: number;
+  tourDurationSeconds: number;
+  durationSeconds: number;
+  startOffsetSeconds: number;
+  fps: number;
+  totalFrames: number;
+}
+
+export type AnimationEvalRequest = AnimationEvalInitMessage | { type: 'dispose' };
+
+const STRIDE = 7; // posX, posY, posZ, targetX, targetY, targetZ, fov
+
+workerSelf.onmessage = (ev: MessageEvent<AnimationEvalRequest>) => {
+  const msg = ev.data;
+  if (msg.type === 'dispose') {
+    return;
+  }
+
+  try {
+    const startMs = performance.now();
+    const poses = new Float64Array(msg.totalFrames * STRIDE);
+
+    if (msg.isCameraDirector) {
+      const spline = new CinematicTourSpline(msg.elements);
+      const speed = msg.directorSpeed || 1;
+      const tourDur = Math.max(0.1, msg.tourDurationSeconds || 68);
+      for (let i = 0; i < msg.totalFrames; i++) {
+        const t = getFrameTimestampSeconds(i, msg.fps, msg.startOffsetSeconds);
+        const sample = spline.sampleAtTime(t * speed, tourDur);
+        const base = i * STRIDE;
+        poses[base] = sample.position.x;
+        poses[base + 1] = sample.position.y;
+        poses[base + 2] = sample.position.z;
+        poses[base + 3] = sample.target.x;
+        poses[base + 4] = sample.target.y;
+        poses[base + 5] = sample.target.z;
+        poses[base + 6] = sample.fov;
+      }
+    } else {
+      for (let i = 0; i < msg.totalFrames; i++) {
+        const t = getFrameTimestampSeconds(i, msg.fps, msg.startOffsetSeconds);
+        const pose = computeElementShowcaseCamera(
+          msg.targetPlacement,
+          t - msg.startOffsetSeconds,
+          msg.durationSeconds,
+          msg.targetBoundingRadius
+        );
+        const base = i * STRIDE;
+        poses[base] = pose.position.x;
+        poses[base + 1] = pose.position.y;
+        poses[base + 2] = pose.position.z;
+        poses[base + 3] = pose.target.x;
+        poses[base + 4] = pose.target.y;
+        poses[base + 5] = pose.target.z;
+        poses[base + 6] = pose.fov ?? 42;
+      }
+    }
+
+    workerSelf.postMessage(
+      {
+        type: 'ready',
+        posesBuffer: poses.buffer,
+        stride: STRIDE,
+        totalFrames: msg.totalFrames,
+        evalTimeMs: performance.now() - startMs,
+      },
+      [poses.buffer]
+    );
+  } catch (err) {
+    workerSelf.postMessage({
+      type: 'error',
+      workerName: 'AnimationEvalWorker',
+      message: err instanceof Error ? err.message : String(err),
+      stack: err instanceof Error ? err.stack : undefined,
+    });
+  }
+};

@@ -189,6 +189,8 @@ export class WorldScene {
 
   private frameId = 0;
   private disposed = false;
+  private offlineRenderBusy = false;
+  private userCameraDirty = false;
   private lastTickMs = performance.now();
   private elapsed = 0;
   private fpsFrames = 0;
@@ -260,6 +262,9 @@ export class WorldScene {
 
     this.camera = new THREE.PerspectiveCamera(46, width / height, 1.0, 5200);
     this.cameraController = new CameraController(this.camera, this.renderer.domElement, this.isSoftwareGl);
+    this.cameraController.controls.addEventListener('change', () => {
+      this.userCameraDirty = true;
+    });
 
     // Coherent Global Sun + Sky Hemisphere + Soft Fill Rig covering full 2 km² world evenly
     this.hemiLight = new THREE.HemisphereLight(
@@ -546,6 +551,14 @@ export class WorldScene {
     return this.nightFactor;
   }
 
+  public setOfflineRenderBusy(busy: boolean): void {
+    this.offlineRenderBusy = busy;
+    if (!busy) {
+      this.userCameraDirty = true;
+      this.lastTickMs = performance.now();
+    }
+  }
+
   public highlightElement(elementId: string | null): void {
     this.highlightedElementId = elementId;
     if (!elementId) {
@@ -656,6 +669,13 @@ export class WorldScene {
         this.frameId = window.setTimeout(tick, 250);
         return;
       }
+
+      if (this.offlineRenderBusy && !this.userCameraDirty) {
+        this.lastTickMs = performance.now();
+        this.frameId = window.setTimeout(tick, 180);
+        return;
+      }
+      this.userCameraDirty = false;
 
       const now = performance.now();
       const rawDelta = Math.max((now - this.lastTickMs) / 1000, 0.001);

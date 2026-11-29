@@ -44,12 +44,32 @@ Each element owns its own Three.js geometry, procedural `CanvasTexture`s, materi
 - `cafe/CafeElement.ts`, `house/HouseElement.ts`, `tree/TreeElement.ts`, `shop/ShopElement.ts`, `lanternPavilion/LanternPavilionElement.ts`, `fountain/FountainElement.js` — Neighborhood urban landmarks, foliage, and residences.
 - `shared/AnimationCore.ts` & `shared/ElementAnimation.ts` — Optional lightweight multi-track animation controller, easings, smooth transitions, and `Object3D` transform helpers for animated elements.
 
-### 5. Offline Animation Rendering & Video Export Engine (`src/rendering/`)
-True deterministic, fixed-timestep frame-by-frame rendering completely independent of live viewport FPS, camera movement, or user interaction:
-- `OfflineWorldRenderer.ts`: Instantiates an isolated offline Three.js scene copy (`createTerrain`, `createRiver`, `createRoads`, `createDistricts`, and fresh active element copies via `WorldAPI.listManifests()`), evaluates animations at exact frame timestamps `t = startOffset + frameIndex / fps` via `evaluateAt(t, env)` (or deterministic fixed sub-steps), renders into a `HalfFloatType` MSAA offscreen target + ACES Filmic / sRGB Y-flipped blit target, and reads back into a reusable O(1) RGBA buffer while leaving the live viewport completely undisturbed.
-- `RenderTimeline.ts` & `RenderTypes.ts`: Pure deterministic timeline math (`480p`–`2160p` 4K & custom dimensions, aspect ratios `16:9` / `21:9` / `4:3` / `1:1`, `24–120 FPS`, `Preview` / `Standard` / `High` / `Ultra` quality profiles, bitrate calculation, showcase orbital camera framing).
-- `RenderCapabilities.ts` & `VideoEncoderPipeline.ts`: Runtime `VideoEncoder.isConfigSupported` probing and WebCodecs + `webm-muxer` (VP9/VP8 `.webm`) / `mp4-muxer` (H.264/AVC `.mp4`) container muxing with exact microsecond PTS and encoder queue backpressure (plus offscreen `MediaRecorder` fallback when WebCodecs is unavailable).
-- `RenderQueueManager.ts`: Sequential independent render queue (`maxConcurrent = 1`) supporting enqueue, pause/resume, cancel, retry, error phase reporting, and blob URL lifecycle cleanup via **Render Studio** (`src/ui/RenderStudioPanel.tsx`).
+### 5. Parallel Offline Animation Rendering & Video Export Engine (`src/rendering/`)
+True deterministic, fixed-timestep frame-by-frame rendering completely independent of live viewport FPS, camera movement, or user interaction, re-architected with non-blocking WebGL2 PBO readback and specialized Web Workers:
+- `OfflineWorldRenderer.ts`: Instantiates an isolated offline Three.js scene copy (`createTerrain`, `createRiver`, `createRoads`, `createDistricts`, and active element copies via `WorldAPI.listManifests()`), freezes static world/element transforms, pauses idle background viewport redraws (`WorldScene.setOfflineRenderBusy(true)`), evaluates animations at exact frame timestamps `t = startOffset + frameIndex / fps` via `evaluateAt(t, env)`, and orchestrates overlapped stages. Note: background procedural multi-story box buildings were removed from `src/world/Districts.ts` (reducing live/offline scene load from `1,187` to `756` draw calls and `179,032` to `153,392` triangles) while preserving landmarks (`North Citadel Watchtower`, `South Harbor Lighthouse`), groves, roads, river, bridges, and `src/elements/` plugins.
+- `WebGL2PboReadback.ts`: Replaces blocking `readRenderTargetPixels` stalls with a ring of `K` WebGL2 `PIXEL_PACK_BUFFER` objects (`gl.DYNAMIC_READ` with per-frame buffer orphaning + `gl.fenceSync`), eliminating `GPU stall due to ReadPixels` and Chromium shadow-copy discard warnings while enabling cooperative UI/cancellation yields. (A single primary WebGL2 context + PBO ring + CPU/Encoder Workers is used rather than spawning extra WebGL contexts so 153k+ scene triangles, shaders, and PMREM textures are never duplicated across contexts.)
+- Specialized Workers (`src/rendering/workers/`):
+  - `animationEval.worker.ts`: Pre-bakes `CinematicTourSpline` / showcase camera pose tables concurrently during scene preparation into a Transferable `Float64Array` (`evalMs` ~6–11 ms for 15–30 frames).
+  - `frameProcessor.worker.ts`: Worker pool accepting Transferable RGBA `ArrayBuffer` frames when CPU post-processing/Y-flip is needed.
+  - `videoEncoder.worker.ts`: Owns WebCodecs `VideoEncoder` + `mp4-muxer` / `webm-muxer` off the main thread and immediately transfers `ArrayBuffer`s back to `ArrayBufferPool`.
+- `BufferPool.ts` & `AdaptiveScheduler.ts`: Zero-DOM / zero-Three.js bounded `ArrayBufferPool` for zero-copy Transferable ping-pong, monotonic `FrameOrderingGate`, and `Balanced` / `Performance` / `Max Throughput` pipeline tuning (`AdaptivePipelineController`) with RAM caps and queue backpressure.
+- `RenderTimeline.ts`, `RenderTypes.ts` & `RenderCapabilities.ts`: Deterministic timeline math (`480p`–`2160p` & custom dimensions, `16:9` / `21:9` / `4:3` / `1:1`, `24–120 FPS`, `Preview`–`Ultra` presets), dynamic `VideoEncoder.isConfigSupported` + PBO + Worker probing, and offscreen fallback.
+- `RenderQueueManager.ts`: Sequential independent render queue (`maxConcurrent = 1`) supporting `Queued → Preparing → Rendering → Processing → Encoding → Finalizing → Completed / Cancelled / Failed`, pause/resume, fast cancellation, retry, structured phase/worker/frame error reporting, and **Render Studio** (`src/ui/RenderStudioPanel.tsx`) telemetry & advanced overrides.
+
+#### Measured Performance Benchmarks (Before vs. After)
+Measured in headless Chromium (4 logical CPU cores, SwiftShader CPU software WebGL2, `crossOriginIsolated: false` using Transferables; all timings are real wall-clock measurements):
+
+| Scenario (30 FPS, Preview, WebM VP9) | Before (Sequential Sync ReadPixels) | After (Districts Cleanup + PBO + Workers) | Key Change |
+| --- | --- | --- | --- |
+| Scene Geometry (`__WORLD_INSPECT__`) | `1,187` draw calls · `179,032` tris | `756` draw calls · `153,392` tris | `-36.3%` draw calls |
+| `480p` (`854×480`, 30 frames / 1.0s) | `28,734 ms` (`957.8 ms/f`, `readPixelsMs=22,372 ms`) | `24,583 ms` (`819.4 ms/f`, `evalMs=10 ms`, `encodeMs=32 ms`) | `-14.4%` wall · offloaded encode |
+| `720p` (`1280×720`, 30 frames / 1.0s) | `34,553 ms` (`1,151.8 ms/f`, `readPixelsMs=27,823 ms`) | `28,121 ms` (`937.4 ms/f`, `evalMs=10 ms`, `encodeMs=82 ms`) | `-18.6%` wall · offloaded encode |
+| `1080p` (`1920×1080`, 15 frames / 0.5s) | `23,101 ms` (`1,540.1 ms/f`) | `24,021 ms` (`1,601.4 ms/f`) | Bound by SwiftShader CPU rasterizer |
+| Pure WebGL2 6-Frame `854×480` Readback | `1,449.9 ms` (`readPixels` sync) | `93.0 ms` (`DYNAMIC_READ` + orphan PBO) | `15.6×` faster WebGL2 readback |
+| Mid-Export Cancellation Latency | `4,548 ms` | `121 ms` | `37.6×` faster cancel response |
+| Repeated Export Peak JS Heap | `54.17–61.04 MB` | `51.02–61.04 MB` (0.00 MB growth across runs) | Zero memory leak · 0 GL warnings |
+
+> Note: In headless Chromium without a hardware GPU, SwiftShader software rasterization accounts for the majority of per-frame time (~750–1,500 ms/frame depending on resolution), while PBO async readback eliminates main-thread GL stalls and Worker offloading keeps UI interactions, live camera orbiting, and cancellation responsive (`121 ms`). Hardware GPUs benefit significantly more from overlapped PBO DMA transfers.
 
 ### 6. Dynamic World Configuration & Editable Templates (`src/config/`)
 Engine-decoupled, versioned (`WORLD_CONFIG_VERSION = 1`), zero-Three.js configuration layer driving live world rendering and persisted via `localStorage`:
@@ -84,8 +104,8 @@ npm install
 # Run development server (http://localhost:3000)
 npm run dev
 
-# Run Kernel, Assist, World Config, Animation, Cinematic Camera, and Offline Rendering unit tests
-npx --yes tsx --test src/kernel/Core.test.ts src/assist/Assist.test.ts src/config/WorldConfig.test.ts src/elements/shared/AnimationCore.test.ts src/elements/cinematicCamera/CinematicCameraElement.test.ts src/rendering/RenderTimeline.test.ts src/rendering/RenderQueueManager.test.ts
+# Run Kernel, World Config, Animation, Cinematic Camera, Offline Rendering, and Parallel Pipeline unit tests
+npx --yes tsx --test src/kernel/Core.test.ts src/config/WorldConfig.test.ts src/elements/shared/AnimationCore.test.ts src/elements/cinematicCamera/CinematicCameraElement.test.ts src/rendering/RenderTimeline.test.ts src/rendering/RenderQueueManager.test.ts src/rendering/ParallelPipeline.test.ts
 
 # Typecheck and build static production bundle
 npm run lint

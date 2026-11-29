@@ -22,49 +22,6 @@ export interface DistrictsBuildResult {
   dispose: () => void;
 }
 
-function createBuildingFacadeTexture(maxAnisotropy: number): THREE.CanvasTexture {
-  const size = 256;
-  const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext('2d');
-  if (ctx) {
-    ctx.fillStyle = '#e6e8e3';
-    ctx.fillRect(0, 0, size, size);
-
-    // Subtle horizontal floor bands
-    ctx.fillStyle = 'rgba(110, 120, 118, 0.14)';
-    for (let y = 0; y < size; y += 42) {
-      ctx.fillRect(0, y, size, 4);
-    }
-
-    // Crisp architectural window grid
-    const cols = 5;
-    const rows = 4;
-    const padX = 16;
-    const padY = 18;
-    const cellW = (size - padX * 2) / cols;
-    const cellH = (size - padY * 2) / rows;
-    for (let r = 0; r < rows; r++) {
-      for (let c = 0; c < cols; c++) {
-        const wx = padX + c * cellW + 7;
-        const wy = padY + r * cellH + 8;
-        ctx.fillStyle = '#334155';
-        ctx.fillRect(wx, wy, cellW - 14, cellH - 18);
-        ctx.fillStyle = 'rgba(148, 197, 232, 0.35)';
-        ctx.fillRect(wx + 2, wy + 2, cellW - 18, (cellH - 22) * 0.48);
-      }
-    }
-  }
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.anisotropy = maxAnisotropy;
-  tex.needsUpdate = true;
-  return tex;
-}
-
 function isNearRoadWaterOrInfra(
   x: number,
   z: number,
@@ -111,11 +68,10 @@ function isNearRoadWaterOrInfra(
 }
 
 /**
- * Renders regional skyline landmarks, textured composite background city buildings
- * across all 8 neighborhoods' open blocks, and dense multi-tier instanced groves
- * without overlapping roads, river, bridges, checkpoints, or Core placement slots.
+ * Renders regional skyline landmarks and dense multi-tier instanced groves
+ * across open terrain without overlapping roads, river, bridges, checkpoints, or Core placement slots.
  */
-export function createDistricts(maxAnisotropy = 4): DistrictsBuildResult {
+export function createDistricts(_maxAnisotropy = 4): DistrictsBuildResult {
   const group = new THREE.Group();
   group.name = 'world-districts';
 
@@ -176,115 +132,6 @@ export function createDistricts(maxAnisotropy = 4): DistrictsBuildResult {
     { x: lhX, z: lhZ },
   ];
 
-  // 2. Textured Composite Instanced Buildings distributed across ALL 8 neighborhoods' non-slot blocks
-  const bldgSpots: Array<{ x: number; z: number; w: number; h: number; d: number; yaw: number; north: boolean }> = [];
-  for (let i = 0; i < 1600 && bldgSpots.length < 230; i++) {
-    const hx = ((Math.sin(i * 41.321 + 0.5) * 32917.43) % 1 + 1) % 1;
-    const hz = ((Math.sin(i * 93.713 + 2.3) * 19483.71) % 1 + 1) % 1;
-    const bx = (hx * 2 - 1) * (WORLD_DIMENSIONS.playableHalfWidth - 52);
-    const bz = (hz * 2 - 1) * (WORLD_DIMENSIONS.playableHalfDepth - 48);
-
-    if (isNearRoadWaterOrInfra(bx, bz, 12.0, 15, allSlots, landmarks)) {
-      continue;
-    }
-
-    let overlap = false;
-    for (const prev of bldgSpots) {
-      if (Math.hypot(bx - prev.x, bz - prev.z) < 23) {
-        overlap = true;
-        break;
-      }
-    }
-    if (overlap) continue;
-
-    const north = bz < getRiverCenterZ(bx);
-    bldgSpots.push({
-      x: bx,
-      z: bz,
-      w: 8.6 + (i % 4) * 2.4,
-      h: north ? 6.6 + (i % 5) * 2.1 : 5.6 + (i % 4) * 2.0,
-      d: 8.0 + ((i * 3) % 4) * 2.2,
-      yaw: ((i % 7) - 3) * 0.14,
-      north,
-    });
-  }
-
-  const facadeTex = createBuildingFacadeTexture(maxAnisotropy);
-  if (bldgSpots.length > 0) {
-    const bldgBodyGeo = new THREE.BoxGeometry(1, 1, 1);
-    const bldgCorniceGeo = new THREE.BoxGeometry(1.07, 0.35, 1.07);
-    const bldgRoofGeo = new THREE.BoxGeometry(0.94, 0.85, 0.94);
-
-    const bldgMat = new THREE.MeshStandardMaterial({
-      color: '#ffffff',
-      map: facadeTex,
-      roughness: 0.86,
-      metalness: 0.03,
-      envMapIntensity: 0.22,
-    });
-    const corniceMat = new THREE.MeshStandardMaterial({
-      color: '#c7cdc5',
-      roughness: 0.88,
-      envMapIntensity: 0.18,
-    });
-    const bldgRoofMat = new THREE.MeshStandardMaterial({
-      color: '#ffffff',
-      roughness: 0.8,
-      metalness: 0.05,
-      envMapIntensity: 0.22,
-    });
-    geos.push(bldgBodyGeo, bldgCorniceGeo, bldgRoofGeo);
-    mats.push(bldgMat, corniceMat, bldgRoofMat);
-
-    const bodies = new THREE.InstancedMesh(bldgBodyGeo, bldgMat, bldgSpots.length);
-    const cornices = new THREE.InstancedMesh(bldgCorniceGeo, corniceMat, bldgSpots.length);
-    const roofs = new THREE.InstancedMesh(bldgRoofGeo, bldgRoofMat, bldgSpots.length);
-    const dummy = new THREE.Object3D();
-    const wallTint = new THREE.Color();
-    const roofTint = new THREE.Color();
-    const northWalls = ['#c7cec6', '#b8c3bd', '#d2d4ca', '#aeb9b4'];
-    const southWalls = ['#d6d7c9', '#c8d1c2', '#ded8c8', '#bfc9be'];
-    const northRoofs = ['#415362', '#3a4a45', '#4e5d6a'];
-    const southRoofs = ['#4e6357', '#6c5142', '#3f525e'];
-
-    bldgSpots.forEach((b, idx) => {
-      const gy = Core.geography.getGroundHeightAt(b.x, b.z);
-      dummy.position.set(b.x, gy + b.h * 0.5, b.z);
-      dummy.rotation.set(0, b.yaw, 0);
-      dummy.scale.set(b.w, b.h, b.d);
-      dummy.updateMatrix();
-      bodies.setMatrixAt(idx, dummy.matrix);
-
-      dummy.position.set(b.x, gy + b.h + 0.16, b.z);
-      dummy.scale.set(b.w, 1, b.d);
-      dummy.updateMatrix();
-      cornices.setMatrixAt(idx, dummy.matrix);
-
-      dummy.position.set(b.x, gy + b.h + 0.72, b.z);
-      dummy.scale.set(b.w, 1, b.d);
-      dummy.updateMatrix();
-      roofs.setMatrixAt(idx, dummy.matrix);
-
-      wallTint.set(b.north ? northWalls[idx % northWalls.length] : southWalls[idx % southWalls.length]);
-      roofTint.set(b.north ? northRoofs[idx % northRoofs.length] : southRoofs[idx % southRoofs.length]);
-      bodies.setColorAt(idx, wallTint);
-      roofs.setColorAt(idx, roofTint);
-    });
-
-    bodies.instanceMatrix.needsUpdate = true;
-    cornices.instanceMatrix.needsUpdate = true;
-    roofs.instanceMatrix.needsUpdate = true;
-    if (bodies.instanceColor) bodies.instanceColor.needsUpdate = true;
-    if (roofs.instanceColor) roofs.instanceColor.needsUpdate = true;
-    bodies.computeBoundingSphere();
-    cornices.computeBoundingSphere();
-    roofs.computeBoundingSphere();
-    bodies.castShadow = true;
-    bodies.receiveShadow = true;
-    roofs.castShadow = true;
-    group.add(bodies, cornices, roofs);
-  }
-
   // 4. Multi-Tier Natural Groves across green neighborhoods, parks, riverbanks & outer hills
   const trunkGeo = new THREE.CylinderGeometry(0.36, 0.58, 4.2, 6);
   const lowerCanopyGeo = new THREE.DodecahedronGeometry(2.6, 0);
@@ -302,15 +149,6 @@ export function createDistricts(maxAnisotropy = 4): DistrictsBuildResult {
     const tz = (hz * 2 - 1) * (WORLD_DIMENSIONS.playableHalfDepth + 95);
 
     if (isNearRoadWaterOrInfra(tx, tz, 8.5, 10.5, allSlots, landmarks)) continue;
-
-    let closeBldg = false;
-    for (const b of bldgSpots) {
-      if (Math.hypot(tx - b.x, tz - b.z) < 12) {
-        closeBldg = true;
-        break;
-      }
-    }
-    if (closeBldg) continue;
 
     treeSpots.push([tx, tz]);
   }
@@ -420,7 +258,6 @@ export function createDistricts(maxAnisotropy = 4): DistrictsBuildResult {
       beaconMat.emissiveIntensity = 0.45 + nightFactor * 2.1 + Math.sin(elapsedSeconds * 2.2) * 0.25;
     },
     dispose: () => {
-      facadeTex.dispose();
       geos.forEach((g) => g.dispose());
       mats.forEach((m) => m.dispose());
     },

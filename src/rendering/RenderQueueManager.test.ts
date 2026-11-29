@@ -149,3 +149,62 @@ test('RenderQueueManager supports pause/resume, clean cancellation, and phase-ta
 
   queue.dispose();
 });
+
+test('RenderQueueManager maps Frame Processing -> Processing, Finalization -> Finalizing, and preserves rich error context', async () => {
+  const queue = new RenderQueueManager(() => {});
+  const seenStatuses: string[] = [];
+
+  queue.subscribe((jobs) => {
+    const first = jobs[0];
+    if (first && !seenStatuses.includes(first.status)) {
+      seenStatuses.push(first.status);
+    }
+  });
+
+  queue.setExecutor(async (_settings, controls, onProgress) => {
+    onProgress({
+      phase: 'Frame Processing',
+      currentFrame: 2,
+      totalFrames: 4,
+      percentage: 50,
+      elapsedSeconds: 0.01,
+      estimatedRemainingSeconds: 0.01,
+      renderSpeedFps: 200,
+      encodedBytes: 0,
+    });
+    await new Promise<void>((r) => setTimeout(r, 5));
+    onProgress({
+      phase: 'Finalization',
+      currentFrame: 4,
+      totalFrames: 4,
+      percentage: 98,
+      elapsedSeconds: 0.02,
+      estimatedRemainingSeconds: 0,
+      renderSpeedFps: 200,
+      encodedBytes: 1024,
+    });
+    throw new RenderPhaseError('Encoding', 'Encoder worker rejected frame', {
+      jobId: controls.jobId,
+      workerName: 'VideoEncoderWorker',
+      frameIndex: 3,
+      timestampSeconds: 0.125,
+      elementId: 'cafe-01',
+      filename: 'cafe-clip.webm',
+    });
+  });
+
+  const job = queue.enqueue(makeSettings());
+  await new Promise<void>((r) => setTimeout(r, 40));
+
+  const done = queue.getJob(job.id)!;
+  assert.ok(seenStatuses.includes('Processing'));
+  assert.ok(seenStatuses.includes('Finalizing'));
+  assert.equal(done.status, 'Failed');
+  assert.equal(done.error?.workerName, 'VideoEncoderWorker');
+  assert.equal(done.error?.frameIndex, 3);
+  assert.equal(done.error?.timestampSeconds, 0.125);
+  assert.equal(done.error?.elementId, 'cafe-01');
+  assert.equal(done.error?.filename, 'cafe-clip.webm');
+
+  queue.dispose();
+});
