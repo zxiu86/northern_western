@@ -277,6 +277,19 @@ export class WorldCore implements CoreReceiver {
     return this.registry.listSummaries();
   }
 
+  public getManifest(elementId: string): ElementManifest | undefined {
+    const rec = this.registry.get(elementId);
+    return rec ? { ...rec.manifest } : undefined;
+  }
+
+  public listManifests(): ElementManifest[] {
+    const manifests: ElementManifest[] = [];
+    for (const rec of this.registry.values()) {
+      manifests.push({ ...rec.manifest });
+    }
+    return manifests;
+  }
+
   public getGeography(): GeographySnapshot {
     return this.geography.getSnapshot(this.placement.getOccupancyCounts());
   }

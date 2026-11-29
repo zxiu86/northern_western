@@ -192,6 +192,10 @@ function normalizeFactory(def: ElementModuleDefinition, filename: string): Eleme
           typeof def.update === 'function'
             ? (dt, elapsed, env) => def.update!(dt, elapsed, env)
             : undefined,
+        evaluateAt:
+          typeof def.evaluateAt === 'function'
+            ? (timeSeconds, env) => def.evaluateAt!(timeSeconds, env)
+            : undefined,
         onVisibilityChange:
           typeof def.onVisibilityChange === 'function'
             ? (visible) => def.onVisibilityChange!(visible)

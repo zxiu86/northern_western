@@ -323,6 +323,46 @@ export function createCinematicCameraElement(manifest: ElementManifest): Element
       elementCtx.camera?.setPose(manifest.id, currentPose);
     },
 
+    evaluateAt(timeSeconds: number, env: EnvironmentUpdateState): void {
+      if (tracker.isDisposed() || !elementCtx) return;
+      const t = Math.max(0, timeSeconds);
+      localDroneClock = t;
+
+      if (beaconMat) {
+        const pulse = 0.55 + 0.45 * Math.sin(t * 3.4);
+        beaconMat.emissiveIntensity = 0.65 + pulse * (0.6 + env.nightFactor * 1.3);
+      }
+
+      if (dronePivot) {
+        dronePivot.position.y = 2.25 + Math.sin(t * 2.1) * 0.16;
+        dronePivot.rotation.y = t * 0.65;
+        for (const r of rotorMeshes) {
+          r.rotation.y = t * 18;
+        }
+      }
+
+      if (!spline) {
+        spline = new CinematicTourSpline(WorldAPI.listElements());
+      }
+
+      const speed = elementCtx.animation.speed ?? 1;
+      const sample = spline.sampleAtTime(t * speed, TOUR_DURATION_SECONDS);
+      currentPose.position.x = sample.position.x;
+      currentPose.position.y = sample.position.y;
+      currentPose.position.z = sample.position.z;
+      currentPose.target.x = sample.target.x;
+      currentPose.target.y = sample.target.y;
+      currentPose.target.z = sample.target.z;
+      currentPose.fov = sample.fov;
+
+      if (elementCtx.camera) {
+        if (!elementCtx.camera.isOwner(manifest.id)) {
+          elementCtx.camera.acquire(manifest.id);
+        }
+        elementCtx.camera.setPose(manifest.id, currentPose);
+      }
+    },
+
     onInteract(action: string): void {
       if (tracker.isDisposed()) return;
       if (action === 'play' || action === 'resume') {
@@ -395,6 +435,7 @@ const cinematicCameraDefinition: ElementModuleDefinition = {
     visibilityPolicy: 'always-active',
     importance: 'critical',
     boundingRadius: 3,
+    durationSeconds: TOUR_DURATION_SECONDS,
   },
   interaction: {
     selectable: true,

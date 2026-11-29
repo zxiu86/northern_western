@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Crosshair, PauseCircle, PlayCircle, Search, Trash2 } from 'lucide-react';
+import { Clapperboard, Crosshair, PauseCircle, PlayCircle, Search, Trash2 } from 'lucide-react';
 import { ElementSummary, NeighborhoodInfo, RegionId } from '../api/APIContract';
 
 interface ElementPanelProps {
@@ -8,6 +8,7 @@ interface ElementPanelProps {
   selectedElementId: string | null;
   onSelectElement: (element: ElementSummary) => void;
   onFocusElement: (element: ElementSummary) => void;
+  onExportAnimation?: (element: ElementSummary) => void;
   onDisableElement: (elementId: string) => void;
   onEnableElement: (elementId: string) => void;
   onRemoveElement: (elementId: string) => void;
@@ -19,6 +20,7 @@ export const ElementPanel: React.FC<ElementPanelProps> = ({
   selectedElementId,
   onSelectElement,
   onFocusElement,
+  onExportAnimation,
   onDisableElement,
   onEnableElement,
   onRemoveElement,
@@ -142,6 +144,19 @@ export const ElementPanel: React.FC<ElementPanelProps> = ({
                 </button>
 
                 <div className="flex items-center gap-1.5 shrink-0">
+                  {onExportAnimation &&
+                    el.active &&
+                    (el.animation?.hasAnimation === true || el.interaction?.isCameraDirector === true) && (
+                      <button
+                        type="button"
+                        onClick={() => onExportAnimation(el)}
+                        aria-label={`Export animation for ${el.name}`}
+                        className="h-9 px-2.5 rounded-md bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-200 text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
+                      >
+                        <Clapperboard className="w-3.5 h-3.5" />
+                        Export
+                      </button>
+                    )}
                   <button
                     type="button"
                     onClick={() => onFocusElement(el)}

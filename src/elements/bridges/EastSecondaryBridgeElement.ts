@@ -281,6 +281,10 @@ export function createEastSecondaryBridgeElement(manifest: ElementManifest): Ele
     },
 
     update(_dt: number, _elapsed: number, env: EnvironmentUpdateState): void {
+      this.evaluateAt?.(0, env);
+    },
+
+    evaluateAt(_timeSeconds: number, env: EnvironmentUpdateState): void {
       if (tracker.isDisposed()) return;
       if (lampMat) {
         lampMat.emissiveIntensity = 0.28 + env.nightFactor * 2.1;

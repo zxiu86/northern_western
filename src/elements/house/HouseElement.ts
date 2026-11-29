@@ -161,6 +161,10 @@ export function createHouseElement(manifest: ElementManifest): ElementInstance {
     },
 
     update(_deltaSeconds: number, _elapsedSeconds: number, env: EnvironmentUpdateState): void {
+      this.evaluateAt?.(0, env);
+    },
+
+    evaluateAt(_timeSeconds: number, env: EnvironmentUpdateState): void {
       if (tracker.isDisposed()) return;
       if (windowMat) {
         windowMat.emissiveIntensity = 0.22 + env.nightFactor * 1.25;

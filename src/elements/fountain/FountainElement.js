@@ -26,6 +26,7 @@ export default {
     visibilityPolicy: 'cull-when-offscreen',
     importance: 'normal',
     boundingRadius: 6,
+    durationSeconds: 6,
   },
 
   create(manifest) {
@@ -147,10 +148,17 @@ export default {
       update(deltaSeconds, _elapsedSeconds, env) {
         if (tracker.isDisposed()) return;
         localTime += deltaSeconds;
+        this.evaluateAt(localTime, env);
+      },
+
+      evaluateAt(timeSeconds, env) {
+        if (tracker.isDisposed()) return;
+        const t = Math.max(0, timeSeconds);
+        localTime = t;
         if (waterJet) {
-          const pulse = 0.9 + Math.sin(localTime * 4.2) * 0.14;
+          const pulse = 0.9 + Math.sin(t * 4.2) * 0.14;
           waterJet.scale.set(1, pulse, 1);
-          waterJet.rotation.y = localTime * 0.8;
+          waterJet.rotation.y = t * 0.8;
         }
         if (waterMat) {
           waterMat.emissiveIntensity = 0.2 + env.nightFactor * 0.55;

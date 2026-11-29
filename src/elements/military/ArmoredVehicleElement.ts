@@ -252,9 +252,16 @@ export function createArmoredVehicleElement(manifest: ElementManifest): ElementI
     update(dt: number, _elapsed: number, env: EnvironmentUpdateState): void {
       if (tracker.isDisposed()) return;
       localTime += dt;
+      this.evaluateAt?.(localTime, env);
+    },
+
+    evaluateAt(timeSeconds: number, env: EnvironmentUpdateState): void {
+      if (tracker.isDisposed()) return;
+      const t = Math.max(0, timeSeconds);
+      localTime = t;
       if (turretPivot) {
         const phase = manifest.id.length * 0.9;
-        turretPivot.rotation.y = Math.sin(localTime * 0.42 + phase) * 0.24;
+        turretPivot.rotation.y = Math.sin(t * 0.42 + phase) * 0.24;
       }
       if (headlightMat) {
         headlightMat.emissiveIntensity = 0.35 + env.nightFactor * 1.9;
@@ -263,7 +270,7 @@ export function createArmoredVehicleElement(manifest: ElementManifest): ElementI
         taillightMat.emissiveIntensity = 0.3 + env.nightFactor * 1.3;
       }
       if (beaconMat) {
-        const pulse = 0.5 + 0.5 * Math.sin(localTime * 4.5 + manifest.id.length);
+        const pulse = 0.5 + 0.5 * Math.sin(t * 4.5 + manifest.id.length);
         beaconMat.emissiveIntensity = 0.25 + pulse * (0.7 + env.nightFactor * 1.1);
       }
     },
@@ -315,6 +322,7 @@ const armoredVehicleDefinition: ElementModuleDefinition = {
     visibilityPolicy: 'cull-when-offscreen',
     importance: 'normal',
     boundingRadius: 8,
+    durationSeconds: 10,
   },
   create: createArmoredVehicleElement,
 };

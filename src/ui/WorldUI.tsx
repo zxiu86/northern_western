@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   ChevronDown,
   ChevronUp,
+  Clapperboard,
   Compass,
   Crosshair,
   Film,
@@ -29,13 +30,19 @@ import {
   DiscoveredPluginDescriptor,
   FollowerRecord,
 } from '../assist/Assist';
+import {
+  RenderJob,
+  RenderSettings,
+  RenderSystemCapabilities,
+} from '../rendering/RenderTypes';
 import { WorldPerformanceMetrics } from '../world/WorldScene';
 import { AssistPanel } from './AssistPanel';
 import { ElementPanel } from './ElementPanel';
 import { ErrorPanel } from './ErrorPanel';
+import { RenderStudioPanel } from './RenderStudioPanel';
 import { SettingsPanel } from './SettingsPanel';
 
-type DockTab = 'explore' | 'elements' | 'assist' | 'diagnostics' | 'settings';
+type DockTab = 'explore' | 'elements' | 'render' | 'assist' | 'diagnostics' | 'settings';
 
 interface WorldUIProps {
   snapshot: WorldSnapshot;
@@ -48,6 +55,8 @@ interface WorldUIProps {
   showBridgeZones: boolean;
   hasCameraDirector: boolean;
   cinematicActive: boolean;
+  renderJobs: RenderJob[];
+  systemCapabilities: RenderSystemCapabilities | null;
   onToggleCinematicTour: () => void;
   onInteractElement: (elementId: string, action: string) => void;
   onToggleNight: (night: boolean) => void;
@@ -67,6 +76,14 @@ interface WorldUIProps {
   onTestBridgeRejection: () => SubmissionReceipt;
   onTestMismatchRejection: () => SubmissionReceipt;
   onClearErrors: () => void;
+  onEnqueueRender: (settings: RenderSettings) => void;
+  onPauseRender: (jobId: string) => void;
+  onResumeRender: (jobId: string) => void;
+  onCancelRender: (jobId: string) => void;
+  onRetryRender: (jobId: string) => void;
+  onRemoveRender: (jobId: string) => void;
+  onClearFinishedRenders: () => void;
+  isRenderPaused: (jobId: string) => boolean;
 }
 
 export const WorldUI: React.FC<WorldUIProps> = ({
@@ -80,6 +97,8 @@ export const WorldUI: React.FC<WorldUIProps> = ({
   showBridgeZones,
   hasCameraDirector,
   cinematicActive,
+  renderJobs,
+  systemCapabilities,
   onToggleCinematicTour,
   onInteractElement,
   onToggleNight,
@@ -99,10 +118,25 @@ export const WorldUI: React.FC<WorldUIProps> = ({
   onTestBridgeRejection,
   onTestMismatchRejection,
   onClearErrors,
+  onEnqueueRender,
+  onPauseRender,
+  onResumeRender,
+  onCancelRender,
+  onRetryRender,
+  onRemoveRender,
+  onClearFinishedRenders,
+  isRenderPaused,
 }) => {
   const [dockOpen, setDockOpen] = useState(true);
   const [activeTab, setActiveTab] = useState<DockTab>('explore');
   const [exploreRegion, setExploreRegion] = useState<'all' | RegionId>('all');
+  const [preselectedRenderId, setPreselectedRenderId] = useState<string | null>(null);
+
+  const openRenderForElement = (el: ElementSummary) => {
+    setPreselectedRenderId(el.id);
+    setActiveTab('render');
+    setDockOpen(true);
+  };
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -210,7 +244,7 @@ export const WorldUI: React.FC<WorldUIProps> = ({
         {selectedElement && (
           <div
             data-testid="selected-element-inspector"
-            className="pointer-events-auto w-[min(940px,96vw)] px-3.5 py-2.5 rounded-xl bg-slate-900/95 border border-amber-500/50 shadow-xl flex flex-wrap items-center justify-between gap-3"
+            className="pointer-events-auto w-[min(1040px,96vw)] px-3.5 py-2.5 rounded-xl bg-slate-900/95 border border-amber-500/50 shadow-xl flex flex-wrap items-center justify-between gap-3"
           >
             <div className="min-w-0">
               <div className="flex items-center gap-2">
@@ -238,6 +272,18 @@ export const WorldUI: React.FC<WorldUIProps> = ({
                     {act.label}
                   </button>
                 ))}
+              {selectedElement.active &&
+                (selectedElement.animation?.hasAnimation === true ||
+                  selectedElement.interaction?.isCameraDirector === true) && (
+                  <button
+                    type="button"
+                    onClick={() => openRenderForElement(selectedElement)}
+                    className="h-9 px-3 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/50 text-amber-200 text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
+                  >
+                    <Clapperboard className="w-3.5 h-3.5" />
+                    Export Video
+                  </button>
+                )}
               <button
                 type="button"
                 onClick={() => onFocusElement(selectedElement)}
@@ -288,7 +334,7 @@ export const WorldUI: React.FC<WorldUIProps> = ({
         {dockOpen && (
           <section
             aria-label="World Management Dock"
-            className="pointer-events-auto w-[min(940px,96vw)] rounded-2xl bg-slate-900/95 border border-slate-700/80 shadow-2xl overflow-hidden"
+            className="pointer-events-auto w-[min(1040px,96vw)] rounded-2xl bg-slate-900/95 border border-slate-700/80 shadow-2xl overflow-hidden"
           >
             {/* Dock Navigation Tabs */}
             <div className="flex items-center justify-between gap-2 px-3 py-2 border-b border-slate-800 overflow-x-auto world-scroll">
@@ -304,6 +350,13 @@ export const WorldUI: React.FC<WorldUIProps> = ({
                   onClick={() => setActiveTab('elements')}
                   icon={<Layers className="w-3.5 h-3.5" />}
                   label={`Elements (${snapshot.stats.totalActive})`}
+                />
+                <TabButton
+                  active={activeTab === 'render'}
+                  testId="dock-tab-render"
+                  onClick={() => setActiveTab('render')}
+                  icon={<Clapperboard className="w-3.5 h-3.5" />}
+                  label={`Render Studio${renderJobs.length > 0 ? ` (${renderJobs.length})` : ''}`}
                 />
                 <TabButton
                   active={activeTab === 'assist'}
@@ -325,13 +378,13 @@ export const WorldUI: React.FC<WorldUIProps> = ({
                 />
               </nav>
 
-              <span className="hidden md:inline text-[11px] text-slate-500 font-mono-tabular whitespace-nowrap pr-1">
-                Drag to orbit · Scroll to zoom · H to hide
+              <span className="hidden xl:inline text-[11px] text-slate-500 font-mono-tabular whitespace-nowrap pr-1">
+                Drag · Scroll · H to hide
               </span>
             </div>
 
             {/* Active Tab Body */}
-            <div className="p-3 sm:p-4 max-h-[44vh] overflow-y-auto world-scroll">
+            <div className="p-3 sm:p-3.5 max-h-[50vh] overflow-y-auto world-scroll">
               {activeTab === 'explore' && (
                 <div className="flex flex-col gap-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -423,9 +476,28 @@ export const WorldUI: React.FC<WorldUIProps> = ({
                     onFocusElement(el);
                   }}
                   onFocusElement={onFocusElement}
+                  onExportAnimation={openRenderForElement}
                   onDisableElement={onDisableElement}
                   onEnableElement={onEnableElement}
                   onRemoveElement={onRemoveElement}
+                />
+              )}
+
+              {activeTab === 'render' && (
+                <RenderStudioPanel
+                  elements={snapshot.elements}
+                  jobs={renderJobs}
+                  systemCapabilities={systemCapabilities}
+                  preselectedTargetId={preselectedRenderId}
+                  onClearPreselectedTarget={() => setPreselectedRenderId(null)}
+                  onEnqueueRender={onEnqueueRender}
+                  onPauseJob={onPauseRender}
+                  onResumeJob={onResumeRender}
+                  onCancelJob={onCancelRender}
+                  onRetryJob={onRetryRender}
+                  onRemoveJob={onRemoveRender}
+                  onClearFinished={onClearFinishedRenders}
+                  isJobPaused={isRenderPaused}
                 />
               )}
 
@@ -473,11 +545,13 @@ interface TabButtonProps {
   onClick: () => void;
   icon: React.ReactNode;
   label: string;
+  testId?: string;
 }
 
-const TabButton: React.FC<TabButtonProps> = ({ active, onClick, icon, label }) => (
+const TabButton: React.FC<TabButtonProps> = ({ active, onClick, icon, label, testId }) => (
   <button
     type="button"
+    data-testid={testId}
     onClick={onClick}
     className={`h-9 px-3 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
       active

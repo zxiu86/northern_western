@@ -186,7 +186,7 @@ export class WorldScene {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.05;
     this.renderer.shadowMap.enabled = this.shadowsEnabled;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.domElement.style.display = 'block';
     this.renderer.domElement.style.width = '100%';
     this.renderer.domElement.style.height = '100%';
@@ -346,6 +346,14 @@ export class WorldScene {
 
   public setShowBridgeZones(visible: boolean): void {
     this.roads.setShowProtectedZones(visible);
+  }
+
+  public getEnvironmentTexture(): THREE.Texture {
+    return this.envTexture;
+  }
+
+  public getNightFactor(): number {
+    return this.nightFactor;
   }
 
   public highlightElement(elementId: string | null): void {

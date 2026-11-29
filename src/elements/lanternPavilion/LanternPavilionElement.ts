@@ -106,9 +106,16 @@ export function createLanternPavilionElement(manifest: ElementManifest): Element
     update(deltaSeconds: number, _elapsedSeconds: number, env: EnvironmentUpdateState): void {
       if (tracker.isDisposed()) return;
       localTime += deltaSeconds;
+      this.evaluateAt?.(localTime, env);
+    },
+
+    evaluateAt(timeSeconds: number, env: EnvironmentUpdateState): void {
+      if (tracker.isDisposed()) return;
+      const t = Math.max(0, timeSeconds);
+      localTime = t;
       if (lanternPivot) {
-        lanternPivot.rotation.z = Math.sin(localTime * 1.4) * 0.07;
-        lanternPivot.rotation.y = localTime * 0.35;
+        lanternPivot.rotation.z = Math.sin(t * 1.4) * 0.07;
+        lanternPivot.rotation.y = t * 0.35;
       }
       if (coreCrystalMat) {
         coreCrystalMat.emissiveIntensity = 0.55 + env.nightFactor * 1.9;
@@ -166,6 +173,7 @@ const pavilionDefinition: ElementModuleDefinition = {
     visibilityPolicy: 'cull-when-offscreen',
     importance: 'normal',
     boundingRadius: 7,
+    durationSeconds: 8,
   },
   create: createLanternPavilionElement,
 };

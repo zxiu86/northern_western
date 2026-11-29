@@ -45,6 +45,13 @@ Each element owns its own Three.js geometry, procedural `CanvasTexture`s, materi
 - `cafe/CafeElement.ts`, `house/HouseElement.ts`, `tree/TreeElement.ts`, `shop/ShopElement.ts`, `lanternPavilion/LanternPavilionElement.ts`, `fountain/FountainElement.js`, `lanternFountain/LanternFountainElement.ts` — Neighborhood urban elements.
 - `shared/AnimationCore.ts` & `shared/ElementAnimation.ts` — Optional lightweight multi-track animation controller, easings, smooth transitions, and `Object3D` transform helpers for animated elements.
 
+### 5. Offline Animation Rendering & Video Export Engine (`src/rendering/`)
+True deterministic, fixed-timestep frame-by-frame rendering completely independent of live viewport FPS, camera movement, or user interaction:
+- `OfflineWorldRenderer.ts`: Instantiates an isolated offline Three.js scene copy (`createTerrain`, `createRiver`, `createRoads`, `createDistricts`, and fresh active element copies via `WorldAPI.listManifests()`), evaluates animations at exact frame timestamps `t = startOffset + frameIndex / fps` via `evaluateAt(t, env)` (or deterministic fixed sub-steps), renders into a `HalfFloatType` MSAA offscreen target + ACES Filmic / sRGB Y-flipped blit target, and reads back into a reusable O(1) RGBA buffer while leaving the live viewport completely undisturbed.
+- `RenderTimeline.ts` & `RenderTypes.ts`: Pure deterministic timeline math (`480p`–`2160p` 4K & custom dimensions, aspect ratios `16:9` / `21:9` / `4:3` / `1:1`, `24–120 FPS`, `Preview` / `Standard` / `High` / `Ultra` quality profiles, bitrate calculation, showcase orbital camera framing).
+- `RenderCapabilities.ts` & `VideoEncoderPipeline.ts`: Runtime `VideoEncoder.isConfigSupported` probing and WebCodecs + `webm-muxer` (VP9/VP8 `.webm`) / `mp4-muxer` (H.264/AVC `.mp4`) container muxing with exact microsecond PTS and encoder queue backpressure (plus offscreen `MediaRecorder` fallback when WebCodecs is unavailable).
+- `RenderQueueManager.ts`: Sequential independent render queue (`maxConcurrent = 1`) supporting enqueue, pause/resume, cancel, retry, error phase reporting, and blob URL lifecycle cleanup via **Render Studio** (`src/ui/RenderStudioPanel.tsx`).
+
 ---
 
 ## How to Add Future Elements (Without Touching Core)
@@ -71,8 +78,8 @@ npm install
 # Run development server (http://localhost:3000)
 npm run dev
 
-# Run Kernel, Assist, Animation, and Cinematic Camera unit tests
-npx --yes tsx --test src/kernel/Core.test.ts src/assist/Assist.test.ts src/elements/shared/AnimationCore.test.ts src/elements/cinematicCamera/CinematicCameraElement.test.ts
+# Run Kernel, Assist, Animation, Cinematic Camera, and Offline Rendering unit tests
+npx --yes tsx --test src/kernel/Core.test.ts src/assist/Assist.test.ts src/elements/shared/AnimationCore.test.ts src/elements/cinematicCamera/CinematicCameraElement.test.ts src/rendering/RenderTimeline.test.ts src/rendering/RenderQueueManager.test.ts
 
 # Typecheck and build static production bundle
 npm run lint

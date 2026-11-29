@@ -257,6 +257,12 @@ export class CinematicTourSpline {
     return this.scratchSample;
   }
 
+  public sampleAtTime(timeSeconds: number, durationSeconds = 68): SampledTourSample {
+    const safeDur = Math.max(0.1, durationSeconds);
+    const u = ((timeSeconds / safeDur) % 1 + 1) % 1;
+    return this.sampleAt(u);
+  }
+
   private buildWaypoints(elements: ElementSummary[]): TourWaypoint[] {
     const westBridge = BRIDGE_ZONES.find((b) => b.id === 'bridge-west')!;
     const mainBridge = BRIDGE_ZONES.find((b) => b.id === 'bridge-center')!;

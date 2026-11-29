@@ -118,3 +118,26 @@ test('ElementAnimationController supports pingpong, loop, transitionTo, and damp
   const damped = dampScalar(10, 20, 5, 0.25);
   assert.ok(Number.isFinite(damped) && damped > 10 && damped < 20);
 });
+
+test('ElementAnimationController.evaluateAt produces identical deterministic values at any timestamp regardless of live state', () => {
+  const controller = new ElementAnimationController();
+  controller.addTrack({
+    name: 'orbit',
+    duration: 4.0,
+    loop: 'loop',
+    easing: 'linear',
+    from: [0, 0, 0],
+    to: [40, 20, 80],
+    autoPlay: false,
+  });
+
+  // Even when paused, evaluateAt computes exact sample for timestamp t
+  assert.equal(controller.evaluateAt(1.0), true);
+  assert.deepEqual(controller.getTrackState('orbit')!.value, [10, 5, 20]);
+
+  assert.equal(controller.evaluateAt(6.0), true); // wrapped 6 % 4 = 2.0s => 50%
+  assert.deepEqual(controller.getTrackState('orbit')!.value, [20, 10, 40]);
+
+  assert.equal(controller.evaluateAt(1.0), true); // seeking backwards stays identical
+  assert.deepEqual(controller.getTrackState('orbit')!.value, [10, 5, 20]);
+});

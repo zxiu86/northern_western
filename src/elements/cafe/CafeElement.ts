@@ -321,6 +321,18 @@ export function createCafeElement(manifest: ElementManifest): ElementInstance {
       if (lanternBulbMat) lanternBulbMat.emissiveIntensity = 0.45 + env.nightFactor * 1.8;
     },
 
+    evaluateAt(timeSeconds: number, env: EnvironmentUpdateState): void {
+      if (tracker.isDisposed()) return;
+      const speed = manifest.animation?.speed ?? 1;
+      localTime = Math.max(0, timeSeconds) * speed;
+      anim.evaluateAt(Math.max(0, timeSeconds));
+
+      const nightBoost = 0.3 + env.nightFactor * 1.35;
+      if (windowEmissiveMat) windowEmissiveMat.emissiveIntensity = nightBoost;
+      if (signMat) signMat.emissiveIntensity = 0.2 + env.nightFactor * 0.95;
+      if (lanternBulbMat) lanternBulbMat.emissiveIntensity = 0.45 + env.nightFactor * 1.8;
+    },
+
     onInteract(action: string): void {
       if (tracker.isDisposed()) return;
       if (action === 'select' || action === 'toggle-door') {
@@ -410,6 +422,7 @@ const cafeDefinition: ElementModuleDefinition = {
     visibilityPolicy: 'cull-when-offscreen',
     importance: 'normal',
     boundingRadius: 8,
+    durationSeconds: 8,
   },
   create: createCafeElement,
 };

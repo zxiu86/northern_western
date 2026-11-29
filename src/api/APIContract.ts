@@ -145,6 +145,8 @@ export interface ElementAnimationSettings {
   boundingRadius?: number;
   /** Minimum interval (seconds) between updates when throttled off-screen. */
   offscreenUpdateInterval?: number;
+  /** Natural cycle or tour duration (seconds) used for offline rendering & export. */
+  durationSeconds?: number;
 }
 
 export interface ElementAnimationStatus {
@@ -217,6 +219,8 @@ export interface ElementInstance {
   build: (context: ElementContext) => unknown;
   mount?: (context: ElementContext) => void;
   update?: (deltaSeconds: number, elapsedSeconds: number, env: EnvironmentUpdateState) => void;
+  /** Optional deterministic fixed-timestamp evaluation hook used by the Offline Render Engine. */
+  evaluateAt?: (timeSeconds: number, env: EnvironmentUpdateState) => void;
   onVisibilityChange?: (visible: boolean) => void;
   getAnimationState?: () => ElementAnimationStatus;
   onInteract?: (action: string) => void;
@@ -279,6 +283,7 @@ export interface ElementModuleDefinition {
   build?: (context: ElementContext) => unknown;
   mount?: (context: ElementContext) => void;
   update?: (deltaSeconds: number, elapsedSeconds: number, env: EnvironmentUpdateState) => void;
+  evaluateAt?: (timeSeconds: number, env: EnvironmentUpdateState) => void;
   onVisibilityChange?: (visible: boolean) => void;
   getAnimationState?: () => ElementAnimationStatus;
   onInteract?: (action: string) => void;
@@ -410,6 +415,8 @@ export interface CoreReceiver {
   ) => APIResponse<ElementSummary>;
   getElementStatus: (elementId: string) => APIResponse<ElementSummary>;
   listElements: () => ElementSummary[];
+  getManifest: (elementId: string) => ElementManifest | undefined;
+  listManifests: () => ElementManifest[];
   getGeography: () => GeographySnapshot;
   getErrors: () => WorldErrorRecord[];
   getSnapshot: () => WorldSnapshot;

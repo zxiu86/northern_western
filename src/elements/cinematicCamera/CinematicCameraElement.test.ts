@@ -188,3 +188,69 @@ test('CinematicCameraElement drives camera smoothly, yields immediately on user 
   instance.dispose();
   assert.ok(activeFlags.includes(true) && activeFlags.includes(false));
 });
+
+test('CinematicCameraElement.evaluateAt outputs exact deterministic poses for offline fixed timestamps', () => {
+  let lastPose: CameraPose | null = null;
+  const mockBridge: ElementCameraBridge = {
+    acquire: () => true,
+    release: () => {},
+    setPose: (_id, pose) => {
+      lastPose = {
+        position: { ...pose.position },
+        target: { ...pose.target },
+        fov: pose.fov,
+      };
+      return true;
+    },
+    getPose: () => lastPose,
+    isOwner: () => true,
+  };
+
+  const manifest: ElementManifest = {
+    id: 'cinematic-camera-offline-test',
+    type: 'cinematic-camera',
+    name: 'Offline Test Camera',
+    region: 'north',
+    neighborhood: 'north-castle',
+    animation: cinematicCameraDefinition.animation,
+    interaction: cinematicCameraDefinition.interaction,
+    implementation: createCinematicCameraElement,
+  };
+
+  const ctx: ElementContext = {
+    id: manifest.id,
+    type: manifest.type,
+    name: manifest.name,
+    variant: 'world-tour',
+    placement: {
+      slotId: 'north-castle-slot-01',
+      region: 'north',
+      neighborhood: 'north-castle',
+      position: { x: 0, y: 4, z: -200 },
+      rotationY: 0,
+      footprint: { width: 2.8, depth: 2.8 },
+    },
+    settings: {},
+    metadata: {},
+    animation: { ...cinematicCameraDefinition.animation! },
+    getGroundHeight: (x, z) => getTerrainGroundHeight(x, z),
+    camera: mockBridge,
+    setAnimationActive: () => {},
+    reportError: () => {},
+  };
+
+  const inst = createCinematicCameraElement(manifest);
+  inst.build(ctx);
+  inst.mount?.(ctx);
+
+  inst.evaluateAt?.(0, { isNight: false, nightFactor: 0 });
+  const poseAt0 = { ...lastPose! };
+
+  inst.evaluateAt?.(17, { isNight: false, nightFactor: 0 });
+  const poseAt17 = { ...lastPose! };
+  assert.notDeepEqual(poseAt0.position, poseAt17.position);
+
+  inst.evaluateAt?.(0, { isNight: false, nightFactor: 0 });
+  assert.deepEqual(lastPose, poseAt0);
+  inst.dispose();
+});

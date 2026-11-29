@@ -184,12 +184,19 @@ export function createGuardSoldierElement(manifest: ElementManifest): ElementIns
     update(dt: number): void {
       if (tracker.isDisposed()) return;
       localTime += dt;
+      this.evaluateAt?.(localTime, { isNight: false, nightFactor: 0 });
+    },
+
+    evaluateAt(timeSeconds: number): void {
+      if (tracker.isDisposed()) return;
+      const t = Math.max(0, timeSeconds);
+      localTime = t;
       const phase = manifest.id.charCodeAt(manifest.id.length - 1) * 1.1;
       if (headPivot) {
-        headPivot.rotation.y = Math.sin(localTime * 0.75 + phase) * 0.28;
+        headPivot.rotation.y = Math.sin(t * 0.75 + phase) * 0.28;
       }
       if (upperBodyPivot) {
-        upperBodyPivot.rotation.z = Math.sin(localTime * 1.4 + phase) * 0.025;
+        upperBodyPivot.rotation.z = Math.sin(t * 1.4 + phase) * 0.025;
       }
     },
 
@@ -238,6 +245,7 @@ const guardSoldierDefinition: ElementModuleDefinition = {
     visibilityPolicy: 'cull-when-offscreen',
     importance: 'low',
     boundingRadius: 4,
+    durationSeconds: 8,
   },
   create: createGuardSoldierElement,
 };

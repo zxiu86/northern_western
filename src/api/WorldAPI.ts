@@ -189,6 +189,14 @@ class WorldAPIService {
     return this.requireCore().listElements();
   }
 
+  public getManifest(elementId: string): ElementManifest | undefined {
+    return this.requireCore().getManifest(elementId);
+  }
+
+  public listManifests(): ElementManifest[] {
+    return this.requireCore().listManifests();
+  }
+
   public getGeography(): GeographySnapshot {
     return this.requireCore().getGeography();
   }

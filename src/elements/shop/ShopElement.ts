@@ -125,8 +125,15 @@ export function createShopElement(manifest: ElementManifest): ElementInstance {
     update(deltaSeconds: number, _elapsedSeconds: number, env: EnvironmentUpdateState): void {
       if (tracker.isDisposed()) return;
       localTime += deltaSeconds;
+      this.evaluateAt?.(localTime, env);
+    },
+
+    evaluateAt(timeSeconds: number, env: EnvironmentUpdateState): void {
+      if (tracker.isDisposed()) return;
+      const t = Math.max(0, timeSeconds);
+      localTime = t;
       if (lanternGroup) {
-        lanternGroup.rotation.z = Math.sin(localTime * 1.7) * 0.08;
+        lanternGroup.rotation.z = Math.sin(t * 1.7) * 0.08;
       }
       if (windowMat) windowMat.emissiveIntensity = 0.25 + env.nightFactor * 1.2;
       if (lanternMat) lanternMat.emissiveIntensity = 0.4 + env.nightFactor * 1.6;
@@ -215,6 +222,7 @@ const shopDefinition: ElementModuleDefinition = {
     visibilityPolicy: 'cull-when-offscreen',
     importance: 'normal',
     boundingRadius: 7,
+    durationSeconds: 8,
   },
   create: createShopElement,
 };

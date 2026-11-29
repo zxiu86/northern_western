@@ -135,9 +135,16 @@ export function createTreeElement(manifest: ElementManifest): ElementInstance {
     update(deltaSeconds: number): void {
       if (tracker.isDisposed() || !crownGroup) return;
       localTime += deltaSeconds;
+      this.evaluateAt?.(localTime, { isNight: false, nightFactor: 0 });
+    },
+
+    evaluateAt(timeSeconds: number): void {
+      if (tracker.isDisposed() || !crownGroup) return;
+      const t = Math.max(0, timeSeconds);
+      localTime = t;
       const phase = (manifest.id.charCodeAt(0) || 1) * 0.7;
-      crownGroup.rotation.z = Math.sin(localTime * 1.3 + phase) * 0.035;
-      crownGroup.rotation.x = Math.cos(localTime * 0.9 + phase) * 0.02;
+      crownGroup.rotation.z = Math.sin(t * 1.3 + phase) * 0.035;
+      crownGroup.rotation.x = Math.cos(t * 0.9 + phase) * 0.02;
     },
 
     dispose(): void {
@@ -256,6 +263,7 @@ const treeDefinition: ElementModuleDefinition = {
     visibilityPolicy: 'cull-when-offscreen',
     importance: 'low',
     boundingRadius: 6,
+    durationSeconds: 8,
   },
   create: createTreeElement,
 };

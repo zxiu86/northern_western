@@ -72,6 +72,13 @@ function guardElementInstance(raw: ElementInstance): {
     },
   };
 
+  if (typeof raw.evaluateAt === 'function') {
+    guarded.evaluateAt = (timeSeconds, env) => {
+      if (disposed) return;
+      raw.evaluateAt!(timeSeconds, env);
+    };
+  }
+
   if (typeof raw.getAnimationState === 'function') {
     guarded.getAnimationState = () => {
       if (disposed) {
@@ -648,6 +655,7 @@ export class LifecycleManager {
         importance: manifest.animation?.importance ?? 'normal',
         boundingRadius: manifest.animation?.boundingRadius,
         offscreenUpdateInterval: manifest.animation?.offscreenUpdateInterval,
+        durationSeconds: manifest.animation?.durationSeconds,
       },
       getGroundHeight: (x, z) => this.geography.getGroundHeightAt(x, z),
       camera: {

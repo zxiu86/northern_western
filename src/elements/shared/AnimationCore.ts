@@ -356,6 +356,32 @@ export class ElementAnimationController {
     return anyUpdated;
   }
 
+  /**
+   * Deterministically evaluates every registered track at an exact timestamp
+   * `timeSeconds` without depending on frame deltas or live playback state.
+   */
+  public evaluateAt(timeSeconds: number): boolean {
+    if (this.trackList.length === 0) {
+      return false;
+    }
+    const tSec = Math.max(0, timeSeconds);
+    for (let i = 0; i < this.trackList.length; i++) {
+      const t = this.trackList[i];
+      t.elapsed = tSec * t.speed;
+      if (t.elapsed < t.delay) {
+        t.rawProgress = 0;
+        t.easedProgress = 0;
+        t.current[0] = t.from[0];
+        t.current[1] = t.from[1];
+        t.current[2] = t.from[2];
+        t.onUpdate?.(t.current, 0, 0, 0);
+        continue;
+      }
+      this.evaluateTrack(t);
+    }
+    return true;
+  }
+
   public clear(): void {
     this.tracks.clear();
     this.trackList.length = 0;

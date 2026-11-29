@@ -368,11 +368,18 @@ export function createMainCentralBridgeElement(manifest: ElementManifest): Eleme
     update(dt: number, _elapsed: number, env: EnvironmentUpdateState): void {
       if (tracker.isDisposed()) return;
       animTime += dt;
+      this.evaluateAt?.(animTime, env);
+    },
+
+    evaluateAt(timeSeconds: number, env: EnvironmentUpdateState): void {
+      if (tracker.isDisposed()) return;
+      const t = Math.max(0, timeSeconds);
+      animTime = t;
       if (lampMat) {
         lampMat.emissiveIntensity = 0.3 + env.nightFactor * 2.2;
       }
       if (beaconMat) {
-        const pulse = 0.5 + 0.5 * Math.sin(animTime * 3.2);
+        const pulse = 0.5 + 0.5 * Math.sin(t * 3.2);
         beaconMat.emissiveIntensity = 0.35 + pulse * (0.9 + env.nightFactor * 1.4);
       }
     },
@@ -415,6 +422,7 @@ const mainCentralBridgeDefinition: ElementModuleDefinition = {
     importance: 'high',
     boundingRadius: 85,
     offscreenUpdateInterval: 0.75,
+    durationSeconds: 6,
   },
   create: createMainCentralBridgeElement,
 };

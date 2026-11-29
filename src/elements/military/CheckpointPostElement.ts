@@ -244,6 +244,13 @@ export function createCheckpointPostElement(manifest: ElementManifest): ElementI
     update(dt: number, _elapsed: number, env: EnvironmentUpdateState): void {
       if (tracker.isDisposed()) return;
       localTime += dt;
+      this.evaluateAt?.(localTime, env);
+    },
+
+    evaluateAt(timeSeconds: number, env: EnvironmentUpdateState): void {
+      if (tracker.isDisposed()) return;
+      const t = Math.max(0, timeSeconds);
+      localTime = t;
       if (windowGlowMat) {
         windowGlowMat.emissiveIntensity = 0.3 + env.nightFactor * 1.4;
       }
@@ -251,11 +258,11 @@ export function createCheckpointPostElement(manifest: ElementManifest): ElementI
         floodBulbMat.emissiveIntensity = 0.35 + env.nightFactor * 2.2;
       }
       if (strobeMat) {
-        const pulse = 0.5 + 0.5 * Math.sin(localTime * 4.8 + manifest.id.length);
+        const pulse = 0.5 + 0.5 * Math.sin(t * 4.8 + manifest.id.length);
         strobeMat.emissiveIntensity = 0.25 + pulse * (0.9 + env.nightFactor * 1.4);
       }
       if (boomPivot) {
-        boomPivot.rotation.z = -0.38 + Math.sin(localTime * 0.85) * 0.035;
+        boomPivot.rotation.z = -0.38 + Math.sin(t * 0.85) * 0.035;
       }
     },
 
@@ -305,6 +312,7 @@ const checkpointPostDefinition: ElementModuleDefinition = {
     visibilityPolicy: 'cull-when-offscreen',
     importance: 'normal',
     boundingRadius: 10,
+    durationSeconds: 8,
   },
   create: createCheckpointPostElement,
 };

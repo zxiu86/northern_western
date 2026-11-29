@@ -9,12 +9,25 @@ import {
 import { WorldAPI } from './api/WorldAPI';
 import { Assist } from './assist/Assist';
 import { Core } from './kernel/Core';
+import { renderAnimationJob } from './rendering/OfflineWorldRenderer';
+import { detectSystemCapabilities } from './rendering/RenderCapabilities';
+import { RenderQueueManager } from './rendering/RenderQueueManager';
+import {
+  RenderJob,
+  RenderSettings,
+  RenderSystemCapabilities,
+} from './rendering/RenderTypes';
 import { WorldUI } from './ui/WorldUI';
 import { WorldPerformanceMetrics, WorldScene } from './world/WorldScene';
 
 export default function App() {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const sceneRef = useRef<WorldScene | null>(null);
+  const renderQueueRef = useRef<RenderQueueManager | null>(null);
+
+  if (!renderQueueRef.current) {
+    renderQueueRef.current = new RenderQueueManager();
+  }
 
   const [snapshot, setSnapshot] = useState<WorldSnapshot>(() => WorldAPI.getSnapshot());
   const [receipts, setReceipts] = useState<SubmissionReceipt[]>(() => Assist.getReceipts());
@@ -23,6 +36,9 @@ export default function App() {
   const [shadowsEnabled, setShadowsEnabled] = useState(true);
   const [showBridgeZones, setShowBridgeZones] = useState(false);
   const [cinematicActive, setCinematicActive] = useState(false);
+  const [renderJobs, setRenderJobs] = useState<RenderJob[]>([]);
+  const [systemCapabilities, setSystemCapabilities] =
+    useState<RenderSystemCapabilities | null>(null);
   const [metrics, setMetrics] = useState<WorldPerformanceMetrics>({
     fps: 60,
     drawCalls: 0,
@@ -43,6 +59,11 @@ export default function App() {
     setSnapshot(WorldAPI.getSnapshot());
     setReceipts(Assist.getReceipts());
 
+    const queue = renderQueueRef.current!;
+    const unsubQueue = queue.subscribe((jobs) => {
+      setRenderJobs(jobs);
+    });
+
     let unsubCinematic: (() => void) | undefined;
     if (mountRef.current && !sceneRef.current) {
       const worldScene = new WorldScene(mountRef.current, {
@@ -52,6 +73,12 @@ export default function App() {
       sceneRef.current = worldScene;
       setShadowsEnabled(!worldScene.isSoftwareGl);
       setCinematicActive(Boolean(worldScene.cameraController.getActiveCinematicOwner()));
+      setSystemCapabilities(
+        detectSystemCapabilities(worldScene.renderer, worldScene.isSoftwareGl)
+      );
+      queue.setExecutor((settings, controls, onProgress) =>
+        renderAnimationJob(worldScene, settings, controls, onProgress)
+      );
       unsubCinematic = worldScene.cameraController.subscribeCinematicState((active) => {
         setCinematicActive(active);
       });
@@ -59,6 +86,8 @@ export default function App() {
 
     return () => {
       unsubCinematic?.();
+      unsubQueue();
+      queue.dispose();
       unsubWorld();
       unsubAssist();
       sceneRef.current?.dispose();
@@ -140,6 +169,39 @@ export default function App() {
     Assist.enableElement(elementId);
   }, []);
 
+  const handleEnqueueRender = useCallback((settings: RenderSettings) => {
+    renderQueueRef.current?.enqueue(settings, true);
+  }, []);
+
+  const handlePauseRender = useCallback((jobId: string) => {
+    renderQueueRef.current?.pauseJob(jobId);
+  }, []);
+
+  const handleResumeRender = useCallback((jobId: string) => {
+    renderQueueRef.current?.resumeJob(jobId);
+  }, []);
+
+  const handleCancelRender = useCallback((jobId: string) => {
+    renderQueueRef.current?.cancelJob(jobId);
+  }, []);
+
+  const handleRetryRender = useCallback((jobId: string) => {
+    renderQueueRef.current?.retryJob(jobId);
+  }, []);
+
+  const handleRemoveRender = useCallback((jobId: string) => {
+    renderQueueRef.current?.removeJob(jobId);
+  }, []);
+
+  const handleClearFinishedRenders = useCallback(() => {
+    renderQueueRef.current?.clearFinished();
+  }, []);
+
+  const isRenderPaused = useCallback(
+    (jobId: string) => Boolean(renderQueueRef.current?.isJobPaused(jobId)),
+    []
+  );
+
   return (
     <main className="relative w-full h-full overflow-hidden bg-slate-950">
       {/* Dedicated isolated WebGL canvas container */}
@@ -162,6 +224,8 @@ export default function App() {
         showBridgeZones={showBridgeZones}
         hasCameraDirector={Boolean(directorElement)}
         cinematicActive={cinematicActive}
+        renderJobs={renderJobs}
+        systemCapabilities={systemCapabilities}
         onToggleCinematicTour={handleToggleCinematicTour}
         onInteractElement={handleInteractElement}
         onToggleNight={handleToggleNight}
@@ -181,6 +245,14 @@ export default function App() {
         onTestBridgeRejection={() => Assist.testBridgePlacementRejection()}
         onTestMismatchRejection={() => Assist.testRegionMismatchRejection()}
         onClearErrors={() => Core.clearErrors()}
+        onEnqueueRender={handleEnqueueRender}
+        onPauseRender={handlePauseRender}
+        onResumeRender={handleResumeRender}
+        onCancelRender={handleCancelRender}
+        onRetryRender={handleRetryRender}
+        onRemoveRender={handleRemoveRender}
+        onClearFinishedRenders={handleClearFinishedRenders}
+        isRenderPaused={isRenderPaused}
       />
     </main>
   );

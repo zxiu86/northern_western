@@ -97,12 +97,19 @@ export function createLanternFountainElement(manifest: ElementManifest): Element
     update(deltaSeconds: number, _elapsedSeconds: number, env: EnvironmentUpdateState): void {
       if (tracker.isDisposed()) return;
       localTime += deltaSeconds;
+      this.evaluateAt?.(localTime, env);
+    },
+
+    evaluateAt(timeSeconds: number, env: EnvironmentUpdateState): void {
+      if (tracker.isDisposed()) return;
+      const t = Math.max(0, timeSeconds);
+      localTime = t;
 
       if (lanternOrb) {
-        lanternOrb.position.y = 1.95 + Math.sin(localTime * 2.2) * 0.05;
+        lanternOrb.position.y = 1.95 + Math.sin(t * 2.2) * 0.05;
       }
       if (waterRing) {
-        const pulse = 1 + Math.sin(localTime * 3.0) * 0.02;
+        const pulse = 1 + Math.sin(t * 3.0) * 0.02;
         waterRing.scale.set(pulse, 1, pulse);
       }
       if (lanternMat) {
@@ -149,6 +156,7 @@ const lanternFountainDefinition: ElementModuleDefinition = {
     visibilityPolicy: 'cull-when-offscreen',
     importance: 'normal',
     boundingRadius: 6,
+    durationSeconds: 6,
   },
   create: createLanternFountainElement,
 };
