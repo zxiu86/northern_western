@@ -116,6 +116,7 @@ export function createMainCentralBridgeElement(manifest: ElementManifest): Eleme
 
   let lampMat: THREE.MeshStandardMaterial | null = null;
   let beaconMat: THREE.MeshStandardMaterial | null = null;
+  let ledMat: THREE.MeshStandardMaterial | null = null;
   let meshCount = 0;
   let animTime = 0;
 
@@ -147,8 +148,21 @@ export function createMainCentralBridgeElement(manifest: ElementManifest): Eleme
           side: THREE.DoubleSide,
         })
       );
+      // Pylon - lighter, smoother, more premium concrete
       const pylonMat = tracker.trackMat(
-        new THREE.MeshStandardMaterial({ color: ctx.settings.color || '#ced4cd', roughness: 0.65, metalness: 0.14 })
+        new THREE.MeshStandardMaterial({
+          color: ctx.settings.color || '#e8eae6',
+          roughness: 0.48,
+          metalness: 0.08,
+          envMapIntensity: 0.35,
+        })
+      );
+      const pylonAccentMat = tracker.trackMat(
+        new THREE.MeshStandardMaterial({
+          color: ctx.settings.accentColor || '#2f3d4c',
+          roughness: 0.35,
+          metalness: 0.55,
+        })
       );
       const steelMat = tracker.trackMat(
         new THREE.MeshStandardMaterial({
@@ -158,8 +172,16 @@ export function createMainCentralBridgeElement(manifest: ElementManifest): Eleme
           side: THREE.DoubleSide,
         })
       );
+      const polishedSteelMat = tracker.trackMat(
+        new THREE.MeshStandardMaterial({
+          color: '#d7dde3',
+          roughness: 0.22,
+          metalness: 0.95,
+          envMapIntensity: 0.9,
+        })
+      );
       const cableMat = tracker.trackMat(
-        new THREE.MeshStandardMaterial({ color: '#94a3b8', roughness: 0.35, metalness: 0.8 })
+        new THREE.MeshStandardMaterial({ color: '#cbd5e1', roughness: 0.28, metalness: 0.85 })
       );
       lampMat = tracker.trackMat(
         new THREE.MeshStandardMaterial({
@@ -177,10 +199,18 @@ export function createMainCentralBridgeElement(manifest: ElementManifest): Eleme
           roughness: 0.2,
         })
       );
+      ledMat = tracker.trackMat(
+        new THREE.MeshStandardMaterial({
+          color: '#fef3c7',
+          emissive: '#fbbf24',
+          emissiveIntensity: 0.25,
+          roughness: 0.3,
+        })
+      );
 
       const bridgeGroup = new THREE.Group();
 
-      // Smooth cosine-bell profile with flat horizontal approach ends at y = 0.24
+      // Smooth cosine-bell profile with flat horizontal approach ends at y = 0.24 - UNTOUCHED
       const apronLen = 6.5;
       const spanStart = -len / 2 + apronLen;
       const spanLen = len - apronLen * 2;
@@ -192,7 +222,7 @@ export function createMainCentralBridgeElement(manifest: ElementManifest): Eleme
         return 0.24 + 0.5 * (1 - Math.cos(u * Math.PI * 2)) * archRise;
       };
 
-      // 1. Continuous 4-lane asphalt ribbon, raised concrete median, sidewalks, and steel parapets
+      // 1. Continuous 4-lane asphalt ribbon - UNTOUCHED, same geometry
       const steps = 36;
       const roadGeo = tracker.trackGeo(
         buildContinuousBridgeStrip(0, roadwayW, 0.75, -len / 2 - 0.15, len / 2 + 0.15, steps, deckYAt, 0.08)
@@ -201,6 +231,13 @@ export function createMainCentralBridgeElement(manifest: ElementManifest): Eleme
       roadMesh.castShadow = true;
       roadMesh.receiveShadow = true;
       bridgeGroup.add(roadMesh);
+
+      // Central spine under deck - adds depth / premium shadow line, does not change deck
+      const spineGeo = tracker.trackGeo(
+        buildContinuousBridgeStrip(0, 1.4, 0.55, -len / 2, len / 2, steps, (z) => deckYAt(z) - 0.95, 0.08)
+      );
+      const spineMesh = new THREE.Mesh(spineGeo, steelMat);
+      bridgeGroup.add(spineMesh);
 
       const medianGeo = tracker.trackGeo(
         buildContinuousBridgeStrip(
@@ -222,6 +259,10 @@ export function createMainCentralBridgeElement(manifest: ElementManifest): Eleme
       medianMesh.castShadow = true;
       medianMesh.receiveShadow = true;
       bridgeGroup.add(medianMesh);
+
+      // Sidewalks + parapet base - same positions, plus new elegant balustrade on top
+      const balusterGeo = tracker.trackGeo(new THREE.CylinderGeometry(0.045, 0.045, 1.12, 6));
+      const topRailGeo = tracker.trackGeo(new THREE.CylinderGeometry(0.07, 0.07, 1, 8));
 
       for (const side of [-1, 1] as const) {
         const walkGeo = tracker.trackGeo(
@@ -255,9 +296,49 @@ export function createMainCentralBridgeElement(manifest: ElementManifest): Eleme
         const railMesh = new THREE.Mesh(railGeo, steelMat);
         railMesh.castShadow = true;
         bridgeGroup.add(walkMesh, railMesh);
+
+        // LED strip on outer edge of parapet - glows at night
+        const ledStripGeo = tracker.trackGeo(
+          buildContinuousBridgeStrip(
+            side * (w / 2 + 0.02),
+            0.08,
+            0.07,
+            -len / 2,
+            len / 2,
+            steps,
+            (z) => deckYAt(z) + 1.3,
+            0.08
+          )
+        );
+        const ledStrip = new THREE.Mesh(ledStripGeo, ledMat!);
+        bridgeGroup.add(ledStrip);
+
+        // Polished top handrail - continuous, same builder so no seams
+        const handRailGeo = tracker.trackGeo(
+          buildContinuousBridgeStrip(
+            side * (w / 2 - 0.18),
+            0.16,
+            0.12,
+            -len / 2,
+            len / 2,
+            steps,
+            (z) => deckYAt(z) + 2.46,
+            0.08
+          )
+        );
+        const handRail = new THREE.Mesh(handRailGeo, polishedSteelMat);
+        handRail.castShadow = true;
+        bridgeGroup.add(handRail);
+
+        // Balusters every 2.2m between parapet and handrail
+        for (let bz = -len / 2 + 1.1; bz < len / 2; bz += 2.2) {
+          const bal = new THREE.Mesh(balusterGeo, polishedSteelMat);
+          bal.position.set(side * (w / 2 - 0.18), deckYAt(bz) + 1.85, bz);
+          bridgeGroup.add(bal);
+        }
       }
 
-      // Flush dark steel expansion joints + flared river-bank wingwalls
+      // Flush dark steel expansion joints + flared river-bank wingwalls - UNTOUCHED
       const jointGeo = tracker.trackGeo(new THREE.BoxGeometry(roadwayW + 0.1, 0.04, 0.36));
       const wingWallGeo = tracker.trackGeo(new THREE.BoxGeometry(0.85, 1.45, 4.6));
       for (const endSign of [-1, 1] as const) {
@@ -275,7 +356,7 @@ export function createMainCentralBridgeElement(manifest: ElementManifest): Eleme
         }
       }
 
-      // 2. Heavy Abutment Foundations + Riverbed Piers + Twin Cable-Stayed Pylons
+      // 2. Abutments + Piers + New A-Frame Pylons
       const abutGeo = tracker.trackGeo(new THREE.BoxGeometry(w + 2.2, 4.8, 5.6));
       for (const endZ of [-len / 2 + 2.2, len / 2 - 2.2]) {
         const abut = new THREE.Mesh(abutGeo, concreteMat);
@@ -287,10 +368,31 @@ export function createMainCentralBridgeElement(manifest: ElementManifest): Eleme
       const pierOffsets = [-len * 0.22, len * 0.22];
       const pierGeo = tracker.trackGeo(new THREE.BoxGeometry(w + 1.6, 9.5, 4.0));
       const pierCapGeo = tracker.trackGeo(new THREE.BoxGeometry(w + 2.4, 0.8, 4.8));
-      const pylonLegGeo = tracker.trackGeo(new THREE.BoxGeometry(1.45, 23.5, 2.2));
-      const pylonCrossGeo = tracker.trackGeo(new THREE.BoxGeometry(w + 0.6, 1.4, 1.8));
+      const pierPlinthGeo = tracker.trackGeo(new THREE.BoxGeometry(w + 2.8, 0.9, 5.2));
       const cableGeo = tracker.trackGeo(new THREE.CylinderGeometry(0.08, 0.08, 1, 6));
       const beaconGeo = tracker.trackGeo(new THREE.SphereGeometry(0.42, 10, 10));
+      const crownGeo = tracker.trackGeo(new THREE.ConeGeometry(0.95, 1.3, 4));
+      crownGeo.rotateY(Math.PI / 4);
+      const medallionGeo = tracker.trackGeo(new THREE.CircleGeometry(1.05, 28));
+      const anchorGeo = tracker.trackGeo(new THREE.SphereGeometry(0.22, 8, 8));
+
+      // Tapered square pylon leg - reused geometry, scaled per leg
+      const legGeo = tracker.trackGeo(new THREE.CylinderGeometry(0.62, 1.08, 1, 4));
+      legGeo.rotateY(Math.PI / 4);
+      const pedestalGeo = tracker.trackGeo(new THREE.BoxGeometry(2.6, 1.1, 3.1));
+      const collarGeo = tracker.trackGeo(new THREE.CylinderGeometry(1.22, 1.22, 0.35, 4));
+      collarGeo.rotateY(Math.PI / 4);
+      const archGeo = tracker.trackGeo(new THREE.TorusGeometry((w / 2 - 0.9) * 0.62, 0.32, 10, 32, Math.PI));
+
+      const makeCable = (a: THREE.Vector3, b: THREE.Vector3) => {
+        const dir = b.clone().sub(a);
+        const cableLen = dir.length();
+        const cable = new THREE.Mesh(cableGeo, cableMat);
+        cable.position.copy(a).add(b).multiplyScalar(0.5);
+        cable.scale.set(1, cableLen, 1);
+        cable.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
+        return cable;
+      };
 
       for (const pz of pierOffsets) {
         const py = deckYAt(pz);
@@ -300,58 +402,121 @@ export function createMainCentralBridgeElement(manifest: ElementManifest): Eleme
         pier.receiveShadow = true;
         const cap = new THREE.Mesh(pierCapGeo, concreteMat);
         cap.position.set(0, py - 0.55, pz);
-        bridgeGroup.add(pier, cap);
+        const plinth = new THREE.Mesh(pierPlinthGeo, concreteMat);
+        plinth.position.set(0, py - 9.7, pz);
+        bridgeGroup.add(pier, cap, plinth);
+
+        // Decorative arch portal between the two legs
+        const arch = new THREE.Mesh(archGeo, pylonMat);
+        arch.position.set(0, py + 12.8, pz);
+        arch.castShadow = true;
+        bridgeGroup.add(arch);
 
         for (const side of [-1, 1]) {
           const px = side * (w / 2 - 0.9);
-          const leg = new THREE.Mesh(pylonLegGeo, pylonMat);
-          leg.position.set(px, py + 11.4, pz);
+          const base = new THREE.Vector3(px, py, pz);
+          const top = new THREE.Vector3(px * 0.28, py + 22.2, pz);
+          const dir = top.clone().sub(base);
+          const legLen = dir.length();
+
+          const pedestal = new THREE.Mesh(pedestalGeo, concreteMat);
+          pedestal.position.set(px, py + 0.35, pz);
+          pedestal.castShadow = true;
+          pedestal.receiveShadow = true;
+          bridgeGroup.add(pedestal);
+
+          // Inclined tapered leg - A-Frame
+          const leg = new THREE.Mesh(legGeo, pylonMat);
+          leg.position.copy(base).add(top).multiplyScalar(0.5);
+          leg.scale.set(1, legLen, 1);
+          leg.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.clone().normalize());
           leg.castShadow = true;
           leg.receiveShadow = true;
-          const beacon = new THREE.Mesh(beaconGeo, beaconMat);
-          beacon.position.set(px, py + 23.4, pz);
-          bridgeGroup.add(leg, beacon);
+          bridgeGroup.add(leg);
 
-          const anchorTop = new THREE.Vector3(px, py + 20.6, pz);
-          for (const dz of [-18, -12, 12, 18]) {
+          // Two collars along the leg for rhythm
+          for (const t of [0.32, 0.68]) {
+            const collarPos = base.clone().lerp(top, t);
+            const collar = new THREE.Mesh(collarGeo, pylonAccentMat);
+            collar.position.copy(collarPos);
+            collar.scale.set(1, 1, 1);
+            collar.quaternion.copy(leg.quaternion);
+            bridgeGroup.add(collar);
+          }
+
+          // Crown + beacon
+          const crown = new THREE.Mesh(crownGeo, pylonAccentMat);
+          crown.position.set(top.x, top.y + 0.7, top.z);
+          crown.castShadow = true;
+          bridgeGroup.add(crown);
+
+          const beacon = new THREE.Mesh(beaconGeo, beaconMat!);
+          beacon.position.set(top.x, top.y + 1.9, top.z);
+          bridgeGroup.add(beacon);
+
+          // Fan cables - denser, more elegant
+          const anchorTop = new THREE.Vector3(top.x, top.y - 0.8, top.z);
+          for (const dz of [-24, -18, -12, -6, 6, 12, 18, 24]) {
             const targetZ = pz + dz;
             if (Math.abs(targetZ) > len * 0.46) continue;
             const targetY = deckYAt(targetZ) + 0.4;
             const anchorDeck = new THREE.Vector3(px, targetY, targetZ);
-            const mid = anchorTop.clone().add(anchorDeck).multiplyScalar(0.5);
-            const cableLen = anchorTop.distanceTo(anchorDeck);
-            const cable = new THREE.Mesh(cableGeo, cableMat);
-            cable.position.copy(mid);
-            cable.scale.set(1, cableLen, 1);
-            cable.quaternion.setFromUnitVectors(
-              new THREE.Vector3(0, 1, 0),
-              anchorDeck.clone().sub(anchorTop).normalize()
-            );
-            bridgeGroup.add(cable);
+            bridgeGroup.add(makeCable(anchorTop, anchorDeck));
+            const anchorDot = new THREE.Mesh(anchorGeo, pylonAccentMat);
+            anchorDot.position.copy(anchorDeck);
+            bridgeGroup.add(anchorDot);
           }
         }
 
-        const crossBeamTop = new THREE.Mesh(pylonCrossGeo, pylonMat);
-        crossBeamTop.position.set(0, py + 21.6, pz);
+        // Cross beams - widths follow the A-Frame taper
+        const topBeamW = (w / 2 - 0.9) * 0.28 * 2 + 2.4;
+        const midBeamW = (w / 2 - 0.9) * 0.58 * 2 + 2.2;
+        const crossTopGeo = tracker.trackGeo(new THREE.BoxGeometry(topBeamW, 1.1, 1.7));
+        const crossMidGeo = tracker.trackGeo(new THREE.BoxGeometry(midBeamW, 1.0, 1.6));
+
+        const crossBeamTop = new THREE.Mesh(crossTopGeo, pylonMat);
+        crossBeamTop.position.set(0, py + 21.4, pz);
         crossBeamTop.castShadow = true;
-        const crossBeamMid = new THREE.Mesh(pylonCrossGeo, steelMat);
-        crossBeamMid.position.set(0, py + 14.6, pz);
+        const crossBeamMid = new THREE.Mesh(crossMidGeo, pylonAccentMat);
+        crossBeamMid.position.set(0, py + 14.4, pz);
         crossBeamMid.castShadow = true;
         bridgeGroup.add(crossBeamTop, crossBeamMid);
+
+        // Medallions on both faces
+        for (const fz of [-1, 1]) {
+          const med = new THREE.Mesh(medallionGeo, pylonAccentMat);
+          med.position.set(0, py + 21.4, pz + fz * 0.88);
+          if (fz < 0) med.rotation.y = Math.PI;
+          bridgeGroup.add(med);
+        }
       }
 
-      // 3. Bridge Boulevard Lamps
-      const poleGeo = tracker.trackGeo(new THREE.CylinderGeometry(0.1, 0.14, 4.2, 8));
-      const globeGeo = tracker.trackGeo(new THREE.SphereGeometry(0.32, 10, 10));
+      // 3. Modern Boulevard Lamps - curved arm + LED head
+      const poleGeo = tracker.trackGeo(new THREE.CylinderGeometry(0.07, 0.13, 4.6, 8));
+      const headGeo = tracker.trackGeo(new THREE.BoxGeometry(0.95, 0.14, 0.26));
+      const headGlowGeo = tracker.trackGeo(new THREE.BoxGeometry(0.85, 0.05, 0.18));
       for (const lz of [-len * 0.38, -len * 0.14, 0, len * 0.14, len * 0.38]) {
         const by = deckYAt(lz) + 0.25;
         for (const side of [-1, 1]) {
           const lx = side * (w / 2 - 0.55);
           const pole = new THREE.Mesh(poleGeo, steelMat);
-          pole.position.set(lx, by + 2.1, lz);
-          const globe = new THREE.Mesh(globeGeo, lampMat);
-          globe.position.set(lx, by + 4.35, lz);
-          bridgeGroup.add(pole, globe);
+          pole.position.set(lx, by + 2.3, lz);
+          pole.castShadow = true;
+
+          const armStart = new THREE.Vector3(lx, by + 4.55, lz);
+          const armEnd = new THREE.Vector3(lx - side * 0.95, by + 4.25, lz);
+          const armDir = armEnd.clone().sub(armStart);
+          const arm = new THREE.Mesh(cableGeo, steelMat);
+          arm.position.copy(armStart).add(armEnd).multiplyScalar(0.5);
+          arm.scale.set(1, armDir.length(), 1);
+          arm.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), armDir.normalize());
+
+          const head = new THREE.Mesh(headGeo, steelMat);
+          head.position.copy(armEnd);
+          const glow = new THREE.Mesh(headGlowGeo, lampMat!);
+          glow.position.set(armEnd.x, armEnd.y - 0.09, armEnd.z);
+
+          bridgeGroup.add(pole, arm, head, glow);
         }
       }
 
@@ -378,6 +543,9 @@ export function createMainCentralBridgeElement(manifest: ElementManifest): Eleme
       if (lampMat) {
         lampMat.emissiveIntensity = 0.3 + env.nightFactor * 2.2;
       }
+      if (ledMat) {
+        ledMat.emissiveIntensity = 0.15 + env.nightFactor * 2.6;
+      }
       if (beaconMat) {
         const pulse = 0.5 + 0.5 * Math.sin(t * 3.2);
         beaconMat.emissiveIntensity = 0.35 + pulse * (0.9 + env.nightFactor * 1.4);
@@ -387,6 +555,7 @@ export function createMainCentralBridgeElement(manifest: ElementManifest): Eleme
     dispose(): void {
       lampMat = null;
       beaconMat = null;
+      ledMat = null;
       tracker.disposeAll();
       root.clear();
     },
