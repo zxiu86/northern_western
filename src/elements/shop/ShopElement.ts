@@ -29,6 +29,7 @@ export function createShopElement(manifest: ElementManifest): ElementInstance {
   let lanternMat: THREE.MeshStandardMaterial | null = null;
   let lanternGroup: THREE.Group | null = null;
   let meshCount = 0;
+  let localTime = 0;
 
   return {
     id: manifest.id,
@@ -121,10 +122,11 @@ export function createShopElement(manifest: ElementManifest): ElementInstance {
       return root;
     },
 
-    update(_deltaSeconds: number, elapsedSeconds: number, env: EnvironmentUpdateState): void {
+    update(deltaSeconds: number, _elapsedSeconds: number, env: EnvironmentUpdateState): void {
       if (tracker.isDisposed()) return;
+      localTime += deltaSeconds;
       if (lanternGroup) {
-        lanternGroup.rotation.z = Math.sin(elapsedSeconds * 1.7) * 0.08;
+        lanternGroup.rotation.z = Math.sin(localTime * 1.7) * 0.08;
       }
       if (windowMat) windowMat.emissiveIntensity = 0.25 + env.nightFactor * 1.2;
       if (lanternMat) lanternMat.emissiveIntensity = 0.4 + env.nightFactor * 1.6;
@@ -206,6 +208,14 @@ const shopDefinition: ElementModuleDefinition = {
       source: 'Castle Quarter artisan shop',
     },
   ],
+  animation: {
+    riseOnMount: true,
+    ambientMotion: true,
+    hasAnimation: true,
+    visibilityPolicy: 'cull-when-offscreen',
+    importance: 'normal',
+    boundingRadius: 7,
+  },
   create: createShopElement,
 };
 

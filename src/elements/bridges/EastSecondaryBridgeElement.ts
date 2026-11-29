@@ -316,6 +316,13 @@ const eastSecondaryBridgeDefinition: ElementModuleDefinition = {
   },
   defaultColor: '#959d93',
   defaultAccentColor: '#475569',
+  animation: {
+    riseOnMount: false,
+    ambientMotion: false,
+    hasAnimation: false,
+    importance: 'high',
+    boundingRadius: 72,
+  },
   create: createEastSecondaryBridgeElement,
 };
 

@@ -446,3 +446,251 @@ test('2 km² world layout has winding non-uniform river, 3 connected bridges, no
   }
   assert.ok(getRiverBankHalfWidth(0) > getRiverHalfWidth(0));
 });
+
+test('Pure shared modules (AnimationCore, CinematicTourPlanner) contain zero Three.js imports', () => {
+  for (const filePath of [
+    'src/elements/shared/AnimationCore.ts',
+    'src/elements/shared/CinematicTourPlanner.ts',
+  ]) {
+    const content = fs.readFileSync(path.resolve(filePath), 'utf-8');
+    assert.equal(
+      /from\s+['"]three/.test(content),
+      false,
+      `Forbidden Three.js import found in ${filePath}`
+    );
+  }
+});
+
+test('Kernel Smart Animation Scheduler excludes static elements, culls offscreen, throttles, respects pause, and releases camera lock on remove', () => {
+  let staticUpdates = 0;
+  let envReactiveUpdates = 0;
+  let cullableUpdates = 0;
+  let throttledUpdates = 0;
+  let alwaysActiveUpdates = 0;
+  let pausedUpdates = 0;
+  let lastCullableDt = 0;
+  const visibilityEvents: boolean[] = [];
+  let inFrustum = true;
+  let cameraOwner: string | null = null;
+  let releasedIds: string[] = [];
+
+  Core.attachSceneAdapter({
+    mountObject: () => {},
+    unmountObject: () => {},
+    isSphereInFrustum: () => inFrustum,
+    cameraBridge: {
+      acquire: (id) => {
+        cameraOwner = id;
+        return true;
+      },
+      release: (id) => {
+        if (cameraOwner === id) cameraOwner = null;
+        releasedIds.push(id);
+      },
+      setPose: () => true,
+      getPose: () => null,
+      isOwner: (id) => cameraOwner === id,
+    },
+  });
+
+  // 1. Completely static element (no update at all)
+  assert.equal(
+    WorldAPI.submit({
+      id: 'smart-static-01',
+      type: 'house',
+      name: 'Static Box',
+      region: 'north',
+      neighborhood: 'north-castle',
+      animation: { hasAnimation: false, ambientMotion: false },
+      implementation: (m) => ({
+        id: m.id,
+        build: () => ({}),
+        dispose: () => {},
+      }),
+    }).ok,
+    true
+  );
+
+  // 2. Env-reactive-only static element (updates only when nightFactor shifts)
+  assert.equal(
+    WorldAPI.submit({
+      id: 'smart-env-01',
+      type: 'house',
+      name: 'Env House',
+      region: 'north',
+      neighborhood: 'north-castle',
+      animation: { hasAnimation: false, ambientMotion: false },
+      implementation: (m) =>
+        createMockElement(m, {
+          onUpdate: () => {
+            envReactiveUpdates += 1;
+          },
+        }),
+    }).ok,
+    true
+  );
+
+  // 3. Cull-when-offscreen animated element
+  assert.equal(
+    WorldAPI.submit({
+      id: 'smart-cull-01',
+      type: 'tree',
+      name: 'Cullable Tree',
+      region: 'north',
+      neighborhood: 'north-castle',
+      animation: { hasAnimation: true, visibilityPolicy: 'cull-when-offscreen', boundingRadius: 5 },
+      implementation: (m) => ({
+        id: m.id,
+        build: () => ({}),
+        update: (dt) => {
+          cullableUpdates += 1;
+          lastCullableDt = dt;
+        },
+        onVisibilityChange: (visible) => {
+          visibilityEvents.push(visible);
+        },
+        dispose: () => {},
+      }),
+    }).ok,
+    true
+  );
+
+  // 4. Throttle-offscreen animated element (interval = 0.25s)
+  assert.equal(
+    WorldAPI.submit({
+      id: 'smart-throttle-01',
+      type: 'main-central-bridge',
+      name: 'Throttled Element',
+      region: 'north',
+      neighborhood: 'north-castle',
+      animation: {
+        hasAnimation: true,
+        visibilityPolicy: 'throttle-offscreen',
+        offscreenUpdateInterval: 0.25,
+      },
+      implementation: (m) =>
+        createMockElement(m, {
+          onUpdate: () => {
+            throttledUpdates += 1;
+          },
+        }),
+    }).ok,
+    true
+  );
+
+  // 5. Always-active element holding camera ownership
+  let interactPayload = '';
+  assert.equal(
+    WorldAPI.submit({
+      id: 'smart-always-01',
+      type: 'cinematic-camera',
+      name: 'Director',
+      region: 'north',
+      neighborhood: 'north-castle',
+      animation: { hasAnimation: true, visibilityPolicy: 'always-active', importance: 'critical' },
+      implementation: (m) => {
+        let localCtx: Parameters<ElementInstance['build']>[0];
+        return {
+          id: m.id,
+          build: (ctx) => {
+            localCtx = ctx;
+            return {};
+          },
+          mount: (ctx) => {
+            ctx.camera?.acquire(m.id);
+          },
+          update: () => {
+            alwaysActiveUpdates += 1;
+          },
+          onInteract: (action) => {
+            interactPayload = String(action);
+            if (action === 'pause') localCtx.setAnimationActive?.(false);
+          },
+          dispose: () => {},
+        };
+      },
+    }).ok,
+    true
+  );
+
+  // 6. Paused animated element
+  let isPaused = true;
+  assert.equal(
+    WorldAPI.submit({
+      id: 'smart-paused-01',
+      type: 'cafe',
+      name: 'Paused Cafe',
+      region: 'south',
+      neighborhood: 'south-cafes',
+      animation: { hasAnimation: true, visibilityPolicy: 'cull-when-offscreen' },
+      implementation: (m) => ({
+        id: m.id,
+        build: () => ({}),
+        update: () => {
+          pausedUpdates += 1;
+        },
+        getAnimationState: () => ({ hasAnimation: true, playing: !isPaused }),
+        dispose: () => {},
+      }),
+    }).ok,
+    true
+  );
+
+  // Tick 1 (in frustum, near camera, nightFactor changed 0 -> 0.5)
+  const camNear = Core.placement.getPlacement('smart-cull-01')!.position;
+  Core.tick(0.016, 0.016, { isNight: false, nightFactor: 0.5 }, { x: camNear.x, y: 20, z: camNear.z + 20 });
+  assert.equal(staticUpdates, 0);
+  assert.equal(envReactiveUpdates, 1); // fired because nightFactor changed from 0 -> 0.5
+  assert.equal(cullableUpdates, 1);
+  assert.equal(throttledUpdates, 1);
+  assert.equal(alwaysActiveUpdates, 1);
+  assert.equal(pausedUpdates, 0); // paused skipped!
+
+  // Tick 2 (same nightFactor => envReactiveUpdates stays 1; frustum goes false!)
+  inFrustum = false;
+  for (let i = 0; i < 4; i++) {
+    Core.tick(0.05, 0.1 + i * 0.05, { isNight: false, nightFactor: 0.5 }, { x: camNear.x, y: 20, z: camNear.z + 20 });
+  }
+  assert.equal(envReactiveUpdates, 1); // static env-reactive skipped when lighting steady!
+  assert.equal(cullableUpdates, 1); // culled completely when offscreen!
+  assert.equal(throttledUpdates, 1); // 4 * 0.05 = 0.20s < 0.25s threshold => skipped!
+  assert.equal(alwaysActiveUpdates, 5); // always-active ran every tick even when offscreen!
+  assert.deepEqual(visibilityEvents, [true, false]);
+
+  // Tick 3: another 0.06s hits 0.26s >= 0.25s => throttle-offscreen steps once
+  Core.tick(0.06, 0.35, { isNight: false, nightFactor: 0.5 }, { x: camNear.x, y: 20, z: camNear.z + 20 });
+  assert.equal(throttledUpdates, 2);
+
+  // Re-enter frustum: zero sudden delta spike (lastCullableDt <= 0.1)
+  inFrustum = true;
+  Core.tick(0.016, 0.4, { isNight: false, nightFactor: 0.5 }, { x: camNear.x, y: 20, z: camNear.z + 20 });
+  assert.equal(cullableUpdates, 2);
+  assert.ok(lastCullableDt <= 0.02, `Expected small clean delta on resume, got ${lastCullableDt}`);
+  assert.deepEqual(visibilityEvents, [true, false, true]);
+
+  // WorldAPI.interact dispatches action and can pause always-active element
+  assert.equal(cameraOwner, 'smart-always-01');
+  const interactRes = WorldAPI.interact('smart-always-01', 'pause');
+  assert.equal(interactRes.ok, true);
+  assert.equal(interactPayload, 'pause');
+
+  Core.tick(0.016, 0.45, { isNight: false, nightFactor: 0.5 }, { x: camNear.x, y: 20, z: camNear.z + 20 });
+  assert.equal(alwaysActiveUpdates, 7); // stayed paused after setAnimationActive(false)
+
+  const animStats = Core.getAnimationStats();
+  assert.ok(animStats.excludedNonAnimatedCount >= 2);
+  assert.ok(animStats.pausedSkippedLastTick >= 2);
+
+  // Removing element holding camera lock releases camera ownership cleanly
+  assert.equal(WorldAPI.remove('smart-always-01').ok, true);
+  assert.equal(cameraOwner, null);
+  assert.ok(releasedIds.includes('smart-always-01'));
+
+  // Missing element interact fails cleanly
+  assert.equal(WorldAPI.interact('non-existent-id', 'toggle').ok, false);
+
+  for (const id of ['smart-static-01', 'smart-env-01', 'smart-cull-01', 'smart-throttle-01', 'smart-paused-01']) {
+    WorldAPI.remove(id);
+  }
+  Core.detachSceneAdapter();
+});

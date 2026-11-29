@@ -157,6 +157,10 @@ export class WorldScene {
   private onSelectElement?: (elementId: string | null) => void;
   private onMetrics?: (metrics: WorldPerformanceMetrics) => void;
 
+  private readonly frustum = new THREE.Frustum();
+  private readonly projScreenMatrix = new THREE.Matrix4();
+  private readonly cullSphere = new THREE.Sphere();
+
   constructor(
     private readonly mountContainer: HTMLElement,
     options?: {
@@ -271,6 +275,21 @@ export class WorldScene {
         this.mountElement(id, renderable, placement, animateRise),
       unmountObject: (id) => this.unmountElement(id),
       setHighlighted: (id) => this.highlightElement(id),
+      isSphereInFrustum: (x, y, z, radius) => {
+        this.cullSphere.center.set(x, y, z);
+        this.cullSphere.radius = radius;
+        return this.frustum.intersectsSphere(this.cullSphere);
+      },
+      cameraBridge: {
+        acquire: (ownerId, onInterrupt) =>
+          this.cameraController.acquireCinematic(ownerId, onInterrupt),
+        release: (ownerId, restorePose) =>
+          this.cameraController.releaseCinematic(ownerId, restorePose),
+        setPose: (ownerId, pose) =>
+          this.cameraController.setCinematicPose(ownerId, pose),
+        getPose: () => this.cameraController.getCameraPose(),
+        isOwner: (ownerId) => this.cameraController.isCinematicOwner(ownerId),
+      },
     });
 
     // Events
@@ -303,6 +322,9 @@ export class WorldScene {
         mountedCount: this.mounted.size,
         isSoftwareGl: this.isSoftwareGl,
       }),
+      getAnimationStats: () => Core.getAnimationStats(),
+      getCameraPose: () => this.cameraController.getCameraPose(),
+      getActiveCinematicOwner: () => this.cameraController.getActiveCinematicOwner(),
     };
 
     this.startLoop();
@@ -498,7 +520,15 @@ export class WorldScene {
         this.highlightRing.scale.set(s, 1, s);
       }
 
-      // Tick Core element plugins with distance-based culling
+      // Refresh camera frustum once per frame before spatial & visibility culling
+      this.camera.updateMatrixWorld();
+      this.projScreenMatrix.multiplyMatrices(
+        this.camera.projectionMatrix,
+        this.camera.matrixWorldInverse
+      );
+      this.frustum.setFromProjectionMatrix(this.projScreenMatrix);
+
+      // Tick Core element plugins with spatial + frustum culling (always-active elements run continuously)
       Core.tick(
         delta,
         this.elapsed,

@@ -6,6 +6,8 @@ import {
   ElementModuleDefinition,
   EnvironmentUpdateState,
 } from '../../api/APIContract';
+import { ElementAnimationController } from '../shared/AnimationCore';
+import { transitionObjectTransform } from '../shared/ElementAnimation';
 import {
   ElementResourceTracker,
   createPlasterBumpTexture,
@@ -27,12 +29,14 @@ export function createCafeElement(manifest: ElementManifest): ElementInstance {
   root.name = `element-${manifest.id}`;
 
   let lanternPivot: THREE.Group | null = null;
-  let doorMesh: THREE.Mesh | null = null;
+  let doorPivot: THREE.Group | null = null;
   let windowEmissiveMat: THREE.MeshStandardMaterial | null = null;
   let signMat: THREE.MeshStandardMaterial | null = null;
   let lanternBulbMat: THREE.MeshStandardMaterial | null = null;
   const steamWisps: Array<{ mesh: THREE.Mesh; phase: number; baseY: number }> = [];
-  let isDoorHovered = false;
+  const anim = new ElementAnimationController();
+  let isDoorOpen = false;
+  let localTime = 0;
   let meshCount = 0;
   let triangleEstimate = 0;
 
@@ -193,14 +197,14 @@ export function createCafeElement(manifest: ElementManifest): ElementInstance {
       indoorTableLeg.position.set(0.65, 0.66, 0.15);
       buildingGroup.add(indoorTableLeg);
 
-      const doorGroup = new THREE.Group();
-      doorGroup.position.set(-1.76, 0.32, 0.88);
-      doorMesh = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(1.0, 1.98, 0.08)), woodMat);
+      doorPivot = new THREE.Group();
+      doorPivot.position.set(-1.76, 0.32, 0.88);
+      const doorMesh = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(1.0, 1.98, 0.08)), woodMat);
       doorMesh.position.set(0.5, 0.99, 0);
       const doorGlass = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(0.6, 0.9, 0.1)), windowEmissiveMat);
       doorGlass.position.set(0.5, 1.32, 0);
-      doorGroup.add(doorMesh, doorGlass);
-      buildingGroup.add(doorGroup);
+      doorPivot.add(doorMesh, doorGlass);
+      buildingGroup.add(doorPivot);
 
       const awningGeo = tracker.trackGeo(new THREE.BoxGeometry(4.15, 0.08, 1.15));
       const awning = new THREE.Mesh(awningGeo, awningMat);
@@ -282,29 +286,34 @@ export function createCafeElement(manifest: ElementManifest): ElementInstance {
       });
       triangleEstimate = meshCount * 28;
 
+      const speed = ctx.animation.speed ?? 1;
+      anim.addTrack({
+        name: 'ambient',
+        duration: 0,
+        loop: 'loop',
+        speed,
+        onUpdate: () => {
+          if (lanternPivot) {
+            lanternPivot.rotation.z = Math.sin(localTime * 1.9) * 0.09;
+            lanternPivot.rotation.x = Math.cos(localTime * 1.4) * 0.04;
+          }
+          for (const wisp of steamWisps) {
+            const t = ((localTime * 0.45 + wisp.phase) % 1 + 1) % 1;
+            wisp.mesh.position.y = wisp.baseY + t * 1.1;
+            wisp.mesh.position.x = 1.45 + Math.sin(localTime * 1.5 + wisp.phase) * 0.12;
+            wisp.mesh.scale.setScalar(0.7 + t * 0.8);
+          }
+        },
+      });
+
       return root;
     },
 
-    update(_deltaSeconds: number, elapsedSeconds: number, env: EnvironmentUpdateState): void {
+    update(deltaSeconds: number, _elapsedSeconds: number, env: EnvironmentUpdateState): void {
       if (tracker.isDisposed()) return;
       const speed = manifest.animation?.speed ?? 1;
-      if (lanternPivot) {
-        lanternPivot.rotation.z = Math.sin(elapsedSeconds * 1.9 * speed) * 0.09;
-        lanternPivot.rotation.x = Math.cos(elapsedSeconds * 1.4 * speed) * 0.04;
-      }
-
-      if (doorMesh && doorMesh.parent) {
-        const targetAngle = isDoorHovered ? -0.65 : 0;
-        doorMesh.parent.rotation.y += (targetAngle - doorMesh.parent.rotation.y) * 0.1;
-      }
-
-      for (const wisp of steamWisps) {
-        const t = ((elapsedSeconds * 0.45 * speed + wisp.phase) % 1 + 1) % 1;
-        wisp.mesh.position.y = wisp.baseY + t * 1.1;
-        wisp.mesh.position.x = 1.45 + Math.sin(elapsedSeconds * 1.5 + wisp.phase) * 0.12;
-        const s = 0.7 + t * 0.8;
-        wisp.mesh.scale.setScalar(s);
-      }
+      localTime += deltaSeconds * speed;
+      anim.update(deltaSeconds);
 
       const nightBoost = 0.3 + env.nightFactor * 1.35;
       if (windowEmissiveMat) windowEmissiveMat.emissiveIntensity = nightBoost;
@@ -315,13 +324,25 @@ export function createCafeElement(manifest: ElementManifest): ElementInstance {
     onInteract(action: string): void {
       if (tracker.isDisposed()) return;
       if (action === 'select' || action === 'toggle-door') {
-        isDoorHovered = !isDoorHovered;
+        isDoorOpen = !isDoorOpen;
+        if (doorPivot) {
+          transitionObjectTransform(
+            anim,
+            'door',
+            doorPivot,
+            'rotation',
+            [0, isDoorOpen ? -0.68 : 0, 0],
+            0.42,
+            'easeInOutCubic'
+          );
+        }
       }
     },
 
     dispose(): void {
+      anim.clear();
       lanternPivot = null;
-      doorMesh = null;
+      doorPivot = null;
       windowEmissiveMat = null;
       signMat = null;
       lanternBulbMat = null;
@@ -382,6 +403,14 @@ const cafeDefinition: ElementModuleDefinition = {
       source: 'North Market square cafe',
     },
   ],
+  animation: {
+    riseOnMount: true,
+    ambientMotion: true,
+    hasAnimation: true,
+    visibilityPolicy: 'cull-when-offscreen',
+    importance: 'normal',
+    boundingRadius: 8,
+  },
   create: createCafeElement,
 };
 

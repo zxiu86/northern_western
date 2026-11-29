@@ -50,6 +50,10 @@ function guardElementInstance(raw: ElementInstance): {
       if (disposed) return;
       raw.update?.(deltaSeconds, elapsedSeconds, env);
     },
+    onVisibilityChange(visible) {
+      if (disposed) return;
+      raw.onVisibilityChange?.(visible);
+    },
     onInteract(action) {
       if (disposed) return;
       raw.onInteract?.(action);
@@ -67,6 +71,15 @@ function guardElementInstance(raw: ElementInstance): {
       return raw.getStats?.() ?? {};
     },
   };
+
+  if (typeof raw.getAnimationState === 'function') {
+    guarded.getAnimationState = () => {
+      if (disposed) {
+        return { hasAnimation: false, playing: false };
+      }
+      return raw.getAnimationState!();
+    };
+  }
 
   return {
     guarded,
@@ -173,13 +186,15 @@ export class LifecycleManager {
         meshCount: stats.meshCount ?? 1,
         triangleEstimate: stats.triangleEstimate ?? 120,
         createdAt: timestamp,
+        anim: this.createScheduleState(manifest, guardedInstance, placement),
       };
 
+      this.registry.set(manifest.id, record);
       this.worldManager.mountRenderable(record);
       guardedInstance.mount?.(context);
       record.stage = 'ACTIVE';
       record.active = true;
-      this.registry.set(manifest.id, record);
+      this.worldManager.syncRecordScheduling(record);
 
       return {
         ok: true,
@@ -298,12 +313,14 @@ export class LifecycleManager {
       record.renderableHandle = renderableHandle;
       record.meshCount = stats.meshCount ?? record.meshCount;
       record.triangleEstimate = stats.triangleEstimate ?? record.triangleEstimate;
+      record.anim = this.createScheduleState(record.manifest, guardedInstance, record.placement);
       record.stage = 'MOUNTED';
 
       this.worldManager.mountRenderable(record);
       guardedInstance.mount?.(context);
       record.stage = 'ACTIVE';
       record.active = true;
+      this.worldManager.syncRecordScheduling(record);
       return { ok: true };
     } catch (err) {
       this.worldManager.unmountRenderable(elementId);
@@ -426,14 +443,16 @@ export class LifecycleManager {
         meshCount: stats.meshCount ?? 1,
         triangleEstimate: stats.triangleEstimate ?? 120,
         createdAt: timestamp,
+        anim: this.createScheduleState(manifest, nextInstance, nextPlacement),
       };
 
       this.placementManager.commitPlacement(manifest.id, nextPlacement);
+      this.registry.set(manifest.id, nextRecord);
       this.worldManager.mountRenderable(nextRecord);
       nextInstance.mount?.(nextContext);
       nextRecord.stage = 'ACTIVE';
       nextRecord.active = true;
-      this.registry.set(manifest.id, nextRecord);
+      this.worldManager.syncRecordScheduling(nextRecord);
 
       return {
         ok: true,
@@ -579,6 +598,33 @@ export class LifecycleManager {
     return null;
   }
 
+  private createScheduleState(
+    manifest: ElementManifest,
+    instance: ElementInstance,
+    placement: PlacementAssignment
+  ): RegisteredElementRecord['anim'] {
+    const hasUpdate = typeof instance.update === 'function';
+    const animCfg = manifest.animation;
+    const declaredHas = animCfg?.hasAnimation;
+    const hasAnimation =
+      hasUpdate && (declaredHas !== undefined ? declaredHas : animCfg?.ambientMotion !== false);
+    const envReactiveOnly = hasUpdate && !hasAnimation;
+    const defaultRadius = Math.max(4, Math.hypot(placement.footprint.width, placement.footprint.depth) * 0.75 + 2);
+
+    return {
+      hasAnimation,
+      envReactiveOnly,
+      playing: true,
+      visibilityPolicy: animCfg?.visibilityPolicy ?? 'cull-when-offscreen',
+      importance: animCfg?.importance ?? 'normal',
+      boundingRadius: animCfg?.boundingRadius ?? defaultRadius,
+      offscreenUpdateInterval: Math.max(0.05, animCfg?.offscreenUpdateInterval ?? 0.5),
+      isVisible: false,
+      timeSinceLastUpdate: 0,
+      lastNightFactor: -1,
+    };
+  }
+
   private createElementContext(
     manifest: ElementManifest,
     variant: string,
@@ -597,8 +643,26 @@ export class LifecycleManager {
         riseOnMount: manifest.animation?.riseOnMount ?? true,
         ambientMotion: manifest.animation?.ambientMotion ?? true,
         speed: manifest.animation?.speed ?? 1,
+        hasAnimation: manifest.animation?.hasAnimation,
+        visibilityPolicy: manifest.animation?.visibilityPolicy ?? 'cull-when-offscreen',
+        importance: manifest.animation?.importance ?? 'normal',
+        boundingRadius: manifest.animation?.boundingRadius,
+        offscreenUpdateInterval: manifest.animation?.offscreenUpdateInterval,
       },
       getGroundHeight: (x, z) => this.geography.getGroundHeightAt(x, z),
+      camera: {
+        acquire: (ownerId, onInterrupt) =>
+          this.worldManager.getCameraBridge()?.acquire(ownerId, onInterrupt) ?? false,
+        release: (ownerId, restorePose) =>
+          this.worldManager.getCameraBridge()?.release(ownerId, restorePose),
+        setPose: (ownerId, pose) =>
+          this.worldManager.getCameraBridge()?.setPose(ownerId, pose) ?? false,
+        getPose: () => this.worldManager.getCameraBridge()?.getPose() ?? null,
+        isOwner: (ownerId) => this.worldManager.getCameraBridge()?.isOwner(ownerId) ?? false,
+      },
+      setAnimationActive: (playing: boolean) => {
+        this.worldManager.setAnimationActive(manifest.id, playing);
+      },
       reportError: (reason, stage = 'Runtime', err) => {
         this.errors.fromUnknown(err ?? new Error(reason), {
           elementId: manifest.id,

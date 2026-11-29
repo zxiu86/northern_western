@@ -329,6 +329,13 @@ const westSecondaryBridgeDefinition: ElementModuleDefinition = {
   },
   defaultColor: '#8d948c',
   defaultAccentColor: '#3b5266',
+  animation: {
+    riseOnMount: false,
+    ambientMotion: false,
+    hasAnimation: false,
+    importance: 'high',
+    boundingRadius: 72,
+  },
   create: createWestSecondaryBridgeElement,
 };
 

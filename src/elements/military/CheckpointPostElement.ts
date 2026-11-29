@@ -24,6 +24,7 @@ export function createCheckpointPostElement(manifest: ElementManifest): ElementI
   let strobeMat: THREE.MeshStandardMaterial | null = null;
   let boomPivot: THREE.Group | null = null;
   let meshCount = 0;
+  let localTime = 0;
 
   return {
     id: manifest.id,
@@ -240,8 +241,9 @@ export function createCheckpointPostElement(manifest: ElementManifest): ElementI
       return root;
     },
 
-    update(_dt: number, elapsed: number, env: EnvironmentUpdateState): void {
+    update(dt: number, _elapsed: number, env: EnvironmentUpdateState): void {
       if (tracker.isDisposed()) return;
+      localTime += dt;
       if (windowGlowMat) {
         windowGlowMat.emissiveIntensity = 0.3 + env.nightFactor * 1.4;
       }
@@ -249,11 +251,11 @@ export function createCheckpointPostElement(manifest: ElementManifest): ElementI
         floodBulbMat.emissiveIntensity = 0.35 + env.nightFactor * 2.2;
       }
       if (strobeMat) {
-        const pulse = 0.5 + 0.5 * Math.sin(elapsed * 4.8 + manifest.id.length);
+        const pulse = 0.5 + 0.5 * Math.sin(localTime * 4.8 + manifest.id.length);
         strobeMat.emissiveIntensity = 0.25 + pulse * (0.9 + env.nightFactor * 1.4);
       }
       if (boomPivot) {
-        boomPivot.rotation.z = -0.38 + Math.sin(elapsed * 0.85) * 0.035;
+        boomPivot.rotation.z = -0.38 + Math.sin(localTime * 0.85) * 0.035;
       }
     },
 
@@ -296,6 +298,14 @@ const checkpointPostDefinition: ElementModuleDefinition = {
     footprint: { width: slot.width, depth: slot.depth },
     source: `Bridge security post at ${slot.bridgeId} (${slot.side} approach)`,
   })),
+  animation: {
+    riseOnMount: false,
+    ambientMotion: true,
+    hasAnimation: true,
+    visibilityPolicy: 'cull-when-offscreen',
+    importance: 'normal',
+    boundingRadius: 10,
+  },
   create: createCheckpointPostElement,
 };
 

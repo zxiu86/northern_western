@@ -1,4 +1,6 @@
 import {
+  AnimationImportance,
+  AnimationVisibilityPolicy,
   ElementContext,
   ElementInstance,
   ElementManifest,
@@ -7,6 +9,19 @@ import {
   LifecycleStage,
   PlacementAssignment,
 } from '../api/APIContract';
+
+export interface AnimationScheduleState {
+  hasAnimation: boolean;
+  envReactiveOnly: boolean;
+  playing: boolean;
+  visibilityPolicy: AnimationVisibilityPolicy;
+  importance: AnimationImportance;
+  boundingRadius: number;
+  offscreenUpdateInterval: number;
+  isVisible: boolean;
+  timeSinceLastUpdate: number;
+  lastNightFactor: number;
+}
 
 export interface RegisteredElementRecord {
   manifest: ElementManifest;
@@ -21,6 +36,7 @@ export interface RegisteredElementRecord {
   meshCount: number;
   triangleEstimate: number;
   createdAt: string;
+  anim: AnimationScheduleState;
 }
 
 /**
@@ -69,6 +85,14 @@ export class KernelElementRegistry {
       placement: { ...record.placement, position: { ...record.placement.position } },
       settings: { ...record.settings },
       metadata: { ...(record.manifest.metadata ?? {}) },
+      animation: {
+        ...record.context.animation,
+        hasAnimation: record.anim.hasAnimation,
+        visibilityPolicy: record.anim.visibilityPolicy,
+        importance: record.anim.importance,
+        boundingRadius: record.anim.boundingRadius,
+        offscreenUpdateInterval: record.anim.offscreenUpdateInterval,
+      },
       interaction: { ...(record.manifest.interaction ?? { selectable: true }) },
       meshCount: record.meshCount,
       triangleEstimate: record.triangleEstimate,

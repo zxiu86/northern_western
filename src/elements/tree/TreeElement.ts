@@ -21,6 +21,7 @@ export function createTreeElement(manifest: ElementManifest): ElementInstance {
 
   let crownGroup: THREE.Group | null = null;
   let meshCount = 0;
+  let localTime = 0;
 
   return {
     id: manifest.id,
@@ -131,11 +132,12 @@ export function createTreeElement(manifest: ElementManifest): ElementInstance {
       return root;
     },
 
-    update(_deltaSeconds: number, elapsedSeconds: number): void {
+    update(deltaSeconds: number): void {
       if (tracker.isDisposed() || !crownGroup) return;
+      localTime += deltaSeconds;
       const phase = (manifest.id.charCodeAt(0) || 1) * 0.7;
-      crownGroup.rotation.z = Math.sin(elapsedSeconds * 1.3 + phase) * 0.035;
-      crownGroup.rotation.x = Math.cos(elapsedSeconds * 0.9 + phase) * 0.02;
+      crownGroup.rotation.z = Math.sin(localTime * 1.3 + phase) * 0.035;
+      crownGroup.rotation.x = Math.cos(localTime * 0.9 + phase) * 0.02;
     },
 
     dispose(): void {
@@ -247,6 +249,14 @@ const treeDefinition: ElementModuleDefinition = {
       source: 'Artists Quarter shade tree',
     },
   ],
+  animation: {
+    riseOnMount: true,
+    ambientMotion: true,
+    hasAnimation: true,
+    visibilityPolicy: 'cull-when-offscreen',
+    importance: 'low',
+    boundingRadius: 6,
+  },
   create: createTreeElement,
 };
 

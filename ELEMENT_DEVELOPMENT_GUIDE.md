@@ -289,7 +289,22 @@ All lifecycle operations route through `WorldAPI` (`src/api/WorldAPI.ts`) to `Co
 - **Replace**: `Assist.replaceElement(id, newInputOrManifest)` -> `WorldAPI.replace(manifest)` (validates and builds replacement **before** tearing down the previous element; disposes old element cleanly; rolls back automatically to the previous element if replacement fails)
 - **Remove**: `Assist.removeElement(id)` -> `WorldAPI.remove(id)` (transitions through `REMOVING` -> unmount -> dispose -> `REMOVED` and frees the neighborhood slot)
 - **Update Settings**: `WorldAPI.updateElement(id, settingsPatch)` (blocked if element is `DISABLED`)
+- **Interact**: `WorldAPI.interact(id, action)` (invokes element `onInteract(action)` and syncs scheduler state)
 - **Inspect**: `WorldAPI.getElementStatus(id)`, `WorldAPI.listElements()`, `WorldAPI.getGeography()`, `WorldAPI.getErrors()`, `WorldAPI.getSnapshot()`, `WorldAPI.subscribe(listener)`
+
+---
+
+## 5.5 Element Animation & Smart Visibility Culling
+
+Animation support is **opt-in** and zero-overhead for static elements:
+
+- **Static Elements**: Set `animation: { hasAnimation: false, ambientMotion: false }` (or omit `update()`). Non-animated elements are completely excluded from the animation loop (`envReactiveOnly` static elements with `update()` run only when `env.nightFactor` changes).
+- **Visibility Culling Policies** (`animation.visibilityPolicy`):
+  - `'cull-when-offscreen'` *(default)*: `WorldManager` combines `SpatialGrid` + frustum sphere tests (`boundingRadius`) and pauses `update()` when outside camera view.
+  - `'throttle-offscreen'`: Steps off-screen updates at a reduced `offscreenUpdateInterval` (default `0.5s`).
+  - `'always-active'`: Never culled (intended for global directors such as `CinematicCameraElement`).
+- **Playback State & Hooks**: Elements may use `ElementAnimationController` from `src/elements/shared/AnimationCore.ts` (multi-track position/rotation/scale/scalar tracks, easings, `'once' | 'loop' | 'pingpong'`, `transitionTo`, `play`/`pause`/`resume`/`stop`/`seek`) and `bindObjectTransformTrack` / `transitionObjectTransform` from `src/elements/shared/ElementAnimation.ts`. Call `ctx.setAnimationActive?.(playing)` or implement `getAnimationState()` so Kernel skips paused tracks cleanly, and optionally implement `onVisibilityChange(visible)` to respond to frustum entry/exit.
+- **Camera Director Bridge (`ctx.camera`)**: Elements such as `CinematicCameraElement` can request temporary exclusive camera control via `ctx.camera?.acquire(id, onUserInterrupt)`, push smoothed poses with `ctx.camera?.setPose(id, pose)`, and release automatically on pause, `onDisable()`, or `dispose()`.
 
 ### Error Categories & Stages
 
@@ -329,4 +344,4 @@ Disabled, replaced, or removed elements must release every resource they own wit
   - `'checkpoint'`: Reserved for fortified bridge approach security plugins in `src/elements/military/` (`CheckpointPostElement.ts`, `ArmoredVehicleElement.ts`, `GuardSoldierElement.ts`) bound to `CHECKPOINT_SLOTS` shoulders across all 6 bridge entrances.
 - **Footprint Limit**: Maximum urban neighborhood slot footprint is `12 × 12` (bridge and checkpoint slots carry explicit engineered dimensions).
 - **Node/Test Compatibility**: Helpers in `materialUtils.ts` (`createSignTexture`, `createStripedAwningTexture`, `createPlasterBumpTexture`) fall back to `THREE.DataTexture` when `document` is undefined. If your element uses `<canvas>` directly, guard `typeof document === 'undefined'`.
-- **Verify After Changes**: Run `npx --yes tsx --test src/kernel/Core.test.ts src/assist/Assist.test.ts`, `npm run lint`, and `npm run build` after adding or modifying elements.
+- **Verify After Changes**: Run `npx --yes tsx --test src/kernel/Core.test.ts src/assist/Assist.test.ts src/elements/shared/AnimationCore.test.ts src/elements/cinematicCamera/CinematicCameraElement.test.ts`, `npm run lint`, and `npm run build` after adding or modifying elements.

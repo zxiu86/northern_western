@@ -1,5 +1,7 @@
 import {
+  ElementAnimationSettings,
   ElementFactory,
+  ElementInteractionSettings,
   ElementManifest,
   ElementModuleDefinition,
   ElementRole,
@@ -23,6 +25,8 @@ export interface DiscoveredPluginDescriptor {
   defaultFootprint: FootprintSize;
   defaultColor: string;
   defaultAccentColor: string;
+  animation?: ElementAnimationSettings;
+  interaction?: ElementInteractionSettings;
   filename: string;
   modulePath: string;
   language: 'ts' | 'js';
@@ -188,6 +192,14 @@ function normalizeFactory(def: ElementModuleDefinition, filename: string): Eleme
           typeof def.update === 'function'
             ? (dt, elapsed, env) => def.update!(dt, elapsed, env)
             : undefined,
+        onVisibilityChange:
+          typeof def.onVisibilityChange === 'function'
+            ? (visible) => def.onVisibilityChange!(visible)
+            : undefined,
+        getAnimationState:
+          typeof def.getAnimationState === 'function'
+            ? () => def.getAnimationState!()
+            : undefined,
         onInteract: typeof def.onInteract === 'function' ? (action) => def.onInteract!(action) : undefined,
         onDisable: typeof def.onDisable === 'function' ? () => def.onDisable!() : undefined,
         dispose() {
@@ -321,6 +333,13 @@ export function processDiscoveredModules(
         defaultFootprint: { ...defaultFootprint },
         defaultColor: def.defaultColor || def.color || '#d8b48a',
         defaultAccentColor: def.defaultAccentColor || def.accentColor || '#9a3412',
+        animation: def.animation ? { ...def.animation } : undefined,
+        interaction: def.interaction
+          ? {
+              ...def.interaction,
+              actions: def.interaction.actions ? def.interaction.actions.map((a) => ({ ...a })) : undefined,
+            }
+          : undefined,
         filename,
         modulePath,
         language,

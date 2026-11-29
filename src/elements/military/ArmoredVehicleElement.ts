@@ -64,6 +64,7 @@ export function createArmoredVehicleElement(manifest: ElementManifest): ElementI
   let taillightMat: THREE.MeshStandardMaterial | null = null;
   let beaconMat: THREE.MeshStandardMaterial | null = null;
   let meshCount = 0;
+  let localTime = 0;
 
   return {
     id: manifest.id,
@@ -248,11 +249,12 @@ export function createArmoredVehicleElement(manifest: ElementManifest): ElementI
       return root;
     },
 
-    update(_dt: number, elapsed: number, env: EnvironmentUpdateState): void {
+    update(dt: number, _elapsed: number, env: EnvironmentUpdateState): void {
       if (tracker.isDisposed()) return;
+      localTime += dt;
       if (turretPivot) {
         const phase = manifest.id.length * 0.9;
-        turretPivot.rotation.y = Math.sin(elapsed * 0.42 + phase) * 0.24;
+        turretPivot.rotation.y = Math.sin(localTime * 0.42 + phase) * 0.24;
       }
       if (headlightMat) {
         headlightMat.emissiveIntensity = 0.35 + env.nightFactor * 1.9;
@@ -261,7 +263,7 @@ export function createArmoredVehicleElement(manifest: ElementManifest): ElementI
         taillightMat.emissiveIntensity = 0.3 + env.nightFactor * 1.3;
       }
       if (beaconMat) {
-        const pulse = 0.5 + 0.5 * Math.sin(elapsed * 4.5 + manifest.id.length);
+        const pulse = 0.5 + 0.5 * Math.sin(localTime * 4.5 + manifest.id.length);
         beaconMat.emissiveIntensity = 0.25 + pulse * (0.7 + env.nightFactor * 1.1);
       }
     },
@@ -306,6 +308,14 @@ const armoredVehicleDefinition: ElementModuleDefinition = {
     footprint: { width: slot.width, depth: slot.depth },
     source: `Armored patrol vehicle stationed at ${slot.bridgeId} (${slot.side} checkpoint)`,
   })),
+  animation: {
+    riseOnMount: false,
+    ambientMotion: true,
+    hasAnimation: true,
+    visibilityPolicy: 'cull-when-offscreen',
+    importance: 'normal',
+    boundingRadius: 8,
+  },
   create: createArmoredVehicleElement,
 };
 

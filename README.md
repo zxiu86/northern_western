@@ -19,7 +19,7 @@ The permanent central authority for world state, geography, placement, lifecycle
 - `PlacementManager.ts`: Resolves deterministic neighborhood slots and designated infrastructure slots, prevents AABB footprint overlaps, enforces capacity limits, and rejects civilian placement targeting bridges or the river channel.
 - `LifecycleManager.ts`: Executes the explicit lifecycle (`DISCOVERED → READY → VALIDATING → INITIALIZING → MOUNTED → ACTIVE / DISABLED / REMOVED / FAILED`) with transactional rollback if initialization or mounting fails.
 - `ElementRegistry.ts`: Enforces unique IDs and prevents duplicate registrations.
-- `WorldManager.ts`: Integrates accepted opaque renderables via `SceneMountAdapter` and runs distance-culled element updates.
+- `SpatialGrid.ts` & `WorldManager.ts`: Integrates accepted opaque renderables via `SceneMountAdapter` and runs a **Smart Animation Scheduler** (excluding non-animated elements, skipping paused animations, applying 2D `SpatialGrid` + frustum visibility culling and distance LOD throttling, and updating environment-reactive static elements only when lighting shifts).
 - `ErrorSystem.ts`: Captures structured errors with ID, element ID, module, stage, exact reason, location, stack trace, timestamp, and severity.
 
 ### 2. Permanent `WorldAPI` Contract (`src/api/`)
@@ -27,6 +27,7 @@ An engine-agnostic boundary (`WORLD_API_VERSION = "2.0.0"`) with **zero Three.js
 - `WorldAPI.submit(manifest)` / `WorldAPI.submitBatch(manifests)` — Validate envelope and deliver `ElementManifest` payloads to Core.
 - `WorldAPI.disable(id)` / `WorldAPI.enable(id)` / `WorldAPI.replace(manifest)` / `WorldAPI.remove(id)` — Full runtime lifecycle control.
 - `WorldAPI.updateElement(id, patch)` — Update element settings safely.
+- `WorldAPI.interact(id, action)` — Trigger element-defined interactive actions (e.g., door toggle, cinema tour play/pause/restart).
 - `WorldAPI.getElementStatus(id)` / `WorldAPI.listElements()` — Query active elements.
 - `WorldAPI.getGeography()` / `WorldAPI.getErrors()` / `WorldAPI.getSnapshot()` — Inspect map state and diagnostics.
 - `WorldAPI.subscribe(listener)` — Subscribe to reactive world snapshots.
@@ -40,7 +41,9 @@ An engine-agnostic boundary (`WORLD_API_VERSION = "2.0.0"`) with **zero Three.js
 Each element owns its own Three.js geometry, procedural `CanvasTexture`s, materials, animations, day/night response, and `dispose()` cleanup:
 - `bridges/` — Independent `MainCentralBridgeElement.ts` (4-lane cable-stayed), `WestSecondaryBridgeElement.ts` (2-lane steel arch), and `EastSecondaryBridgeElement.ts` (2-lane girder promenade).
 - `military/` — Six bridge-approach checkpoints built from `CheckpointPostElement.ts`, `ArmoredVehicleElement.ts`, and `GuardSoldierElement.ts`.
-- `cafe/CafeElement.ts`, `house/HouseElement.ts`, `tree/TreeElement.ts`, `shop/ShopElement.ts`, `lanternPavilion/LanternPavilionElement.ts` — Neighborhood urban elements.
+- `cinematicCamera/CinematicCameraElement.ts` — Independent `Cinematic World Tour` director drone & 8-stage spline camera tour through `ctx.camera`, yielding immediately on manual orbit/focus input.
+- `cafe/CafeElement.ts`, `house/HouseElement.ts`, `tree/TreeElement.ts`, `shop/ShopElement.ts`, `lanternPavilion/LanternPavilionElement.ts`, `fountain/FountainElement.js`, `lanternFountain/LanternFountainElement.ts` — Neighborhood urban elements.
+- `shared/AnimationCore.ts` & `shared/ElementAnimation.ts` — Optional lightweight multi-track animation controller, easings, smooth transitions, and `Object3D` transform helpers for animated elements.
 
 ---
 
@@ -68,8 +71,8 @@ npm install
 # Run development server (http://localhost:3000)
 npm run dev
 
-# Run Core/API/Assist unit tests
-npx --yes tsx --test src/kernel/Core.test.ts src/assist/Assist.test.ts
+# Run Kernel, Assist, Animation, and Cinematic Camera unit tests
+npx --yes tsx --test src/kernel/Core.test.ts src/assist/Assist.test.ts src/elements/shared/AnimationCore.test.ts src/elements/cinematicCamera/CinematicCameraElement.test.ts
 
 # Typecheck and build static production bundle
 npm run lint

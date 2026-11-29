@@ -1,16 +1,23 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { NeighborhoodId, RegionId, WorldPosition } from '../api/APIContract';
+import { CameraPose, NeighborhoodId, RegionId, WorldPosition } from '../api/APIContract';
 import { NEIGHBORHOODS, REGIONS } from '../data/worldConfig';
 
 const _desiredPos = new THREE.Vector3();
 const _desiredTarget = new THREE.Vector3();
+
+export type CinematicStateListener = (active: boolean, ownerId: string | null) => void;
 
 export class CameraController {
   public readonly controls: OrbitControls;
   private transitionActive = false;
   private readonly defaultPosition = new THREE.Vector3(0, 390, 580);
   private readonly defaultTarget = new THREE.Vector3(0, 0, 10);
+  private readonly defaultFov = 46;
+
+  private cinematicOwnerId: string | null = null;
+  private onCinematicInterrupt?: () => void;
+  private readonly cinematicListeners = new Set<CinematicStateListener>();
 
   constructor(
     private readonly camera: THREE.PerspectiveCamera,
@@ -35,14 +42,107 @@ export class CameraController {
       TWO: THREE.TOUCH.DOLLY_PAN,
     };
 
-    // Cancel scripted transitions immediately when user takes control
+    // Cancel scripted transitions & cinematic control immediately when user takes control
     this.controls.addEventListener('start', () => {
       this.transitionActive = false;
+      this.interruptCinematic();
     });
 
     this.camera.position.copy(this.defaultPosition);
     this.controls.target.copy(this.defaultTarget);
     this.controls.update();
+  }
+
+  public acquireCinematic(ownerId: string, onUserInterrupt?: () => void): boolean {
+    if (this.cinematicOwnerId && this.cinematicOwnerId !== ownerId) {
+      const prevInterrupt = this.onCinematicInterrupt;
+      this.cinematicOwnerId = null;
+      this.onCinematicInterrupt = undefined;
+      prevInterrupt?.();
+    }
+    this.transitionActive = false;
+    this.cinematicOwnerId = ownerId;
+    this.onCinematicInterrupt = onUserInterrupt;
+    this.controls.enableDamping = false;
+    this.notifyCinematicListeners();
+    return true;
+  }
+
+  public releaseCinematic(ownerId: string, restorePose?: CameraPose | null): void {
+    if (this.cinematicOwnerId !== ownerId) return;
+    this.cinematicOwnerId = null;
+    this.onCinematicInterrupt = undefined;
+    this.controls.enableDamping = !this.isSoftwareGl;
+
+    if (restorePose) {
+      _desiredPos.set(restorePose.position.x, restorePose.position.y, restorePose.position.z);
+      _desiredTarget.set(restorePose.target.x, restorePose.target.y, restorePose.target.z);
+      this.flyTo(_desiredPos, _desiredTarget);
+    } else {
+      this.controls.update();
+    }
+    this.notifyCinematicListeners();
+  }
+
+  public setCinematicPose(ownerId: string, pose: CameraPose): boolean {
+    if (this.cinematicOwnerId !== ownerId) return false;
+    this.camera.position.set(pose.position.x, pose.position.y, pose.position.z);
+    this.controls.target.set(pose.target.x, pose.target.y, pose.target.z);
+    if (typeof pose.fov === 'number' && Math.abs(this.camera.fov - pose.fov) > 0.02) {
+      this.camera.fov = THREE.MathUtils.clamp(pose.fov, 28, 72);
+      this.camera.updateProjectionMatrix();
+    }
+    this.controls.enableDamping = false;
+    this.controls.update();
+    return true;
+  }
+
+  public getCameraPose(): CameraPose {
+    return {
+      position: {
+        x: this.camera.position.x,
+        y: this.camera.position.y,
+        z: this.camera.position.z,
+      },
+      target: {
+        x: this.controls.target.x,
+        y: this.controls.target.y,
+        z: this.controls.target.z,
+      },
+      fov: this.camera.fov,
+    };
+  }
+
+  public isCinematicOwner(ownerId: string): boolean {
+    return this.cinematicOwnerId === ownerId;
+  }
+
+  public getActiveCinematicOwner(): string | null {
+    return this.cinematicOwnerId;
+  }
+
+  public subscribeCinematicState(listener: CinematicStateListener): () => void {
+    this.cinematicListeners.add(listener);
+    return () => {
+      this.cinematicListeners.delete(listener);
+    };
+  }
+
+  private interruptCinematic(): void {
+    if (!this.cinematicOwnerId) return;
+    const cb = this.onCinematicInterrupt;
+    this.cinematicOwnerId = null;
+    this.onCinematicInterrupt = undefined;
+    this.controls.enableDamping = !this.isSoftwareGl;
+    cb?.();
+    this.notifyCinematicListeners();
+  }
+
+  private notifyCinematicListeners(): void {
+    const active = Boolean(this.cinematicOwnerId);
+    for (const listener of this.cinematicListeners) {
+      listener(active, this.cinematicOwnerId);
+    }
   }
 
   public reset(): void {
@@ -82,6 +182,7 @@ export class CameraController {
   }
 
   public flyTo(position: THREE.Vector3, target: THREE.Vector3): void {
+    this.interruptCinematic();
     _desiredPos.copy(position);
     _desiredTarget.copy(target);
     if (this.isSoftwareGl) {
@@ -95,6 +196,11 @@ export class CameraController {
   }
 
   public update(deltaSeconds: number): void {
+    if (!this.cinematicOwnerId && Math.abs(this.camera.fov - this.defaultFov) > 0.05) {
+      this.camera.fov = THREE.MathUtils.damp(this.camera.fov, this.defaultFov, 5.5, deltaSeconds);
+      this.camera.updateProjectionMatrix();
+    }
+
     if (this.transitionActive) {
       const lambda = 4.8;
       this.camera.position.x = THREE.MathUtils.damp(this.camera.position.x, _desiredPos.x, lambda, deltaSeconds);
@@ -115,15 +221,20 @@ export class CameraController {
       }
     }
 
-    // Clamp pan target within 2 km² playable bounds so user never gets lost in void
-    this.controls.target.x = THREE.MathUtils.clamp(this.controls.target.x, -820, 820);
-    this.controls.target.y = THREE.MathUtils.clamp(this.controls.target.y, -2, 85);
-    this.controls.target.z = THREE.MathUtils.clamp(this.controls.target.z, -660, 660);
+    // Clamp manual pan target within 2 km² playable bounds so user never gets lost in void
+    if (!this.cinematicOwnerId) {
+      this.controls.target.x = THREE.MathUtils.clamp(this.controls.target.x, -820, 820);
+      this.controls.target.y = THREE.MathUtils.clamp(this.controls.target.y, -2, 85);
+      this.controls.target.z = THREE.MathUtils.clamp(this.controls.target.z, -660, 660);
+    }
 
     this.controls.update();
   }
 
   public dispose(): void {
+    this.cinematicOwnerId = null;
+    this.onCinematicInterrupt = undefined;
+    this.cinematicListeners.clear();
     this.controls.dispose();
   }
 }

@@ -22,6 +22,7 @@ export function createLanternPavilionElement(manifest: ElementManifest): Element
   let lanternPivot: THREE.Group | null = null;
   let coreCrystalMat: THREE.MeshStandardMaterial | null = null;
   let meshCount = 0;
+  let localTime = 0;
 
   return {
     id: manifest.id,
@@ -102,11 +103,12 @@ export function createLanternPavilionElement(manifest: ElementManifest): Element
       return root;
     },
 
-    update(_deltaSeconds: number, elapsedSeconds: number, env: EnvironmentUpdateState): void {
+    update(deltaSeconds: number, _elapsedSeconds: number, env: EnvironmentUpdateState): void {
       if (tracker.isDisposed()) return;
+      localTime += deltaSeconds;
       if (lanternPivot) {
-        lanternPivot.rotation.z = Math.sin(elapsedSeconds * 1.4) * 0.07;
-        lanternPivot.rotation.y = elapsedSeconds * 0.35;
+        lanternPivot.rotation.z = Math.sin(localTime * 1.4) * 0.07;
+        lanternPivot.rotation.y = localTime * 0.35;
       }
       if (coreCrystalMat) {
         coreCrystalMat.emissiveIntensity = 0.55 + env.nightFactor * 1.9;
@@ -157,6 +159,14 @@ const pavilionDefinition: ElementModuleDefinition = {
       source: 'North Castle courtyard lantern pavilion',
     },
   ],
+  animation: {
+    riseOnMount: true,
+    ambientMotion: true,
+    hasAnimation: true,
+    visibilityPolicy: 'cull-when-offscreen',
+    importance: 'normal',
+    boundingRadius: 7,
+  },
   create: createLanternPavilionElement,
 };
 

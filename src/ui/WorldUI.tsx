@@ -4,6 +4,7 @@ import {
   ChevronUp,
   Compass,
   Crosshair,
+  Film,
   Layers,
   Moon,
   PauseCircle,
@@ -45,6 +46,10 @@ interface WorldUIProps {
   isNight: boolean;
   shadowsEnabled: boolean;
   showBridgeZones: boolean;
+  hasCameraDirector: boolean;
+  cinematicActive: boolean;
+  onToggleCinematicTour: () => void;
+  onInteractElement: (elementId: string, action: string) => void;
   onToggleNight: (night: boolean) => void;
   onToggleShadows: (enabled: boolean) => void;
   onToggleBridgeZones: (visible: boolean) => void;
@@ -73,6 +78,10 @@ export const WorldUI: React.FC<WorldUIProps> = ({
   isNight,
   shadowsEnabled,
   showBridgeZones,
+  hasCameraDirector,
+  cinematicActive,
+  onToggleCinematicTour,
+  onInteractElement,
   onToggleNight,
   onToggleShadows,
   onToggleBridgeZones,
@@ -139,6 +148,30 @@ export const WorldUI: React.FC<WorldUIProps> = ({
         </div>
 
         <div className="pointer-events-auto flex items-center gap-2">
+          {hasCameraDirector && (
+            <button
+              type="button"
+              data-testid="cinema-tour-toggle"
+              onClick={onToggleCinematicTour}
+              aria-pressed={cinematicActive}
+              aria-label={cinematicActive ? 'Pause cinematic world tour' : 'Start cinematic world tour'}
+              className={`h-10 px-3 rounded-xl border text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shadow-lg transition-colors ${
+                cinematicActive
+                  ? 'bg-amber-500 hover:bg-amber-400 border-amber-400 text-slate-950 font-semibold'
+                  : 'bg-slate-900/95 hover:bg-slate-800 border-slate-700/80 text-slate-100'
+              }`}
+            >
+              {cinematicActive ? (
+                <PauseCircle className="w-4 h-4" />
+              ) : (
+                <Film className="w-4 h-4 text-amber-400" />
+              )}
+              <span className="hidden sm:inline">
+                {cinematicActive ? 'Pause Tour' : 'Cinema Tour'}
+              </span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() => onToggleNight(!isNight)}
@@ -193,7 +226,18 @@ export const WorldUI: React.FC<WorldUIProps> = ({
               </div>
             </div>
 
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {selectedElement.active &&
+                selectedElement.interaction.actions?.map((act) => (
+                  <button
+                    key={act.id}
+                    type="button"
+                    onClick={() => onInteractElement(selectedElement.id, act.id)}
+                    className="h-9 px-3 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/50 text-amber-200 text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
+                  >
+                    {act.label}
+                  </button>
+                ))}
               <button
                 type="button"
                 onClick={() => onFocusElement(selectedElement)}

@@ -22,6 +22,7 @@ export default function App() {
   const [isNight, setIsNight] = useState(false);
   const [shadowsEnabled, setShadowsEnabled] = useState(true);
   const [showBridgeZones, setShowBridgeZones] = useState(false);
+  const [cinematicActive, setCinematicActive] = useState(false);
   const [metrics, setMetrics] = useState<WorldPerformanceMetrics>({
     fps: 60,
     drawCalls: 0,
@@ -42,6 +43,7 @@ export default function App() {
     setSnapshot(WorldAPI.getSnapshot());
     setReceipts(Assist.getReceipts());
 
+    let unsubCinematic: (() => void) | undefined;
     if (mountRef.current && !sceneRef.current) {
       const worldScene = new WorldScene(mountRef.current, {
         onSelectElement: (id) => setSelectedElementId(id),
@@ -49,14 +51,33 @@ export default function App() {
       });
       sceneRef.current = worldScene;
       setShadowsEnabled(!worldScene.isSoftwareGl);
+      setCinematicActive(Boolean(worldScene.cameraController.getActiveCinematicOwner()));
+      unsubCinematic = worldScene.cameraController.subscribeCinematicState((active) => {
+        setCinematicActive(active);
+      });
     }
 
     return () => {
+      unsubCinematic?.();
       unsubWorld();
       unsubAssist();
       sceneRef.current?.dispose();
       sceneRef.current = null;
     };
+  }, []);
+
+  const directorElement = snapshot.elements.find(
+    (e) => e.active && e.interaction?.isCameraDirector
+  );
+
+  const handleToggleCinematicTour = useCallback(() => {
+    const director = snapshot.elements.find((e) => e.active && e.interaction?.isCameraDirector);
+    if (!director) return;
+    WorldAPI.interact(director.id, 'toggle');
+  }, [snapshot.elements]);
+
+  const handleInteractElement = useCallback((elementId: string, action: string) => {
+    WorldAPI.interact(elementId, action);
   }, []);
 
   const handleToggleNight = useCallback((night: boolean) => {
@@ -139,6 +160,10 @@ export default function App() {
         isNight={isNight}
         shadowsEnabled={shadowsEnabled}
         showBridgeZones={showBridgeZones}
+        hasCameraDirector={Boolean(directorElement)}
+        cinematicActive={cinematicActive}
+        onToggleCinematicTour={handleToggleCinematicTour}
+        onInteractElement={handleInteractElement}
         onToggleNight={handleToggleNight}
         onToggleShadows={handleToggleShadows}
         onToggleBridgeZones={handleToggleBridgeZones}

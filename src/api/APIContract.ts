@@ -124,16 +124,64 @@ export interface ElementSettings {
   [key: string]: unknown;
 }
 
+export type AnimationVisibilityPolicy =
+  | 'cull-when-offscreen'
+  | 'throttle-offscreen'
+  | 'always-active';
+
+export type AnimationImportance = 'low' | 'normal' | 'high' | 'critical';
+
 export interface ElementAnimationSettings {
   riseOnMount?: boolean;
   ambientMotion?: boolean;
   speed?: number;
+  /** Explicitly declares whether this element has per-frame animation. */
+  hasAnimation?: boolean;
+  /** How Core schedules updates when the element is outside the camera view. */
+  visibilityPolicy?: AnimationVisibilityPolicy;
+  /** Priority hint for distance & off-screen culling. */
+  importance?: AnimationImportance;
+  /** Bounding sphere radius (meters) used for frustum culling. */
+  boundingRadius?: number;
+  /** Minimum interval (seconds) between updates when throttled off-screen. */
+  offscreenUpdateInterval?: number;
+}
+
+export interface ElementAnimationStatus {
+  hasAnimation: boolean;
+  playing: boolean;
+  policy?: AnimationVisibilityPolicy;
+  importance?: AnimationImportance;
+  boundingRadius?: number;
+}
+
+export interface CameraPose {
+  position: WorldPosition;
+  target: WorldPosition;
+  fov?: number;
+}
+
+export interface ElementCameraBridge {
+  acquire: (ownerId: string, onUserInterrupt?: () => void) => boolean;
+  release: (ownerId: string, restorePose?: CameraPose | null) => void;
+  setPose: (ownerId: string, pose: CameraPose) => boolean;
+  getPose: () => CameraPose | null;
+  isOwner: (ownerId: string) => boolean;
+}
+
+export interface ElementInteractionAction {
+  id: string;
+  label: string;
 }
 
 export interface ElementInteractionSettings {
   selectable?: boolean;
   focusZoomDistance?: number;
   description?: string;
+  /** Optional interactive commands supported by this element via onInteract(action). */
+  actions?: ElementInteractionAction[];
+  /** Optional hint indicating this element provides a camera tour capability. */
+  isCameraDirector?: boolean;
 }
 
 export interface EnvironmentUpdateState {
@@ -152,6 +200,10 @@ export interface ElementContext {
   readonly metadata: Readonly<ElementMetadata>;
   readonly animation: Readonly<ElementAnimationSettings>;
   getGroundHeight: (x: number, z: number) => number;
+  /** Optional engine-agnostic camera bridge (present when a scene renderer is attached). */
+  camera?: ElementCameraBridge;
+  /** Notify Core whether this element's animation is currently playing or paused. */
+  setAnimationActive?: (playing: boolean) => void;
   reportError: (reason: string, stage?: ErrorStage, err?: unknown) => void;
 }
 
@@ -165,6 +217,8 @@ export interface ElementInstance {
   build: (context: ElementContext) => unknown;
   mount?: (context: ElementContext) => void;
   update?: (deltaSeconds: number, elapsedSeconds: number, env: EnvironmentUpdateState) => void;
+  onVisibilityChange?: (visible: boolean) => void;
+  getAnimationState?: () => ElementAnimationStatus;
   onInteract?: (action: string) => void;
   onDisable?: () => void;
   dispose: () => void;
@@ -225,6 +279,8 @@ export interface ElementModuleDefinition {
   build?: (context: ElementContext) => unknown;
   mount?: (context: ElementContext) => void;
   update?: (deltaSeconds: number, elapsedSeconds: number, env: EnvironmentUpdateState) => void;
+  onVisibilityChange?: (visible: boolean) => void;
+  getAnimationState?: () => ElementAnimationStatus;
   onInteract?: (action: string) => void;
   onDisable?: () => void;
   dispose?: () => void;
@@ -270,6 +326,7 @@ export interface ElementSummary {
   placement: PlacementAssignment;
   settings: ElementSettings;
   metadata: ElementMetadata;
+  animation: ElementAnimationSettings;
   interaction: ElementInteractionSettings;
   meshCount: number;
   triangleEstimate: number;
@@ -346,6 +403,7 @@ export interface CoreReceiver {
   disableElement: (elementId: string) => APIResponse<ElementSummary>;
   enableElement: (elementId: string) => APIResponse<ElementSummary>;
   removeElement: (elementId: string) => APIResponse<{ removedId: string }>;
+  interactElement: (elementId: string, action: string) => APIResponse<ElementSummary>;
   updateElementSettings: (
     elementId: string,
     patch: Partial<ElementSettings>

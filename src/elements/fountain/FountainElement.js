@@ -19,6 +19,14 @@ export default {
   defaultColor: '#cbd5e1',
   defaultAccentColor: '#0ea5e9',
   variants: ['plaza', 'oasis'],
+  animation: {
+    riseOnMount: true,
+    ambientMotion: true,
+    hasAnimation: true,
+    visibilityPolicy: 'cull-when-offscreen',
+    importance: 'normal',
+    boundingRadius: 6,
+  },
 
   create(manifest) {
     const tracker = new ElementResourceTracker();
@@ -29,6 +37,7 @@ export default {
     let waterMat = null;
     let lampMat = null;
     let meshCount = 0;
+    let localTime = 0;
 
     return {
       id: manifest.id,
@@ -135,12 +144,13 @@ export default {
         return root;
       },
 
-      update(_deltaSeconds, elapsedSeconds, env) {
+      update(deltaSeconds, _elapsedSeconds, env) {
         if (tracker.isDisposed()) return;
+        localTime += deltaSeconds;
         if (waterJet) {
-          const pulse = 0.9 + Math.sin(elapsedSeconds * 4.2) * 0.14;
+          const pulse = 0.9 + Math.sin(localTime * 4.2) * 0.14;
           waterJet.scale.set(1, pulse, 1);
-          waterJet.rotation.y = elapsedSeconds * 0.8;
+          waterJet.rotation.y = localTime * 0.8;
         }
         if (waterMat) {
           waterMat.emissiveIntensity = 0.2 + env.nightFactor * 0.55;

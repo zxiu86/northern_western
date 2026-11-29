@@ -529,11 +529,13 @@ class AssistHub {
         riseOnMount: true,
         ambientMotion: true,
         speed: 1,
+        ...descriptor.animation,
       },
       interaction: {
         selectable: true,
         focusZoomDistance: 16,
         description: descriptor.description,
+        ...descriptor.interaction,
       },
     };
   }
@@ -574,11 +576,13 @@ class AssistHub {
       animation: {
         riseOnMount: true,
         ambientMotion: true,
+        ...descriptor.animation,
       },
       interaction: {
         selectable: true,
         focusZoomDistance: 15,
         description: `Automated follower home belonging to ${follower.name}.`,
+        ...descriptor.interaction,
       },
     };
   }
@@ -614,12 +618,14 @@ class AssistHub {
         riseOnMount: !blueprint.role || blueprint.role === 'urban',
         ambientMotion: true,
         speed: 1,
+        ...descriptor.animation,
       },
       interaction: {
         selectable: true,
         focusZoomDistance:
           blueprint.role === 'bridge' ? 95 : blueprint.role === 'checkpoint' ? 24 : 18,
         description: descriptor.description,
+        ...descriptor.interaction,
       },
     };
 

@@ -117,6 +117,7 @@ export function createMainCentralBridgeElement(manifest: ElementManifest): Eleme
   let lampMat: THREE.MeshStandardMaterial | null = null;
   let beaconMat: THREE.MeshStandardMaterial | null = null;
   let meshCount = 0;
+  let animTime = 0;
 
   return {
     id: manifest.id,
@@ -364,13 +365,14 @@ export function createMainCentralBridgeElement(manifest: ElementManifest): Eleme
       return root;
     },
 
-    update(_dt: number, elapsed: number, env: EnvironmentUpdateState): void {
+    update(dt: number, _elapsed: number, env: EnvironmentUpdateState): void {
       if (tracker.isDisposed()) return;
+      animTime += dt;
       if (lampMat) {
         lampMat.emissiveIntensity = 0.3 + env.nightFactor * 2.2;
       }
       if (beaconMat) {
-        const pulse = 0.5 + 0.5 * Math.sin(elapsed * 3.2);
+        const pulse = 0.5 + 0.5 * Math.sin(animTime * 3.2);
         beaconMat.emissiveIntensity = 0.35 + pulse * (0.9 + env.nightFactor * 1.4);
       }
     },
@@ -405,6 +407,15 @@ const mainCentralBridgeDefinition: ElementModuleDefinition = {
   },
   defaultColor: '#ced4cd',
   defaultAccentColor: '#2f3d4c',
+  animation: {
+    riseOnMount: false,
+    ambientMotion: true,
+    hasAnimation: true,
+    visibilityPolicy: 'throttle-offscreen',
+    importance: 'high',
+    boundingRadius: 85,
+    offscreenUpdateInterval: 0.75,
+  },
   create: createMainCentralBridgeElement,
 };
 

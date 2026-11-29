@@ -165,6 +165,22 @@ class WorldAPIService {
     return core.updateElementSettings(elementId, settingsPatch);
   }
 
+  public interact(elementId: string, action: string): APIResponse<ElementSummary> {
+    const core = this.requireCore();
+    if (!elementId || typeof elementId !== 'string' || !action || typeof action !== 'string') {
+      const err = core.recordExternalError({
+        module: 'src/api/WorldAPI.ts',
+        stage: 'API',
+        category: 'API submission error',
+        reason: 'Interact request requires valid string elementId and action.',
+        severity: 'error',
+        location: 'WorldAPI.interact',
+      });
+      return { apiVersion: this.version, ok: false, error: err };
+    }
+    return core.interactElement(elementId, action);
+  }
+
   public getElementStatus(elementId: string): APIResponse<ElementSummary> {
     return this.requireCore().getElementStatus(elementId);
   }

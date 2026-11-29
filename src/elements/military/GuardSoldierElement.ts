@@ -51,6 +51,7 @@ export function createGuardSoldierElement(manifest: ElementManifest): ElementIns
   let headPivot: THREE.Group | null = null;
   let upperBodyPivot: THREE.Group | null = null;
   let meshCount = 0;
+  let localTime = 0;
 
   return {
     id: manifest.id,
@@ -180,14 +181,15 @@ export function createGuardSoldierElement(manifest: ElementManifest): ElementIns
       return root;
     },
 
-    update(_dt: number, elapsed: number, _env: EnvironmentUpdateState): void {
+    update(dt: number): void {
       if (tracker.isDisposed()) return;
+      localTime += dt;
       const phase = manifest.id.charCodeAt(manifest.id.length - 1) * 1.1;
       if (headPivot) {
-        headPivot.rotation.y = Math.sin(elapsed * 0.75 + phase) * 0.28;
+        headPivot.rotation.y = Math.sin(localTime * 0.75 + phase) * 0.28;
       }
       if (upperBodyPivot) {
-        upperBodyPivot.rotation.z = Math.sin(elapsed * 1.4 + phase) * 0.025;
+        upperBodyPivot.rotation.z = Math.sin(localTime * 1.4 + phase) * 0.025;
       }
     },
 
@@ -229,6 +231,14 @@ const guardSoldierDefinition: ElementModuleDefinition = {
     footprint: { width: slot.width, depth: slot.depth },
     source: `Standing guard soldier at ${slot.bridgeId} (${slot.side} checkpoint)`,
   })),
+  animation: {
+    riseOnMount: false,
+    ambientMotion: true,
+    hasAnimation: true,
+    visibilityPolicy: 'cull-when-offscreen',
+    importance: 'low',
+    boundingRadius: 4,
+  },
   create: createGuardSoldierElement,
 };
 

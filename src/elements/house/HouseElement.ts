@@ -193,6 +193,14 @@ const houseDefinition: ElementModuleDefinition = {
   defaultFootprint: { width: 5.2, depth: 5.0 },
   defaultColor: '#dccab4',
   defaultAccentColor: '#b4533c',
+  animation: {
+    riseOnMount: true,
+    ambientMotion: false,
+    hasAnimation: false,
+    visibilityPolicy: 'throttle-offscreen',
+    importance: 'low',
+    boundingRadius: 6,
+  },
   create: createHouseElement,
 };
 

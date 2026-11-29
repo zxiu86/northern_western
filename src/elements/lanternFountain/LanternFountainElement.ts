@@ -20,6 +20,7 @@ export function createLanternFountainElement(manifest: ElementManifest): Element
   let lanternMat: THREE.MeshStandardMaterial | null = null;
   let waterRing: THREE.Mesh | null = null;
   let meshCount = 0;
+  let localTime = 0;
 
   return {
     id: manifest.id,
@@ -93,14 +94,15 @@ export function createLanternFountainElement(manifest: ElementManifest): Element
       return root;
     },
 
-    update(_deltaSeconds: number, elapsedSeconds: number, env: EnvironmentUpdateState): void {
+    update(deltaSeconds: number, _elapsedSeconds: number, env: EnvironmentUpdateState): void {
       if (tracker.isDisposed()) return;
+      localTime += deltaSeconds;
 
       if (lanternOrb) {
-        lanternOrb.position.y = 1.95 + Math.sin(elapsedSeconds * 2.2) * 0.05;
+        lanternOrb.position.y = 1.95 + Math.sin(localTime * 2.2) * 0.05;
       }
       if (waterRing) {
-        const pulse = 1 + Math.sin(elapsedSeconds * 3.0) * 0.02;
+        const pulse = 1 + Math.sin(localTime * 3.0) * 0.02;
         waterRing.scale.set(pulse, 1, pulse);
       }
       if (lanternMat) {
@@ -140,6 +142,14 @@ const lanternFountainDefinition: ElementModuleDefinition = {
       size: 'medium',
     },
   ],
+  animation: {
+    riseOnMount: true,
+    ambientMotion: true,
+    hasAnimation: true,
+    visibilityPolicy: 'cull-when-offscreen',
+    importance: 'normal',
+    boundingRadius: 6,
+  },
   create: createLanternFountainElement,
 };
 

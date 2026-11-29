@@ -19,7 +19,7 @@ import { ErrorSystem } from './ErrorSystem';
 import { Geography } from './Geography';
 import { LifecycleManager } from './LifecycleManager';
 import { PlacementManager } from './PlacementManager';
-import { SceneMountAdapter, WorldManager } from './WorldManager';
+import { AnimationUpdateStats, SceneMountAdapter, WorldManager } from './WorldManager';
 
 /**
  * Core — Locked World Kernel Authority
@@ -194,12 +194,63 @@ export class WorldCore implements CoreReceiver {
 
     Object.assign(record.settings, patch);
     record.instance.onInteract?.('settings-updated');
+    this.worldManager.syncRecordScheduling(record);
     this.notifyListeners();
     return {
       apiVersion: WORLD_API_VERSION,
       ok: true,
       data: this.registry.toSummary(record),
     };
+  }
+
+  public interactElement(elementId: string, action: string): APIResponse<ElementSummary> {
+    const record = this.registry.get(elementId);
+    if (!record) {
+      const error = this.errors.record({
+        elementId,
+        module: 'src/kernel/Core.ts',
+        stage: 'Runtime',
+        category: 'Runtime error',
+        reason: `Cannot interact with "${elementId}": element not found in Core registry.`,
+        severity: 'warning',
+      });
+      return { apiVersion: WORLD_API_VERSION, ok: false, error };
+    }
+
+    if (!record.active || record.stage !== 'ACTIVE') {
+      const error = this.errors.record({
+        elementId,
+        filename: record.manifest.metadata?.filename,
+        module: 'src/kernel/Core.ts',
+        stage: 'Runtime',
+        category: 'Runtime error',
+        reason: `Cannot interact with "${elementId}": element is currently ${record.stage}.`,
+        severity: 'warning',
+      });
+      return { apiVersion: WORLD_API_VERSION, ok: false, error };
+    }
+
+    try {
+      record.instance.onInteract?.(action);
+      this.worldManager.syncRecordScheduling(record);
+      this.notifyListeners();
+      return {
+        apiVersion: WORLD_API_VERSION,
+        ok: true,
+        data: this.registry.toSummary(record),
+      };
+    } catch (err) {
+      const error = this.errors.fromUnknown(err, {
+        elementId,
+        filename: record.manifest.metadata?.filename,
+        module: `Element:${record.manifest.type}`,
+        stage: 'Runtime',
+        category: 'Runtime error',
+        fallbackReason: `Element interaction "${action}" failed.`,
+      });
+      this.notifyListeners();
+      return { apiVersion: WORLD_API_VERSION, ok: false, error };
+    }
   }
 
   public getElementStatus(elementId: string): APIResponse<ElementSummary> {
@@ -289,6 +340,10 @@ export class WorldCore implements CoreReceiver {
     return () => {
       this.listeners.delete(listener);
     };
+  }
+
+  public getAnimationStats(): AnimationUpdateStats {
+    return this.worldManager.getAnimationStats();
   }
 
   public tick(
