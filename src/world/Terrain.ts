@@ -5,6 +5,7 @@ import {
   getRiverCenterZ,
   getRiverHalfWidth,
 } from '../data/worldConfig';
+import { TerrainConfig } from '../config/WorldConfigTypes';
 import { Core } from '../kernel/Core';
 
 /**
@@ -32,14 +33,12 @@ function createGrassAlbedoTexture(maxAnisotropy: number): THREE.CanvasTexture {
         const hash = ((Math.sin(x * 12.9898 + y * 78.233) * 43758.5453) % 1 + 1) % 1;
         const grain = (hash - 0.5) * 14;
 
-        const baseR = Math.max(165, Math.min(242, Math.round(208 + patch + grain * 0.7)));
-        const baseG = Math.max(185, Math.min(248, Math.round(224 + patch * 1.15 + grain * 0.9)));
-        const baseB = Math.max(155, Math.min(232, Math.round(196 + patch * 0.65 + grain * 0.6)));
+        const baseLum = Math.max(175, Math.min(242, Math.round(216 + patch + grain * 0.85)));
 
         const idx = (y * size + x) * 4;
-        img.data[idx] = baseR;
-        img.data[idx + 1] = baseG;
-        img.data[idx + 2] = baseB;
+        img.data[idx] = baseLum;
+        img.data[idx + 1] = baseLum;
+        img.data[idx + 2] = Math.max(170, baseLum - 4);
         img.data[idx + 3] = 255;
       }
     }
@@ -83,10 +82,24 @@ function createGroundMicroTexture(maxAnisotropy: number): THREE.CanvasTexture {
   return tex;
 }
 
+export type TerrainAppearanceConfig = Pick<
+  TerrainConfig,
+  'grassBaseColor' | 'hillTintColor' | 'bankTintColor' | 'terrainRoughness'
+>;
+
 export interface TerrainBuildResult {
   group: THREE.Group;
+  applyConfig: (config: TerrainAppearanceConfig) => void;
   dispose: () => void;
 }
+
+// Zone codes for O(1) in-place recoloring without rebuilding PlaneGeometry
+const ZONE_SILT = 0;
+const ZONE_BANK_NORTH = 1;
+const ZONE_BANK_SOUTH = 2;
+const ZONE_HILL = 3;
+const ZONE_NORTH = 4;
+const ZONE_SOUTH = 5;
 
 export function createTerrain(maxAnisotropy: number): TerrainBuildResult {
   const group = new THREE.Group();
@@ -101,18 +114,13 @@ export function createTerrain(maxAnisotropy: number): TerrainBuildResult {
   geo.rotateX(-Math.PI / 2);
 
   const pos = geo.attributes.position;
-  const colors = new Float32Array(pos.count * 3);
-  const c = new THREE.Color();
-  const cRiverSilt = new THREE.Color('#2d4b48');
-  const cBankMoss = new THREE.Color('#4a6645');
-  const cNorthGrass = new THREE.Color('#517a49');
-  const cNorthMeadow = new THREE.Color('#648d56');
-  const cSouthGrass = new THREE.Color('#56834b');
-  const cSouthMeadow = new THREE.Color('#699557');
-  const cForestHill = new THREE.Color('#3e633a');
-  const cRidgeSlope = new THREE.Color('#4c7146');
+  const count = pos.count;
+  const colors = new Float32Array(count * 3);
+  const zoneCodes = new Uint8Array(count);
+  const weightA = new Float32Array(count); // bankT / hillT / macroWave
+  const weightB = new Float32Array(count); // detailWave
 
-  for (let i = 0; i < pos.count; i++) {
+  for (let i = 0; i < count; i++) {
     const x = pos.getX(i);
     const z = pos.getZ(i);
     const y = Core.geography.getGroundHeightAt(x, z);
@@ -126,29 +134,25 @@ export function createTerrain(maxAnisotropy: number): TerrainBuildResult {
 
     const macroWave = 0.5 + 0.5 * Math.sin(x * 0.009 + Math.cos(z * 0.011) * 1.4);
     const detailWave = 0.5 + 0.5 * Math.cos(x * 0.023 - z * 0.021);
+    weightB[i] = detailWave;
 
     if (absDz < riverHalfW) {
-      c.copy(cRiverSilt);
+      zoneCodes[i] = ZONE_SILT;
+      weightA[i] = 0;
     } else if (absDz < bankHalfW) {
-      const bankT = Math.min(1, Math.max(0, (absDz - riverHalfW) / (bankHalfW - riverHalfW)));
-      c.copy(cBankMoss).lerp(dz < 0 ? cNorthGrass : cSouthGrass, bankT * 0.72);
+      zoneCodes[i] = dz < 0 ? ZONE_BANK_NORTH : ZONE_BANK_SOUTH;
+      weightA[i] = Math.min(1, Math.max(0, (absDz - riverHalfW) / (bankHalfW - riverHalfW)));
     } else if (y > 4.2) {
-      const hillT = Math.min(1, (y - 4.2) / 14);
-      c.copy(cRidgeSlope).lerp(cForestHill, hillT * 0.78 + detailWave * 0.18);
-    } else if (dz < 0) {
-      c.copy(cNorthGrass).lerp(cNorthMeadow, macroWave * 0.65 + detailWave * 0.25);
-      c.offsetHSL((detailWave - 0.5) * 0.02, -0.02, (macroWave - 0.5) * 0.04);
+      zoneCodes[i] = ZONE_HILL;
+      weightA[i] = Math.min(1, (y - 4.2) / 14);
     } else {
-      c.copy(cSouthGrass).lerp(cSouthMeadow, macroWave * 0.65 + detailWave * 0.25);
-      c.offsetHSL((macroWave - 0.5) * 0.02, -0.01, (detailWave - 0.5) * 0.04);
+      zoneCodes[i] = dz < 0 ? ZONE_NORTH : ZONE_SOUTH;
+      weightA[i] = macroWave;
     }
-
-    colors[i * 3] = c.r;
-    colors[i * 3 + 1] = c.g;
-    colors[i * 3 + 2] = c.b;
   }
 
-  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  const colorAttr = new THREE.BufferAttribute(colors, 3);
+  geo.setAttribute('color', colorAttr);
   geo.computeVertexNormals();
 
   const albedoTex = createGrassAlbedoTexture(maxAnisotropy);
@@ -168,6 +172,73 @@ export function createTerrain(maxAnisotropy: number): TerrainBuildResult {
   const terrainMesh = new THREE.Mesh(geo, terrainMat);
   terrainMesh.receiveShadow = true;
   group.add(terrainMesh);
+
+  // Reusable colors for in-place recoloring
+  const c = new THREE.Color();
+  const cRiverSilt = new THREE.Color('#2d4b48');
+  const cBankMoss = new THREE.Color('#4a6645');
+  const cNorthGrass = new THREE.Color('#517a49');
+  const cNorthMeadow = new THREE.Color('#648d56');
+  const cSouthGrass = new THREE.Color('#56834b');
+  const cSouthMeadow = new THREE.Color('#699557');
+  const cForestHill = new THREE.Color('#3e633a');
+  const cRidgeSlope = new THREE.Color('#4c7146');
+  const cGrassBase = new THREE.Color();
+
+  let lastSig = '';
+
+  const applyConfig = (cfg: TerrainAppearanceConfig) => {
+    terrainMat.roughness = cfg.terrainRoughness;
+    const sig = `${cfg.grassBaseColor}|${cfg.hillTintColor}|${cfg.bankTintColor}`;
+    if (sig === lastSig) return;
+    lastSig = sig;
+
+    cGrassBase.set(cfg.grassBaseColor);
+    cNorthGrass.copy(cGrassBase).offsetHSL(-0.008, 0.0, -0.015);
+    cNorthMeadow.copy(cGrassBase).offsetHSL(-0.004, 0.02, 0.055);
+    cSouthGrass.copy(cGrassBase).offsetHSL(0.008, 0.01, 0.012);
+    cSouthMeadow.copy(cGrassBase).offsetHSL(0.01, 0.03, 0.075);
+
+    cForestHill.set(cfg.hillTintColor);
+    cRidgeSlope.copy(cForestHill).lerp(cGrassBase, 0.36);
+    cBankMoss.set(cfg.bankTintColor);
+
+    const arr = colorAttr.array as Float32Array;
+    for (let i = 0; i < count; i++) {
+      const zc = zoneCodes[i];
+      const wA = weightA[i];
+      const wB = weightB[i];
+
+      if (zc === ZONE_SILT) {
+        c.copy(cRiverSilt);
+      } else if (zc === ZONE_BANK_NORTH) {
+        c.copy(cBankMoss).lerp(cNorthGrass, wA * 0.72);
+      } else if (zc === ZONE_BANK_SOUTH) {
+        c.copy(cBankMoss).lerp(cSouthGrass, wA * 0.72);
+      } else if (zc === ZONE_HILL) {
+        c.copy(cRidgeSlope).lerp(cForestHill, wA * 0.78 + wB * 0.18);
+      } else if (zc === ZONE_NORTH) {
+        c.copy(cNorthGrass).lerp(cNorthMeadow, wA * 0.65 + wB * 0.25);
+        c.offsetHSL((wB - 0.5) * 0.02, -0.02, (wA - 0.5) * 0.04);
+      } else {
+        c.copy(cSouthGrass).lerp(cSouthMeadow, wA * 0.65 + wB * 0.25);
+        c.offsetHSL((wA - 0.5) * 0.02, -0.01, (wB - 0.5) * 0.04);
+      }
+
+      arr[i * 3] = c.r;
+      arr[i * 3 + 1] = c.g;
+      arr[i * 3 + 2] = c.b;
+    }
+    colorAttr.needsUpdate = true;
+  };
+
+  // Seed default vertex colors immediately
+  applyConfig({
+    grassBaseColor: '#547f4a',
+    hillTintColor: '#3e633a',
+    bankTintColor: '#4a6645',
+    terrainRoughness: 0.97,
+  });
 
   // Perimeter instanced mossy granite boulders along outer green foothills
   const rockGeo = new THREE.DodecahedronGeometry(3.4, 0);
@@ -215,6 +286,7 @@ export function createTerrain(maxAnisotropy: number): TerrainBuildResult {
 
   return {
     group,
+    applyConfig,
     dispose: () => {
       geo.dispose();
       terrainMat.dispose();

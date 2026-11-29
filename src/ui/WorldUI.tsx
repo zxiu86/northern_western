@@ -14,6 +14,7 @@ import {
   RotateCcw,
   Settings,
   ShieldAlert,
+  Sliders,
   Sun,
   Trash2,
   X,
@@ -31,6 +32,11 @@ import {
   FollowerRecord,
 } from '../assist/Assist';
 import {
+  WorldConfig,
+  WorldConfigSectionId,
+  WorldTemplate,
+} from '../config/WorldConfigTypes';
+import {
   RenderJob,
   RenderSettings,
   RenderSystemCapabilities,
@@ -41,8 +47,9 @@ import { ElementPanel } from './ElementPanel';
 import { ErrorPanel } from './ErrorPanel';
 import { RenderStudioPanel } from './RenderStudioPanel';
 import { SettingsPanel } from './SettingsPanel';
+import { WorldConfigPanel } from './WorldConfigPanel';
 
-type DockTab = 'explore' | 'elements' | 'render' | 'assist' | 'diagnostics' | 'settings';
+type DockTab = 'explore' | 'elements' | 'world' | 'render' | 'assist' | 'diagnostics' | 'settings';
 
 interface WorldUIProps {
   snapshot: WorldSnapshot;
@@ -57,6 +64,29 @@ interface WorldUIProps {
   cinematicActive: boolean;
   renderJobs: RenderJob[];
   systemCapabilities: RenderSystemCapabilities | null;
+  worldConfig: WorldConfig;
+  templates: WorldTemplate[];
+  activeTemplateId: string | null;
+  previewTemplateName: string | null;
+  onUpdateWorldSection: <S extends WorldConfigSectionId>(
+    section: S,
+    patch: Partial<WorldConfig[S]>
+  ) => void;
+  onResetWorldSetting: <S extends WorldConfigSectionId, K extends keyof WorldConfig[S]>(
+    section: S,
+    key: K
+  ) => void;
+  onResetWorldSection: (section: WorldConfigSectionId) => void;
+  onResetAllWorld: () => void;
+  onPreviewTemplate: (templateId: string) => void;
+  onCommitPreview: () => void;
+  onRevertPreview: () => void;
+  onApplyTemplate: (templateId: string) => void;
+  onSaveEditsToTemplate: (templateId: string, name?: string, description?: string) => void;
+  onSaveAsNewTemplate: (name: string, description: string) => void;
+  onRenameTemplate: (templateId: string, newName: string) => void;
+  onDeleteTemplate: (templateId: string) => void;
+  onResetBuiltInTemplate: (templateId: string) => void;
   onToggleCinematicTour: () => void;
   onInteractElement: (elementId: string, action: string) => void;
   onToggleNight: (night: boolean) => void;
@@ -99,6 +129,23 @@ export const WorldUI: React.FC<WorldUIProps> = ({
   cinematicActive,
   renderJobs,
   systemCapabilities,
+  worldConfig,
+  templates,
+  activeTemplateId,
+  previewTemplateName,
+  onUpdateWorldSection,
+  onResetWorldSetting,
+  onResetWorldSection,
+  onResetAllWorld,
+  onPreviewTemplate,
+  onCommitPreview,
+  onRevertPreview,
+  onApplyTemplate,
+  onSaveEditsToTemplate,
+  onSaveAsNewTemplate,
+  onRenameTemplate,
+  onDeleteTemplate,
+  onResetBuiltInTemplate,
   onToggleCinematicTour,
   onInteractElement,
   onToggleNight,
@@ -352,6 +399,13 @@ export const WorldUI: React.FC<WorldUIProps> = ({
                   label={`Elements (${snapshot.stats.totalActive})`}
                 />
                 <TabButton
+                  active={activeTab === 'world'}
+                  testId="dock-tab-world"
+                  onClick={() => setActiveTab('world')}
+                  icon={<Sliders className="w-3.5 h-3.5" />}
+                  label="World Config"
+                />
+                <TabButton
                   active={activeTab === 'render'}
                   testId="dock-tab-render"
                   onClick={() => setActiveTab('render')}
@@ -483,6 +537,29 @@ export const WorldUI: React.FC<WorldUIProps> = ({
                 />
               )}
 
+              {activeTab === 'world' && (
+                <WorldConfigPanel
+                  config={worldConfig}
+                  templates={templates}
+                  activeTemplateId={activeTemplateId}
+                  previewTemplateName={previewTemplateName}
+                  metrics={metrics}
+                  onUpdateSection={onUpdateWorldSection}
+                  onResetSetting={onResetWorldSetting}
+                  onResetSection={onResetWorldSection}
+                  onResetAll={onResetAllWorld}
+                  onPreviewTemplate={onPreviewTemplate}
+                  onCommitPreview={onCommitPreview}
+                  onRevertPreview={onRevertPreview}
+                  onApplyTemplate={onApplyTemplate}
+                  onSaveEditsToTemplate={onSaveEditsToTemplate}
+                  onSaveAsNewTemplate={onSaveAsNewTemplate}
+                  onRenameTemplate={onRenameTemplate}
+                  onDeleteTemplate={onDeleteTemplate}
+                  onResetBuiltInTemplate={onResetBuiltInTemplate}
+                />
+              )}
+
               {activeTab === 'render' && (
                 <RenderStudioPanel
                   elements={snapshot.elements}
@@ -530,6 +607,7 @@ export const WorldUI: React.FC<WorldUIProps> = ({
                   activeCount={snapshot.stats.totalActive}
                   northCount={snapshot.stats.northCount}
                   southCount={snapshot.stats.southCount}
+                  onOpenWorldConfig={() => setActiveTab('world')}
                 />
               )}
             </div>

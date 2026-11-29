@@ -5,8 +5,16 @@ import {
   getRiverHalfWidth,
 } from '../data/worldConfig';
 
+import { AtmosphereConfig } from '../config/WorldConfigTypes';
+
+export type RiverAppearanceConfig = Pick<
+  AtmosphereConfig,
+  'waterColor' | 'waterOpacity' | 'waterRoughness'
+>;
+
 export interface RiverBuildResult {
   group: THREE.Group;
+  applyConfig: (config: RiverAppearanceConfig) => void;
   update: (elapsedSeconds: number, nightFactor: number) => void;
   dispose: () => void;
 }
@@ -332,15 +340,24 @@ export function createRiver(maxAnisotropy = 4): RiverBuildResult {
     boats.push({ group: bGroup, baseY, phase: bc.phase });
   }
 
+  const baseWaterColor = new THREE.Color('#175b6f');
+
+  const applyConfig = (cfg: RiverAppearanceConfig) => {
+    baseWaterColor.set(cfg.waterColor);
+    waterMat.opacity = cfg.waterOpacity;
+    waterMat.roughness = cfg.waterRoughness;
+  };
+
   return {
     group,
+    applyConfig,
     update: (elapsedSeconds: number, nightFactor: number) => {
       timeUniform.value = elapsedSeconds;
       rippleTex.offset.x = (elapsedSeconds * 0.025) % 1;
       waterMat.color.setRGB(
-        0.09 * (1 - nightFactor * 0.45),
-        0.36 * (1 - nightFactor * 0.35),
-        0.44 * (1 - nightFactor * 0.18)
+        baseWaterColor.r * (1 - nightFactor * 0.45),
+        baseWaterColor.g * (1 - nightFactor * 0.35),
+        baseWaterColor.b * (1 - nightFactor * 0.18)
       );
       for (const b of boats) {
         b.group.position.y = b.baseY + Math.sin(elapsedSeconds * 1.5 + b.phase) * 0.09;

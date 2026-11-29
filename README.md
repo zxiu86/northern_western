@@ -34,15 +34,14 @@ An engine-agnostic boundary (`WORLD_API_VERSION = "2.0.0"`) with **zero Three.js
 
 ### 3. Central Assist Hub (`src/assist/`)
 - `ElementDiscovery.ts`: Uses Vite `import.meta.glob` to auto-discover `.ts` and `.js` element modules under `src/elements/`.
-- `ElementLoader.ts`: Prepares strict `ElementManifest` payloads and transforms `src/data/followers.json` into deterministic residence house manifests (`follower-house-<name>`).
-- `Assist.ts`: Collects discovered elements, submits them through `WorldAPI`, tracks `SubmissionReceipt` results, and synchronizes followers without creating duplicates.
+- `Assist.ts`: Collects discovered elements, submits them through `WorldAPI`, prepares `src/data/followers.json` residence house manifests (`follower-house-<name>`), tracks `SubmissionReceipt` results, and synchronizes followers without creating duplicates.
 
 ### 4. Independent Self-Contained Elements (`src/elements/`)
 Each element owns its own Three.js geometry, procedural `CanvasTexture`s, materials, animations, day/night response, and `dispose()` cleanup:
 - `bridges/` — Independent `MainCentralBridgeElement.ts` (4-lane cable-stayed), `WestSecondaryBridgeElement.ts` (2-lane steel arch), and `EastSecondaryBridgeElement.ts` (2-lane girder promenade).
 - `military/` — Six bridge-approach checkpoints built from `CheckpointPostElement.ts`, `ArmoredVehicleElement.ts`, and `GuardSoldierElement.ts`.
 - `cinematicCamera/CinematicCameraElement.ts` — Independent `Cinematic World Tour` director drone & 8-stage spline camera tour through `ctx.camera`, yielding immediately on manual orbit/focus input.
-- `cafe/CafeElement.ts`, `house/HouseElement.ts`, `tree/TreeElement.ts`, `shop/ShopElement.ts`, `lanternPavilion/LanternPavilionElement.ts`, `fountain/FountainElement.js`, `lanternFountain/LanternFountainElement.ts` — Neighborhood urban elements.
+- `cafe/CafeElement.ts`, `house/HouseElement.ts`, `tree/TreeElement.ts`, `shop/ShopElement.ts`, `lanternPavilion/LanternPavilionElement.ts`, `fountain/FountainElement.js` — Neighborhood urban landmarks, foliage, and residences.
 - `shared/AnimationCore.ts` & `shared/ElementAnimation.ts` — Optional lightweight multi-track animation controller, easings, smooth transitions, and `Object3D` transform helpers for animated elements.
 
 ### 5. Offline Animation Rendering & Video Export Engine (`src/rendering/`)
@@ -51,6 +50,13 @@ True deterministic, fixed-timestep frame-by-frame rendering completely independe
 - `RenderTimeline.ts` & `RenderTypes.ts`: Pure deterministic timeline math (`480p`–`2160p` 4K & custom dimensions, aspect ratios `16:9` / `21:9` / `4:3` / `1:1`, `24–120 FPS`, `Preview` / `Standard` / `High` / `Ultra` quality profiles, bitrate calculation, showcase orbital camera framing).
 - `RenderCapabilities.ts` & `VideoEncoderPipeline.ts`: Runtime `VideoEncoder.isConfigSupported` probing and WebCodecs + `webm-muxer` (VP9/VP8 `.webm`) / `mp4-muxer` (H.264/AVC `.mp4`) container muxing with exact microsecond PTS and encoder queue backpressure (plus offscreen `MediaRecorder` fallback when WebCodecs is unavailable).
 - `RenderQueueManager.ts`: Sequential independent render queue (`maxConcurrent = 1`) supporting enqueue, pause/resume, cancel, retry, error phase reporting, and blob URL lifecycle cleanup via **Render Studio** (`src/ui/RenderStudioPanel.tsx`).
+
+### 6. Dynamic World Configuration & Editable Templates (`src/config/`)
+Engine-decoupled, versioned (`WORLD_CONFIG_VERSION = 1`), zero-Three.js configuration layer driving live world rendering and persisted via `localStorage`:
+- `WorldConfigTypes.ts` & `WorldConfigDefaults.ts`: Schema, clamping bounds, hex color validation, corruption/legacy fallback, and built-in starter templates (`Clear Daylight`, `Golden Sunset`, `Moonlit Night`, `Soft Overcast Mist`, `Verdant Highland`).
+- `WorldConfigStore.ts`: Persists active world settings (`twin-bank-world-config-v1`) with per-setting reset, per-section reset, full reset, and reactive scene updates.
+- `WorldTemplates.ts`: Full editable template lifecycle (`twin-bank-world-templates-v1`): live Preview / Apply / Revert, direct editing of both custom and built-in templates (via overrides preserving factory defaults), **Save As New**, rename, delete, and factory restore via **World Config** (`src/ui/WorldConfigPanel.tsx`).
+- Live World Integration: `WorldScene`, `Terrain`, `River`, `Roads`, `Districts`, and `OfflineWorldRenderer` apply lighting, sun azimuth/elevation, sky PMREM IBL, fog, river water optics, biome grass/hill/bank colors, instanced grove density/scale, exposure, and pixel ratio cap in-place without full scene rebuilds.
 
 ---
 
@@ -78,8 +84,8 @@ npm install
 # Run development server (http://localhost:3000)
 npm run dev
 
-# Run Kernel, Assist, Animation, Cinematic Camera, and Offline Rendering unit tests
-npx --yes tsx --test src/kernel/Core.test.ts src/assist/Assist.test.ts src/elements/shared/AnimationCore.test.ts src/elements/cinematicCamera/CinematicCameraElement.test.ts src/rendering/RenderTimeline.test.ts src/rendering/RenderQueueManager.test.ts
+# Run Kernel, Assist, World Config, Animation, Cinematic Camera, and Offline Rendering unit tests
+npx --yes tsx --test src/kernel/Core.test.ts src/assist/Assist.test.ts src/config/WorldConfig.test.ts src/elements/shared/AnimationCore.test.ts src/elements/cinematicCamera/CinematicCameraElement.test.ts src/rendering/RenderTimeline.test.ts src/rendering/RenderQueueManager.test.ts
 
 # Typecheck and build static production bundle
 npm run lint

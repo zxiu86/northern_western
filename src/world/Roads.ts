@@ -11,6 +11,7 @@ import { Core } from '../kernel/Core';
 
 export interface RoadsBuildResult {
   group: THREE.Group;
+  applyAppearance: (asphaltShade: number, islandGrassColor?: string) => void;
   setShowProtectedZones: (visible: boolean) => void;
   updateNight: (nightFactor: number) => void;
   dispose: () => void;
@@ -379,8 +380,20 @@ export function createRoads(maxAnisotropy: number): RoadsBuildResult {
   }
   group.add(zoneGroup);
 
+  const baseRoundaboutColor = new THREE.Color('#323943');
+
   return {
     group,
+    applyAppearance: (asphaltShade: number, islandGrassColor?: string) => {
+      const shade = Math.max(0.5, Math.min(1.5, asphaltShade));
+      arterialMat.color.setRGB(shade, shade, shade);
+      secondaryMat.color.setRGB(shade, shade, shade);
+      localMat.color.setRGB(shade, shade, shade);
+      roundaboutSurfaceMat.color.copy(baseRoundaboutColor).multiplyScalar(shade);
+      if (islandGrassColor) {
+        islandMat.color.set(islandGrassColor);
+      }
+    },
     setShowProtectedZones: (visible: boolean) => {
       zoneGroup.visible = visible;
     },

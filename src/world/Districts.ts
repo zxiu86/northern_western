@@ -7,10 +7,17 @@ import {
   getRiverBankHalfWidth,
   getRiverCenterZ,
 } from '../data/worldConfig';
+import { TerrainConfig } from '../config/WorldConfigTypes';
 import { Core } from '../kernel/Core';
+
+export type DistrictsNatureConfig = Pick<
+  TerrainConfig,
+  'foliageColor' | 'treeDensity' | 'treeScale'
+>;
 
 export interface DistrictsBuildResult {
   group: THREE.Group;
+  applyNatureConfig: (config: DistrictsNatureConfig) => void;
   update: (elapsedSeconds: number, nightFactor: number) => void;
   dispose: () => void;
 }
@@ -319,42 +326,88 @@ export function createDistricts(maxAnisotropy = 4): DistrictsBuildResult {
   const upperCanopies = new THREE.InstancedMesh(upperCanopyGeo, canopyMat, treeSpots.length);
   const dummy = new THREE.Object3D();
   const col = new THREE.Color();
+  const baseFoliageColor = new THREE.Color();
+  const northTint = new THREE.Color();
+  const southTint = new THREE.Color();
 
-  treeSpots.forEach(([tx, tz], i) => {
+  const treeMetadata = treeSpots.map(([tx, tz], i) => {
     const gy = Core.geography.getGroundHeightAt(tx, tz);
-    const scale = 0.82 + (i % 5) * 0.14;
-
-    dummy.position.set(tx, gy + 2.0 * scale, tz);
-    dummy.scale.setScalar(scale);
-    dummy.rotation.y = i * 0.9;
-    dummy.updateMatrix();
-    trunks.setMatrixAt(i, dummy.matrix);
-
-    dummy.position.set(tx, gy + 5.2 * scale, tz);
-    dummy.scale.set(scale * 1.1, scale * 0.95, scale * 1.1);
-    dummy.updateMatrix();
-    lowerCanopies.setMatrixAt(i, dummy.matrix);
-
-    dummy.position.set(tx, gy + 7.4 * scale, tz);
-    dummy.scale.setScalar(scale);
-    dummy.updateMatrix();
-    upperCanopies.setMatrixAt(i, dummy.matrix);
-
-    const rz = getRiverCenterZ(tx);
-    col.set(tz < rz ? '#39643d' : '#4a7d44').offsetHSL(((i % 3) - 1) * 0.025, 0, ((i % 5) - 2) * 0.03);
-    lowerCanopies.setColorAt(i, col);
-    col.offsetHSL(0, 0, 0.04);
-    upperCanopies.setColorAt(i, col);
+    const baseScale = 0.82 + (i % 5) * 0.14;
+    const isNorth = tz < getRiverCenterZ(tx);
+    return { tx, tz, gy, baseScale, isNorth, yaw: i * 0.9, idx: i };
   });
 
-  trunks.instanceMatrix.needsUpdate = true;
-  lowerCanopies.instanceMatrix.needsUpdate = true;
-  upperCanopies.instanceMatrix.needsUpdate = true;
-  if (lowerCanopies.instanceColor) lowerCanopies.instanceColor.needsUpdate = true;
-  if (upperCanopies.instanceColor) upperCanopies.instanceColor.needsUpdate = true;
-  trunks.computeBoundingSphere();
-  lowerCanopies.computeBoundingSphere();
-  upperCanopies.computeBoundingSphere();
+  let lastScale = -1;
+  let lastFoliageHex = '';
+
+  const applyNatureConfig = (cfg: DistrictsNatureConfig) => {
+    const visibleCount = Math.max(
+      0,
+      Math.min(treeMetadata.length, Math.round(treeMetadata.length * cfg.treeDensity))
+    );
+    trunks.count = visibleCount;
+    lowerCanopies.count = visibleCount;
+    upperCanopies.count = visibleCount;
+
+    const scaleChanged = Math.abs(cfg.treeScale - lastScale) > 0.0001;
+    const colorChanged = cfg.foliageColor !== lastFoliageHex;
+
+    if (scaleChanged) {
+      lastScale = cfg.treeScale;
+      for (let i = 0; i < treeMetadata.length; i++) {
+        const m = treeMetadata[i];
+        const scale = m.baseScale * cfg.treeScale;
+
+        dummy.position.set(m.tx, m.gy + 2.0 * scale, m.tz);
+        dummy.scale.setScalar(scale);
+        dummy.rotation.y = m.yaw;
+        dummy.updateMatrix();
+        trunks.setMatrixAt(i, dummy.matrix);
+
+        dummy.position.set(m.tx, m.gy + 5.2 * scale, m.tz);
+        dummy.scale.set(scale * 1.1, scale * 0.95, scale * 1.1);
+        dummy.updateMatrix();
+        lowerCanopies.setMatrixAt(i, dummy.matrix);
+
+        dummy.position.set(m.tx, m.gy + 7.4 * scale, m.tz);
+        dummy.scale.setScalar(scale);
+        dummy.updateMatrix();
+        upperCanopies.setMatrixAt(i, dummy.matrix);
+      }
+      trunks.instanceMatrix.needsUpdate = true;
+      lowerCanopies.instanceMatrix.needsUpdate = true;
+      upperCanopies.instanceMatrix.needsUpdate = true;
+      trunks.computeBoundingSphere();
+      lowerCanopies.computeBoundingSphere();
+      upperCanopies.computeBoundingSphere();
+    }
+
+    if (colorChanged) {
+      lastFoliageHex = cfg.foliageColor;
+      baseFoliageColor.set(cfg.foliageColor);
+      northTint.copy(baseFoliageColor).offsetHSL(0.015, -0.03, -0.04);
+      southTint.copy(baseFoliageColor).offsetHSL(-0.01, 0.02, 0.03);
+
+      for (let i = 0; i < treeMetadata.length; i++) {
+        const m = treeMetadata[i];
+        col
+          .copy(m.isNorth ? northTint : southTint)
+          .offsetHSL(((i % 3) - 1) * 0.025, 0, ((i % 5) - 2) * 0.03);
+        lowerCanopies.setColorAt(i, col);
+        col.offsetHSL(0, 0, 0.04);
+        upperCanopies.setColorAt(i, col);
+      }
+      if (lowerCanopies.instanceColor) lowerCanopies.instanceColor.needsUpdate = true;
+      if (upperCanopies.instanceColor) upperCanopies.instanceColor.needsUpdate = true;
+    }
+  };
+
+  applyNatureConfig({
+    foliageColor: '#427141',
+    treeDensity: 1.0,
+    treeScale: 1.0,
+  });
+
   trunks.castShadow = true;
   lowerCanopies.castShadow = true;
   upperCanopies.castShadow = true;
@@ -362,6 +415,7 @@ export function createDistricts(maxAnisotropy = 4): DistrictsBuildResult {
 
   return {
     group,
+    applyNatureConfig,
     update: (elapsedSeconds: number, nightFactor: number) => {
       beaconMat.emissiveIntensity = 0.45 + nightFactor * 2.1 + Math.sin(elapsedSeconds * 2.2) * 0.25;
     },

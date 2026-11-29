@@ -50,14 +50,17 @@ test('Assist auto-discovers all TS and JS elements from src/elements/ and bootst
     true
   );
 
-  // Both TS and JS plugins are in the discovered catalog
+  // Both TS and JS plugins are in the discovered catalog (experimental lantern-fountain permanently removed)
   const catalog = Assist.getCatalog();
   assert.ok(catalog.some((c) => c.type === 'cafe' && c.language === 'ts'));
   assert.ok(catalog.some((c) => c.type === 'courtyard-fountain' && c.language === 'js'));
   assert.ok(catalog.some((c) => c.type === 'lantern-pavilion' && c.language === 'ts'));
+  assert.equal(catalog.some((c) => c.type === 'lantern-fountain'), false);
 
-  const countAfterBootstrap = WorldAPI.listElements().length;
+  const activeElements = WorldAPI.listElements();
+  const countAfterBootstrap = activeElements.length;
   assert.ok(countAfterBootstrap >= 21);
+  assert.equal(activeElements.some((e) => e.id === 'lantern-fountain-south-01' || e.type === 'lantern-fountain'), false);
 
   // Re-syncing followers must not create duplicate houses
   const resync = Assist.syncFollowers();

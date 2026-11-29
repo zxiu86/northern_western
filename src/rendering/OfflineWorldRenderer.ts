@@ -6,15 +6,22 @@ import {
   ElementInstance,
   ElementManifest,
   ElementSummary,
-  EnvironmentUpdateState,
 } from '../api/APIContract';
 import { WorldAPI } from '../api/WorldAPI';
+import {
+  DEFAULT_WORLD_CONFIG,
+  applyTimeOfDayToConfig,
+} from '../config/WorldConfigDefaults';
 import { Core } from '../kernel/Core';
 import { createDistricts } from '../world/Districts';
 import { createRiver } from '../world/River';
 import { createRoads } from '../world/Roads';
 import { createTerrain } from '../world/Terrain';
-import { WorldScene } from '../world/WorldScene';
+import {
+  WorldScene,
+  computeSunPositionFromAngles,
+  createOutdoorSkyEnvironment,
+} from '../world/WorldScene';
 import { detectSystemCapabilities, probeCodecSupport } from './RenderCapabilities';
 import {
   RenderCancelledError,
@@ -42,16 +49,6 @@ import {
   OfflineVideoEncoderSession,
   createOfflineVideoEncoder,
 } from './VideoEncoderPipeline';
-
-const _dayBg = new THREE.Color('#b6d6ec');
-const _nightBg = new THREE.Color('#111e38');
-const _daySun = new THREE.Color('#fff5e0');
-const _nightMoon = new THREE.Color('#86b0f5');
-const _daySkyHemi = new THREE.Color('#cfe6ff');
-const _nightSkyHemi = new THREE.Color('#304a78');
-const _dayGroundHemi = new THREE.Color('#3d5c37');
-const _nightGroundHemi = new THREE.Color('#18241d');
-const _tempColor = new THREE.Color();
 
 interface OfflineMountedElement {
   manifest: ElementManifest;
@@ -171,6 +168,7 @@ export async function renderAnimationJob(
   let offlineDistricts: ReturnType<typeof createDistricts> | null = null;
   const offlineElements: OfflineMountedElement[] = [];
   let offlineElementsRoot: THREE.Group | null = null;
+  let ownedOfflineEnvTex: THREE.Texture | null = null;
 
   try {
     await controls.waitIfPaused();
@@ -185,46 +183,106 @@ export async function renderAnimationJob(
       );
     }
 
-    // Build isolated offline Three.js scene
+    const liveCfg = worldScene.getWorldConfig();
+    const baseCfg = liveCfg.rendering.syncOfflineLightingWithWorld
+      ? liveCfg
+      : DEFAULT_WORLD_CONFIG;
+    const offlineCfg =
+      settings.lightingMode === 'live'
+        ? baseCfg
+        : applyTimeOfDayToConfig(baseCfg, settings.lightingMode === 'night');
+
+    // Build isolated offline Three.js scene matching WorldConfig
     const offlineScene = new THREE.Scene();
-    offlineScene.background = _dayBg.clone();
-    const fog = new THREE.FogExp2(_dayBg.getHex(), 0.00032);
-    offlineScene.fog = fog;
-    offlineScene.environment = worldScene.getEnvironmentTexture();
-    offlineScene.environmentIntensity = 0.45;
+    offlineScene.background = new THREE.Color(offlineCfg.environment.skyHorizonColor);
+    const fog = new THREE.FogExp2(
+      new THREE.Color(offlineCfg.atmosphere.fogColor).getHex(),
+      offlineCfg.atmosphere.fogDensity
+    );
+    offlineScene.fog = offlineCfg.atmosphere.fogEnabled ? fog : null;
+
+    if (settings.lightingMode === 'live' && liveCfg.rendering.syncOfflineLightingWithWorld) {
+      offlineScene.environment = worldScene.getEnvironmentTexture();
+    } else {
+      ownedOfflineEnvTex = createOutdoorSkyEnvironment(renderer, offlineCfg.environment);
+      offlineScene.environment = ownedOfflineEnvTex;
+    }
+    offlineScene.environmentIntensity = offlineCfg.environment.envIntensity;
 
     const offlineCamera = new THREE.PerspectiveCamera(46, width / height, 1.0, 5200);
 
-    const hemiLight = new THREE.HemisphereLight(_daySkyHemi, _dayGroundHemi, 0.85);
+    const gIntensity = offlineCfg.lighting.globalIntensity;
+    const hemiLight = new THREE.HemisphereLight(
+      offlineCfg.lighting.ambientSkyColor,
+      offlineCfg.lighting.ambientGroundColor,
+      offlineCfg.lighting.ambientIntensity * gIntensity
+    );
     offlineScene.add(hemiLight);
 
-    sunLight = new THREE.DirectionalLight(_daySun, 1.92);
-    sunLight.position.set(680, 920, 520);
-    sunLight.castShadow = profile.shadowsEnabled;
+    const sunPos = computeSunPositionFromAngles(
+      offlineCfg.lighting.sunAzimuthDeg,
+      offlineCfg.lighting.sunElevationDeg,
+      1255
+    );
+    sunLight = new THREE.DirectionalLight(
+      offlineCfg.lighting.sunColor,
+      offlineCfg.lighting.sunIntensity * gIntensity
+    );
+    sunLight.position.set(sunPos.x, sunPos.y, sunPos.z);
+    const offlineShadows = profile.shadowsEnabled && offlineCfg.lighting.shadowsEnabled;
+    sunLight.castShadow = offlineShadows;
     if (profile.shadowMapSize > 0) {
       const safeShadowSize = Math.min(profile.shadowMapSize, sysCaps.maxTextureSize);
       sunLight.shadow.mapSize.set(safeShadowSize, safeShadowSize);
     }
     sunLight.shadow.camera.near = 60;
     sunLight.shadow.camera.far = 2800;
-    const d = 980;
+    const d = offlineCfg.lighting.shadowRange;
     sunLight.shadow.camera.left = -d;
     sunLight.shadow.camera.right = d;
     sunLight.shadow.camera.top = d;
     sunLight.shadow.camera.bottom = -d;
-    sunLight.shadow.bias = -0.0004;
+    sunLight.shadow.bias = offlineCfg.lighting.shadowBias;
     sunLight.shadow.normalBias = 0.05;
     offlineScene.add(sunLight);
 
-    const fillLight = new THREE.DirectionalLight('#b9d6f2', 0.42);
-    fillLight.position.set(-540, 360, -480);
+    const bal = offlineCfg.lighting.regionalBalance;
+    const fillLight = new THREE.DirectionalLight(
+      offlineCfg.lighting.fillColor,
+      offlineCfg.lighting.fillIntensity * gIntensity * (1 + Math.abs(bal) * 0.25)
+    );
+    fillLight.position.set(
+      -sunPos.x * 0.72,
+      Math.max(280, sunPos.y * 0.45),
+      -sunPos.z * 0.72 + bal * 520
+    );
     offlineScene.add(fillLight);
 
     const aniso = Math.min(profile.anisotropy, renderer.capabilities.getMaxAnisotropy());
     offlineTerrain = createTerrain(aniso);
+    offlineTerrain.applyConfig({
+      grassBaseColor: offlineCfg.terrain.grassBaseColor,
+      hillTintColor: offlineCfg.terrain.hillTintColor,
+      bankTintColor: offlineCfg.terrain.bankTintColor,
+      terrainRoughness: offlineCfg.terrain.terrainRoughness,
+    });
     offlineRiver = createRiver(aniso);
+    offlineRiver.applyConfig({
+      waterColor: offlineCfg.atmosphere.waterColor,
+      waterOpacity: offlineCfg.atmosphere.waterOpacity,
+      waterRoughness: offlineCfg.atmosphere.waterRoughness,
+    });
     offlineRoads = createRoads(aniso);
+    offlineRoads.applyAppearance(
+      offlineCfg.terrain.roadAsphaltShade,
+      offlineCfg.terrain.grassBaseColor
+    );
     offlineDistricts = createDistricts(aniso);
+    offlineDistricts.applyNatureConfig({
+      foliageColor: offlineCfg.terrain.foliageColor,
+      treeDensity: offlineCfg.terrain.treeDensity,
+      treeScale: offlineCfg.terrain.treeScale,
+    });
 
     offlineScene.add(
       offlineTerrain.group,
@@ -354,7 +412,7 @@ export async function renderAnimationJob(
     });
 
     postQuadGeo = new THREE.PlaneGeometry(2, 2);
-    postMat = createPostBlitMaterial(sceneRT.texture, 1.05);
+    postMat = createPostBlitMaterial(sceneRT.texture, offlineCfg.rendering.toneMappingExposure);
     const postScene = new THREE.Scene();
     const postCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
     postScene.add(new THREE.Mesh(postQuadGeo, postMat));
@@ -371,28 +429,6 @@ export async function renderAnimationJob(
       bitrate,
     });
 
-    const applyOfflineLighting = (env: EnvironmentUpdateState) => {
-      const nf = env.nightFactor;
-      _tempColor.copy(_dayBg).lerp(_nightBg, nf);
-      (offlineScene.background as THREE.Color).copy(_tempColor);
-      fog.color.copy(_tempColor);
-      fog.density = THREE.MathUtils.lerp(0.00032, 0.00046, nf);
-      offlineScene.environmentIntensity = THREE.MathUtils.lerp(0.45, 0.12, nf);
-
-      sunLight!.color.copy(_daySun).lerp(_nightMoon, nf);
-      sunLight!.intensity = THREE.MathUtils.lerp(1.92, 0.44, nf);
-      sunLight!.position.set(
-        THREE.MathUtils.lerp(680, -480, nf),
-        THREE.MathUtils.lerp(920, 620, nf),
-        THREE.MathUtils.lerp(520, -340, nf)
-      );
-
-      hemiLight.color.copy(_daySkyHemi).lerp(_nightSkyHemi, nf);
-      hemiLight.groundColor.copy(_dayGroundHemi).lerp(_nightGroundHemi, nf);
-      hemiLight.intensity = THREE.MathUtils.lerp(0.85, 0.32, nf);
-      fillLight.intensity = THREE.MathUtils.lerp(0.42, 0.16, nf);
-    };
-
     // Frame-by-frame deterministic offline render loop
     for (let frameIdx = 0; frameIdx < totalFrames; frameIdx++) {
       await controls.waitIfPaused();
@@ -401,9 +437,11 @@ export async function renderAnimationJob(
       // Phase 2: Animation Evaluation at exact fixed frame timestamp t
       currentPhase = 'Animation Evaluation';
       const t = getFrameTimestampSeconds(frameIdx, settings.fps, settings.startOffsetSeconds);
-      const env = createEnvironmentForTime(settings.lightingMode, worldScene.getNightFactor());
+      const env = createEnvironmentForTime(
+        settings.lightingMode,
+        offlineCfg.lighting.nightEmissiveFactor
+      );
 
-      applyOfflineLighting(env);
       offlineRiver.update(t, env.nightFactor);
       offlineRoads.updateNight(env.nightFactor);
       offlineDistricts.update(t, env.nightFactor);
@@ -451,9 +489,9 @@ export async function renderAnimationJob(
 
       try {
         renderer.setPixelRatio(1);
-        renderer.shadowMap.enabled = profile.shadowsEnabled;
+        renderer.shadowMap.enabled = offlineShadows;
         renderer.shadowMap.autoUpdate = true;
-        renderer.toneMappingExposure = 1.05;
+        renderer.toneMappingExposure = offlineCfg.rendering.toneMappingExposure;
 
         renderer.setRenderTarget(sceneRT);
         renderer.clear();
@@ -530,6 +568,7 @@ export async function renderAnimationJob(
     offlineRiver?.dispose();
     offlineRoads?.dispose();
     offlineDistricts?.dispose();
+    ownedOfflineEnvTex?.dispose();
     sunLight?.shadow.map?.dispose();
     sceneRT?.dispose();
     outputRT?.dispose();

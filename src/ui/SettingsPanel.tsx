@@ -13,6 +13,7 @@ interface SettingsPanelProps {
   activeCount: number;
   northCount: number;
   southCount: number;
+  onOpenWorldConfig?: () => void;
 }
 
 export const SettingsPanel: React.FC<SettingsPanelProps> = ({
@@ -26,14 +27,26 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
   activeCount,
   northCount,
   southCount,
+  onOpenWorldConfig,
 }) => {
   return (
     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
       {/* Environment & Rendering Controls */}
       <div className="p-3 rounded-lg bg-slate-950/80 border border-slate-800 flex flex-col gap-3">
-        <h3 className="text-xs font-semibold text-slate-200">
-          Environment & Visual Rules
-        </h3>
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="text-xs font-semibold text-slate-200">
+            Quick Environment & Visual Rules
+          </h3>
+          {onOpenWorldConfig && (
+            <button
+              type="button"
+              onClick={onOpenWorldConfig}
+              className="h-7 px-2.5 rounded-md bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/50 text-amber-200 text-[11px] font-medium whitespace-nowrap"
+            >
+              Open Full World Config & Templates
+            </button>
+          )}
+        </div>
 
         <div className="flex items-center justify-between gap-3">
           <div>

@@ -8,6 +8,17 @@ import {
 } from './api/APIContract';
 import { WorldAPI } from './api/WorldAPI';
 import { Assist } from './assist/Assist';
+import {
+  applyTimeOfDayToConfig,
+  cloneWorldConfig,
+} from './config/WorldConfigDefaults';
+import { WorldConfigStore } from './config/WorldConfigStore';
+import {
+  WorldConfig,
+  WorldConfigSectionId,
+  WorldTemplate,
+} from './config/WorldConfigTypes';
+import { WorldTemplatesManager } from './config/WorldTemplates';
 import { Core } from './kernel/Core';
 import { renderAnimationJob } from './rendering/OfflineWorldRenderer';
 import { detectSystemCapabilities } from './rendering/RenderCapabilities';
@@ -24,16 +35,37 @@ export default function App() {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const sceneRef = useRef<WorldScene | null>(null);
   const renderQueueRef = useRef<RenderQueueManager | null>(null);
+  const configStoreRef = useRef<WorldConfigStore | null>(null);
+  const templatesManagerRef = useRef<WorldTemplatesManager | null>(null);
+  const previewBackupRef = useRef<{
+    config: WorldConfig;
+    activeTemplateId: string | null;
+    templateName: string;
+  } | null>(null);
 
   if (!renderQueueRef.current) {
     renderQueueRef.current = new RenderQueueManager();
+  }
+  if (!configStoreRef.current) {
+    configStoreRef.current = new WorldConfigStore();
+  }
+  if (!templatesManagerRef.current) {
+    templatesManagerRef.current = new WorldTemplatesManager();
   }
 
   const [snapshot, setSnapshot] = useState<WorldSnapshot>(() => WorldAPI.getSnapshot());
   const [receipts, setReceipts] = useState<SubmissionReceipt[]>(() => Assist.getReceipts());
   const [selectedElementId, setSelectedElementId] = useState<string | null>(null);
-  const [isNight, setIsNight] = useState(false);
-  const [shadowsEnabled, setShadowsEnabled] = useState(true);
+  const [worldConfig, setWorldConfig] = useState<WorldConfig>(() =>
+    configStoreRef.current!.getConfig()
+  );
+  const [templates, setTemplates] = useState<WorldTemplate[]>(() =>
+    templatesManagerRef.current!.listTemplates()
+  );
+  const [activeTemplateId, setActiveTemplateId] = useState<string | null>(() =>
+    templatesManagerRef.current!.getActiveTemplateId()
+  );
+  const [previewTemplateName, setPreviewTemplateName] = useState<string | null>(null);
   const [showBridgeZones, setShowBridgeZones] = useState(false);
   const [cinematicActive, setCinematicActive] = useState(false);
   const [renderJobs, setRenderJobs] = useState<RenderJob[]>([]);
@@ -44,14 +76,27 @@ export default function App() {
     drawCalls: 0,
     triangles: 0,
     isSoftwareGl: false,
+    maxTextureSize: 2048,
+    antialiasActive: true,
   });
 
   useEffect(() => {
+    const store = configStoreRef.current!;
+    const tplMgr = templatesManagerRef.current!;
+
     const unsubWorld = WorldAPI.subscribe((next) => {
       setSnapshot(next);
     });
     const unsubAssist = Assist.subscribeReceipts((nextReceipts) => {
       setReceipts(nextReceipts);
+    });
+    const unsubConfig = store.subscribe((nextCfg) => {
+      setWorldConfig(nextCfg);
+      sceneRef.current?.applyWorldConfig(nextCfg, false);
+    });
+    const unsubTemplates = tplMgr.subscribe(() => {
+      setTemplates(tplMgr.listTemplates());
+      setActiveTemplateId(tplMgr.getActiveTemplateId());
     });
 
     // Hydrate world via Assist -> WorldAPI -> Core
@@ -66,12 +111,19 @@ export default function App() {
 
     let unsubCinematic: (() => void) | undefined;
     if (mountRef.current && !sceneRef.current) {
+      const initialConfig = store.getConfig();
       const worldScene = new WorldScene(mountRef.current, {
+        initialConfig,
         onSelectElement: (id) => setSelectedElementId(id),
         onMetrics: (m) => setMetrics(m),
       });
       sceneRef.current = worldScene;
-      setShadowsEnabled(!worldScene.isSoftwareGl);
+      setMetrics((prev) => ({
+        ...prev,
+        isSoftwareGl: worldScene.isSoftwareGl,
+        maxTextureSize: worldScene.maxTextureSize,
+        antialiasActive: worldScene.antialiasActive,
+      }));
       setCinematicActive(Boolean(worldScene.cameraController.getActiveCinematicOwner()));
       setSystemCapabilities(
         detectSystemCapabilities(worldScene.renderer, worldScene.isSoftwareGl)
@@ -90,14 +142,143 @@ export default function App() {
       queue.dispose();
       unsubWorld();
       unsubAssist();
+      unsubConfig();
+      unsubTemplates();
       sceneRef.current?.dispose();
       sceneRef.current = null;
     };
   }, []);
 
+  const isNight = worldConfig.lighting.nightEmissiveFactor >= 0.5;
+  const shadowsEnabled = !metrics.isSoftwareGl && worldConfig.lighting.shadowsEnabled;
+
   const directorElement = snapshot.elements.find(
     (e) => e.active && e.interaction?.isCameraDirector
   );
+
+  const clearPreviewState = useCallback(() => {
+    previewBackupRef.current = null;
+    setPreviewTemplateName(null);
+  }, []);
+
+  const handleUpdateWorldSection = useCallback(
+    <S extends WorldConfigSectionId>(section: S, patch: Partial<WorldConfig[S]>) => {
+      clearPreviewState();
+      configStoreRef.current?.updateSection(section, patch);
+    },
+    [clearPreviewState]
+  );
+
+  const handleResetWorldSetting = useCallback(
+    <S extends WorldConfigSectionId, K extends keyof WorldConfig[S]>(
+      section: S,
+      key: K
+    ) => {
+      clearPreviewState();
+      configStoreRef.current?.resetSetting(section, key);
+    },
+    [clearPreviewState]
+  );
+
+  const handleResetWorldSection = useCallback(
+    (section: WorldConfigSectionId) => {
+      clearPreviewState();
+      configStoreRef.current?.resetSection(section);
+    },
+    [clearPreviewState]
+  );
+
+  const handleResetAllWorld = useCallback(() => {
+    clearPreviewState();
+    configStoreRef.current?.resetAll();
+    templatesManagerRef.current?.setActiveTemplateId('default-daylight');
+  }, [clearPreviewState]);
+
+  const handlePreviewTemplate = useCallback((templateId: string) => {
+    const tpl = templatesManagerRef.current?.getTemplate(templateId);
+    if (!tpl) return;
+    if (!previewBackupRef.current) {
+      previewBackupRef.current = {
+        config: cloneWorldConfig(configStoreRef.current!.getConfig()),
+        activeTemplateId: templatesManagerRef.current!.getActiveTemplateId(),
+        templateName: tpl.name,
+      };
+    } else {
+      previewBackupRef.current.templateName = tpl.name;
+    }
+    setPreviewTemplateName(tpl.name);
+    setWorldConfig(cloneWorldConfig(tpl.config));
+    sceneRef.current?.applyWorldConfig(tpl.config, true);
+  }, []);
+
+  const handleCommitPreview = useCallback(() => {
+    const backup = previewBackupRef.current;
+    if (!backup) return;
+    const matched = templatesManagerRef.current
+      ?.listTemplates()
+      .find((t) => t.name === backup.templateName);
+    clearPreviewState();
+    configStoreRef.current?.setConfig(worldConfig);
+    if (matched) {
+      templatesManagerRef.current?.setActiveTemplateId(matched.id);
+    }
+  }, [clearPreviewState, worldConfig]);
+
+  const handleRevertPreview = useCallback(() => {
+    const backup = previewBackupRef.current;
+    if (!backup) return;
+    clearPreviewState();
+    setWorldConfig(backup.config);
+    sceneRef.current?.applyWorldConfig(backup.config, true);
+    templatesManagerRef.current?.setActiveTemplateId(backup.activeTemplateId);
+  }, [clearPreviewState]);
+
+  const handleApplyTemplate = useCallback(
+    (templateId: string) => {
+      const tpl = templatesManagerRef.current?.getTemplate(templateId);
+      if (!tpl) return;
+      clearPreviewState();
+      templatesManagerRef.current?.setActiveTemplateId(templateId);
+      configStoreRef.current?.setConfig(tpl.config);
+    },
+    [clearPreviewState]
+  );
+
+  const handleSaveEditsToTemplate = useCallback(
+    (templateId: string, name?: string, description?: string) => {
+      clearPreviewState();
+      const current = configStoreRef.current!.getConfig();
+      templatesManagerRef.current?.saveChangesToTemplate(templateId, current, {
+        name,
+        description,
+      });
+    },
+    [clearPreviewState]
+  );
+
+  const handleSaveAsNewTemplate = useCallback(
+    (name: string, description: string) => {
+      clearPreviewState();
+      const current = configStoreRef.current!.getConfig();
+      templatesManagerRef.current?.saveAsNewTemplate(name, description, current);
+    },
+    [clearPreviewState]
+  );
+
+  const handleRenameTemplate = useCallback((templateId: string, newName: string) => {
+    templatesManagerRef.current?.renameTemplate(templateId, newName);
+  }, []);
+
+  const handleDeleteTemplate = useCallback((templateId: string) => {
+    templatesManagerRef.current?.deleteTemplate(templateId);
+  }, []);
+
+  const handleResetBuiltInTemplate = useCallback((templateId: string) => {
+    const restored = templatesManagerRef.current?.resetBuiltInTemplate(templateId);
+    if (restored && templatesManagerRef.current?.getActiveTemplateId() === templateId) {
+      configStoreRef.current?.setConfig(restored.config);
+    }
+  }, []);
 
   const handleToggleCinematicTour = useCallback(() => {
     const director = snapshot.elements.find((e) => e.active && e.interaction?.isCameraDirector);
@@ -109,15 +290,22 @@ export default function App() {
     WorldAPI.interact(elementId, action);
   }, []);
 
-  const handleToggleNight = useCallback((night: boolean) => {
-    setIsNight(night);
-    sceneRef.current?.setNightMode(night);
-  }, []);
+  const handleToggleNight = useCallback(
+    (night: boolean) => {
+      clearPreviewState();
+      const next = applyTimeOfDayToConfig(configStoreRef.current!.getConfig(), night);
+      configStoreRef.current?.setConfig(next);
+    },
+    [clearPreviewState]
+  );
 
-  const handleToggleShadows = useCallback((enabled: boolean) => {
-    setShadowsEnabled(enabled);
-    sceneRef.current?.setShadowsEnabled(enabled);
-  }, []);
+  const handleToggleShadows = useCallback(
+    (enabled: boolean) => {
+      clearPreviewState();
+      configStoreRef.current?.updateSection('lighting', { shadowsEnabled: enabled });
+    },
+    [clearPreviewState]
+  );
 
   const handleToggleBridgeZones = useCallback((visible: boolean) => {
     setShowBridgeZones(visible);
@@ -151,19 +339,25 @@ export default function App() {
     );
   }, []);
 
-  const handleRemoveElement = useCallback((elementId: string) => {
-    const ok = Assist.removeElement(elementId);
-    if (ok && selectedElementId === elementId) {
-      setSelectedElementId(null);
-    }
-  }, [selectedElementId]);
+  const handleRemoveElement = useCallback(
+    (elementId: string) => {
+      const ok = Assist.removeElement(elementId);
+      if (ok && selectedElementId === elementId) {
+        setSelectedElementId(null);
+      }
+    },
+    [selectedElementId]
+  );
 
-  const handleDisableElement = useCallback((elementId: string) => {
-    const ok = Assist.disableElement(elementId);
-    if (ok && selectedElementId === elementId) {
-      sceneRef.current?.highlightElement(null);
-    }
-  }, [selectedElementId]);
+  const handleDisableElement = useCallback(
+    (elementId: string) => {
+      const ok = Assist.disableElement(elementId);
+      if (ok && selectedElementId === elementId) {
+        sceneRef.current?.highlightElement(null);
+      }
+    },
+    [selectedElementId]
+  );
 
   const handleEnableElement = useCallback((elementId: string) => {
     Assist.enableElement(elementId);
@@ -226,6 +420,23 @@ export default function App() {
         cinematicActive={cinematicActive}
         renderJobs={renderJobs}
         systemCapabilities={systemCapabilities}
+        worldConfig={worldConfig}
+        templates={templates}
+        activeTemplateId={activeTemplateId}
+        previewTemplateName={previewTemplateName}
+        onUpdateWorldSection={handleUpdateWorldSection}
+        onResetWorldSetting={handleResetWorldSetting}
+        onResetWorldSection={handleResetWorldSection}
+        onResetAllWorld={handleResetAllWorld}
+        onPreviewTemplate={handlePreviewTemplate}
+        onCommitPreview={handleCommitPreview}
+        onRevertPreview={handleRevertPreview}
+        onApplyTemplate={handleApplyTemplate}
+        onSaveEditsToTemplate={handleSaveEditsToTemplate}
+        onSaveAsNewTemplate={handleSaveAsNewTemplate}
+        onRenameTemplate={handleRenameTemplate}
+        onDeleteTemplate={handleDeleteTemplate}
+        onResetBuiltInTemplate={handleResetBuiltInTemplate}
         onToggleCinematicTour={handleToggleCinematicTour}
         onInteractElement={handleInteractElement}
         onToggleNight={handleToggleNight}
