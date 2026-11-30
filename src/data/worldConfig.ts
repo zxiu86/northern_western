@@ -583,9 +583,11 @@ export const ROAD_POLYLINES: RoadPolylineDef[] = [
       { x: -725, z: -315 },
       { x: -515, z: -295 },
       { x: -330, z: -260 },
+      { x: -230, z: -275 },
       { x: -165, z: -285 },
       { x: NORTH_SPINE_MID_X, z: -300 },
       { x: 185, z: -285 },
+      { x: 250, z: -279 },
       { x: 345, z: -270 },
       { x: 545, z: -295 },
       { x: 725, z: -335 },
@@ -701,6 +703,7 @@ export const ROAD_POLYLINES: RoadPolylineDef[] = [
     neighborhoodId: 'north-castle',
     points: [
       { x: -215, z: -165 },
+      { x: -230, z: -275 },
       { x: -245, z: -415 },
       { x: -165, z: -515 },
       { x: -8, z: -430 },
@@ -716,7 +719,6 @@ export const ROAD_POLYLINES: RoadPolylineDef[] = [
       { x: -330, z: -260 },
       { x: -345, z: -435 },
       { x: -245, z: -415 },
-      { x: -165, z: -285 },
     ],
   },
   {
@@ -727,6 +729,7 @@ export const ROAD_POLYLINES: RoadPolylineDef[] = [
     neighborhoodId: 'north-market',
     points: [
       { x: 255, z: -155 },
+      { x: 250, z: -279 },
       { x: 245, z: -420 },
       { x: 145, z: -515 },
       { x: -8, z: -430 },
@@ -742,7 +745,6 @@ export const ROAD_POLYLINES: RoadPolylineDef[] = [
       { x: 185, z: -285 },
       { x: 145, z: -405 },
       { x: 245, z: -420 },
-      { x: 345, z: -270 },
     ],
   },
   {
@@ -752,7 +754,7 @@ export const ROAD_POLYLINES: RoadPolylineDef[] = [
     width: 7.5,
     neighborhoodId: 'north-school',
     points: [
-      { x: 710, z: -195 },
+      { x: 725, z: -335 },
       { x: 705, z: -495 },
       { x: 560, z: -495 },
     ],

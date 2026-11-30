@@ -8,7 +8,17 @@ import {
   RoadTier,
 } from '../data/worldConfig';
 import { Core } from '../kernel/Core';
+import {
+  RoadNetwork,
+  RoadPoint,
+  findShortestPointPath,
+  getNearestPoint,
+  getRoadPoints,
+} from './RoadNetwork';
 import { createCanvas2D, getCanvas2DContext } from './canvasUtils';
+
+export { RoadNetwork, findShortestPointPath, getNearestPoint, getRoadPoints };
+export type { RoadPoint };
 
 export interface RoadsBuildResult {
   group: THREE.Group;
@@ -71,12 +81,47 @@ function createRoadAsphaltTexture(tier: RoadTier, maxAnisotropy: number): THREE.
   return tex;
 }
 
-function samplePolyline(points: Point2D[], stepDist = 12): Point2D[] {
+function trimRoadPointsAtRoundabouts(points: Point2D[]): Point2D[] {
   if (points.length < 2) return points;
+  const out = points.map((p) => ({ x: p.x, z: p.z }));
+
+  for (const rb of ROAD_ROUNDABOUTS) {
+    const first = out[0];
+    if (Math.hypot(first.x - rb.center.x, first.z - rb.center.z) < 1.0) {
+      const next = out[1];
+      const dx = next.x - first.x;
+      const dz = next.z - first.z;
+      const len = Math.hypot(dx, dz) || 1;
+      out[0] = {
+        x: rb.center.x + (dx / len) * rb.radius,
+        z: rb.center.z + (dz / len) * rb.radius,
+      };
+    }
+
+    const lastIdx = out.length - 1;
+    const last = out[lastIdx];
+    if (Math.hypot(last.x - rb.center.x, last.z - rb.center.z) < 1.0) {
+      const prev = out[lastIdx - 1];
+      const dx = prev.x - last.x;
+      const dz = prev.z - last.z;
+      const len = Math.hypot(dx, dz) || 1;
+      out[lastIdx] = {
+        x: rb.center.x + (dx / len) * rb.radius,
+        z: rb.center.z + (dz / len) * rb.radius,
+      };
+    }
+  }
+
+  return out;
+}
+
+function samplePolyline(points: Point2D[], stepDist = 12): Point2D[] {
+  const trimmed = trimRoadPointsAtRoundabouts(points);
+  if (trimmed.length < 2) return trimmed;
   const out: Point2D[] = [];
-  for (let i = 0; i < points.length - 1; i++) {
-    const a = points[i];
-    const b = points[i + 1];
+  for (let i = 0; i < trimmed.length - 1; i++) {
+    const a = trimmed[i];
+    const b = trimmed[i + 1];
     const len = Math.hypot(b.x - a.x, b.z - a.z);
     const steps = Math.max(1, Math.ceil(len / stepDist));
     for (let s = 0; s < steps; s++) {
@@ -84,7 +129,7 @@ function samplePolyline(points: Point2D[], stepDist = 12): Point2D[] {
       out.push({ x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t });
     }
   }
-  out.push(points[points.length - 1]);
+  out.push(trimmed[trimmed.length - 1]);
   return out;
 }
 
@@ -156,6 +201,88 @@ function buildRoadRibbonGeometry(
   return { roadGeo, curbGeo, sampled };
 }
 
+interface JunctionNodeSpec {
+  x: number;
+  z: number;
+  maxHalfW: number;
+  maxCurbPad: number;
+  topTier: RoadTier;
+  armCount: number;
+  roadCount: number;
+}
+
+const TIER_PRIORITY: Record<RoadTier, number> = {
+  arterial: 3,
+  secondary: 2,
+  local: 1,
+};
+
+function collectRoadJunctions(): JunctionNodeSpec[] {
+  const buckets = new Map<
+    string,
+    {
+      x: number;
+      z: number;
+      maxHalfW: number;
+      maxCurbPad: number;
+      topTier: RoadTier;
+      armCount: number;
+      roads: Set<string>;
+    }
+  >();
+
+  for (const def of ROAD_POLYLINES) {
+    const halfW = def.width * 0.5;
+    const curbPad = def.tier === 'arterial' ? 1.0 : def.tier === 'secondary' ? 0.85 : 0.65;
+
+    def.points.forEach((pt, idx) => {
+      // Skip points inside roundabout islands (handled by circular roundabout ring geometry)
+      for (const rb of ROAD_ROUNDABOUTS) {
+        if (Math.hypot(pt.x - rb.center.x, pt.z - rb.center.z) <= rb.radius + 2) {
+          return;
+        }
+      }
+
+      const key = `${Math.round(pt.x * 2) / 2},${Math.round(pt.z * 2) / 2}`;
+      const isInterior = idx > 0 && idx < def.points.length - 1;
+      const arms = isInterior ? 2 : 1;
+
+      const cur = buckets.get(key);
+      if (!cur) {
+        buckets.set(key, {
+          x: pt.x,
+          z: pt.z,
+          maxHalfW: halfW,
+          maxCurbPad: curbPad,
+          topTier: def.tier,
+          armCount: arms,
+          roads: new Set([def.id]),
+        });
+      } else {
+        cur.armCount += arms;
+        cur.roads.add(def.id);
+        cur.maxHalfW = Math.max(cur.maxHalfW, halfW);
+        cur.maxCurbPad = Math.max(cur.maxCurbPad, curbPad);
+        if (TIER_PRIORITY[def.tier] > TIER_PRIORITY[cur.topTier]) {
+          cur.topTier = def.tier;
+        }
+      }
+    });
+  }
+
+  return Array.from(buckets.values())
+    .filter((j) => j.armCount >= 2)
+    .map((j) => ({
+      x: j.x,
+      z: j.z,
+      maxHalfW: j.maxHalfW,
+      maxCurbPad: j.maxCurbPad,
+      topTier: j.topTier,
+      armCount: j.armCount,
+      roadCount: j.roads.size,
+    }));
+}
+
 export function createRoads(maxAnisotropy: number): RoadsBuildResult {
   const group = new THREE.Group();
   group.name = 'world-roads';
@@ -210,6 +337,41 @@ export function createRoads(maxAnisotropy: number): RoadsBuildResult {
     polygonOffsetFactor: -4,
     polygonOffsetUnits: -4,
   });
+
+  // Seamless unstriped intersection caps matching each tier's asphalt tone
+  const baseJunctionColors = {
+    arterial: new THREE.Color('#2c323b'),
+    secondary: new THREE.Color('#383f49'),
+    local: new THREE.Color('#474f59'),
+  };
+  const junctionArterialMat = new THREE.MeshStandardMaterial({
+    color: baseJunctionColors.arterial.clone(),
+    roughness: 0.84,
+    metalness: 0.03,
+    envMapIntensity: 0.22,
+    polygonOffset: true,
+    polygonOffsetFactor: -3.5,
+    polygonOffsetUnits: -3.5,
+  });
+  const junctionSecondaryMat = new THREE.MeshStandardMaterial({
+    color: baseJunctionColors.secondary.clone(),
+    roughness: 0.86,
+    metalness: 0.03,
+    envMapIntensity: 0.22,
+    polygonOffset: true,
+    polygonOffsetFactor: -3.2,
+    polygonOffsetUnits: -3.2,
+  });
+  const junctionLocalMat = new THREE.MeshStandardMaterial({
+    color: baseJunctionColors.local.clone(),
+    roughness: 0.88,
+    metalness: 0.02,
+    envMapIntensity: 0.2,
+    polygonOffset: true,
+    polygonOffsetFactor: -2.8,
+    polygonOffsetUnits: -2.8,
+  });
+
   const curbMat = new THREE.MeshStandardMaterial({
     color: '#889087',
     roughness: 0.9,
@@ -237,7 +399,18 @@ export function createRoads(maxAnisotropy: number): RoadsBuildResult {
     polygonOffsetFactor: -4,
     polygonOffsetUnits: -4,
   });
-  mats.push(arterialMat, secondaryMat, localMat, roundaboutSurfaceMat, curbMat, islandMat, islandRimMat);
+  mats.push(
+    arterialMat,
+    secondaryMat,
+    localMat,
+    roundaboutSurfaceMat,
+    junctionArterialMat,
+    junctionSecondaryMat,
+    junctionLocalMat,
+    curbMat,
+    islandMat,
+    islandRimMat
+  );
 
   // 1. Hierarchical Road Ribbons (Arterial -> Secondary -> Local Neighborhood Streets)
   for (const def of ROAD_POLYLINES) {
@@ -254,7 +427,38 @@ export function createRoads(maxAnisotropy: number): RoadsBuildResult {
     group.add(curbMesh, roadMesh);
   }
 
-  // 2. Roundabout Junctions + Landscaped Center Islands
+  // 2. Unified Asphalt Intersections & Corner Curb Fillets
+  //    Merges crossing/joining roads into one continuous junction surface instead of overlapping edge lines
+  for (const j of collectRoadJunctions()) {
+    const gy = Core.geography.getGroundHeightAt(j.x, j.z);
+    const yOff = j.topTier === 'arterial' ? 0.25 : j.topTier === 'secondary' ? 0.22 : 0.18;
+    const jMat =
+      j.topTier === 'arterial'
+        ? junctionArterialMat
+        : j.topTier === 'secondary'
+          ? junctionSecondaryMat
+          : junctionLocalMat;
+
+    const curbDiscGeo = new THREE.CircleGeometry(j.maxHalfW + j.maxCurbPad, 24);
+    curbDiscGeo.rotateX(-Math.PI / 2);
+    geos.push(curbDiscGeo);
+    const curbDisc = new THREE.Mesh(curbDiscGeo, curbMat);
+    curbDisc.position.set(j.x, gy + yOff - 0.045, j.z);
+    curbDisc.receiveShadow = true;
+    group.add(curbDisc);
+
+    // Cover road surface up to inner curb edge so painted edge stripes stop cleanly at the junction
+    const capRadius = j.maxHalfW * 0.985;
+    const asphaltDiscGeo = new THREE.CircleGeometry(capRadius, 24);
+    asphaltDiscGeo.rotateX(-Math.PI / 2);
+    geos.push(asphaltDiscGeo);
+    const asphaltDisc = new THREE.Mesh(asphaltDiscGeo, jMat);
+    asphaltDisc.position.set(j.x, gy + yOff, j.z);
+    asphaltDisc.receiveShadow = true;
+    group.add(asphaltDisc);
+  }
+
+  // 3. Roundabout Junctions + Landscaped Center Islands
   for (const rb of ROAD_ROUNDABOUTS) {
     const cy = Core.geography.getGroundHeightAt(rb.center.x, rb.center.z) + 0.27;
     const innerR = Math.max(4, rb.radius - rb.roadWidth * 0.52);
@@ -292,7 +496,7 @@ export function createRoads(maxAnisotropy: number): RoadsBuildResult {
     }
   }
 
-  // 3. Optional Protected Bridge Exclusion Zone Wireframe Overlays (Settings toggle)
+  // 4. Optional Protected Bridge Exclusion Zone Wireframe Overlays (Settings toggle)
   const zoneGroup = new THREE.Group();
   zoneGroup.name = 'bridge-exclusion-overlays';
   zoneGroup.visible = false;
@@ -333,6 +537,9 @@ export function createRoads(maxAnisotropy: number): RoadsBuildResult {
       secondaryMat.color.setRGB(shade, shade, shade);
       localMat.color.setRGB(shade, shade, shade);
       roundaboutSurfaceMat.color.copy(baseRoundaboutColor).multiplyScalar(shade);
+      junctionArterialMat.color.copy(baseJunctionColors.arterial).multiplyScalar(shade);
+      junctionSecondaryMat.color.copy(baseJunctionColors.secondary).multiplyScalar(shade);
+      junctionLocalMat.color.copy(baseJunctionColors.local).multiplyScalar(shade);
       if (islandGrassColor) {
         islandMat.color.set(islandGrassColor);
       }
