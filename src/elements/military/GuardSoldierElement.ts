@@ -9,7 +9,9 @@ import {
 import { CHECKPOINT_SLOTS } from '../../data/worldConfig';
 import {
   ElementResourceTracker,
+  countObjectMeshAndTriangleStats,
   enableCastReceiveShadows,
+  mergeStaticMeshesByMaterial,
 } from '../shared/materialUtils';
 import { createCanvas2D, getCanvas2DContext } from '../../world/canvasUtils';
 
@@ -51,6 +53,7 @@ export function createGuardSoldierElement(manifest: ElementManifest): ElementIns
   let headPivot: THREE.Group | null = null;
   let upperBodyPivot: THREE.Group | null = null;
   let meshCount = 0;
+  let triangleEstimate = 0;
   let localTime = 0;
 
   return {
@@ -154,10 +157,10 @@ export function createGuardSoldierElement(manifest: ElementManifest): ElementIns
       headPivot.position.set(0, 0.65, 0);
       const neck = new THREE.Mesh(tracker.trackGeo(new THREE.CylinderGeometry(0.065, 0.075, 0.1, 8)), skinMat);
       neck.position.y = 0.03;
-      const head = new THREE.Mesh(tracker.trackGeo(new THREE.SphereGeometry(0.135, 10, 10)), skinMat);
+      const head = new THREE.Mesh(tracker.trackGeo(new THREE.SphereGeometry(0.135, 8, 6)), skinMat);
       head.position.y = 0.16;
       const helmet = new THREE.Mesh(
-        tracker.trackGeo(new THREE.SphereGeometry(0.158, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.58)),
+        tracker.trackGeo(new THREE.SphereGeometry(0.158, 8, 6, 0, Math.PI * 2, 0, Math.PI * 0.58)),
         gearMat
       );
       helmet.position.y = 0.18;
@@ -171,12 +174,14 @@ export function createGuardSoldierElement(manifest: ElementManifest): ElementIns
       // Clear ~2.1m heroic readable checkpoint guard silhouette
       soldier.scale.setScalar(1.15);
       enableCastReceiveShadows(soldier);
+      mergeStaticMeshesByMaterial(headPivot, { tracker });
+      mergeStaticMeshesByMaterial(upperBodyPivot, { tracker, skipObjects: new Set([headPivot]) });
+      mergeStaticMeshesByMaterial(soldier, { tracker, skipObjects: new Set([upperBodyPivot]) });
       root.add(soldier);
 
-      meshCount = 0;
-      root.traverse((obj) => {
-        if (obj instanceof THREE.Mesh) meshCount += 1;
-      });
+      const stats = countObjectMeshAndTriangleStats(root);
+      meshCount = stats.meshCount;
+      triangleEstimate = stats.triangleEstimate;
 
       return root;
     },
@@ -208,7 +213,7 @@ export function createGuardSoldierElement(manifest: ElementManifest): ElementIns
     },
 
     getStats() {
-      return { meshCount, triangleEstimate: meshCount * 22 };
+      return { meshCount, triangleEstimate };
     },
   };
 }

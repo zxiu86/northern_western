@@ -8,9 +8,11 @@ import {
 } from '../../api/APIContract';
 import {
   ElementResourceTracker,
+  countObjectMeshAndTriangleStats,
   createSignTexture,
   createStripedAwningTexture,
   enableCastReceiveShadows,
+  mergeStaticMeshesByMaterial,
 } from '../shared/materialUtils';
 
 /**
@@ -29,6 +31,7 @@ export function createShopElement(manifest: ElementManifest): ElementInstance {
   let lanternMat: THREE.MeshStandardMaterial | null = null;
   let lanternGroup: THREE.Group | null = null;
   let meshCount = 0;
+  let triangleEstimate = 0;
   let localTime = 0;
 
   return {
@@ -93,9 +96,10 @@ export function createShopElement(manifest: ElementManifest): ElementInstance {
       group.add(stallTable);
 
       const goodsColors = ['#dc2626', '#eab308', '#0284c7', '#16a34a'];
+      const jarGeo = tracker.trackGeo(new THREE.CylinderGeometry(0.11, 0.13, 0.26, 8));
       goodsColors.forEach((col, i) => {
         const jar = new THREE.Mesh(
-          tracker.trackGeo(new THREE.CylinderGeometry(0.11, 0.13, 0.26, 8)),
+          jarGeo,
           tracker.trackMat(new THREE.MeshStandardMaterial({ color: col, roughness: 0.35 }))
         );
         jar.position.set(0.08 + i * 0.31, 1.01, 1.35);
@@ -106,18 +110,18 @@ export function createShopElement(manifest: ElementManifest): ElementInstance {
       lanternGroup.position.set(-1.35, 2.02, 1.45);
       const cord = new THREE.Mesh(tracker.trackGeo(new THREE.CylinderGeometry(0.02, 0.02, 0.24, 6)), woodMat);
       cord.position.y = -0.12;
-      const bulb = new THREE.Mesh(tracker.trackGeo(new THREE.SphereGeometry(0.11, 8, 8)), lanternMat);
+      const bulb = new THREE.Mesh(tracker.trackGeo(new THREE.SphereGeometry(0.11, 6, 5)), lanternMat);
       bulb.position.y = -0.28;
       lanternGroup.add(cord, bulb);
       group.add(lanternGroup);
 
       enableCastReceiveShadows(group);
+      mergeStaticMeshesByMaterial(group, { tracker, skipObjects: new Set([lanternGroup]) });
       root.add(group);
 
-      meshCount = 0;
-      root.traverse((o) => {
-        if (o instanceof THREE.Mesh) meshCount += 1;
-      });
+      const stats = countObjectMeshAndTriangleStats(root);
+      meshCount = stats.meshCount;
+      triangleEstimate = stats.triangleEstimate;
 
       return root;
     },
@@ -148,7 +152,7 @@ export function createShopElement(manifest: ElementManifest): ElementInstance {
     },
 
     getStats() {
-      return { meshCount, triangleEstimate: meshCount * 22 };
+      return { meshCount, triangleEstimate };
     },
   };
 }

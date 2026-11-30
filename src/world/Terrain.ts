@@ -112,15 +112,20 @@ export function createTerrain(maxAnisotropy: number): TerrainBuildResult {
   const group = new THREE.Group();
   group.name = 'world-terrain';
 
+  const segX = 116;
+  const segZ = 96;
   const geo = new THREE.PlaneGeometry(
     WORLD_DIMENSIONS.terrainWidth,
     WORLD_DIMENSIONS.terrainDepth,
-    180,
-    150
+    segX,
+    segZ
   );
   geo.rotateX(-Math.PI / 2);
 
+  const halfW = WORLD_DIMENSIONS.terrainWidth * 0.5;
+  const halfD = WORLD_DIMENSIONS.terrainDepth * 0.5;
   const pos = geo.attributes.position;
+  const uvAttr = geo.attributes.uv;
   const count = pos.count;
   const colors = new Float32Array(count * 3);
   const zoneCodes = new Uint8Array(count);
@@ -128,8 +133,19 @@ export function createTerrain(maxAnisotropy: number): TerrainBuildResult {
   const weightB = new Float32Array(count); // detailWave
 
   for (let i = 0; i < count; i++) {
-    const x = pos.getX(i);
-    const z = pos.getZ(i);
+    const rawX = pos.getX(i);
+    const rawZ = pos.getZ(i);
+    // Smoothly warp grid so vertices concentrate along winding river valley & central towns
+    const sx = rawX / halfW;
+    const sz = rawZ / halfD;
+    const x = halfW * (0.72 * sx + 0.28 * sx * sx * sx);
+    const z = halfD * (0.45 * sz + 0.55 * sz * sz * sz);
+    pos.setX(i, x);
+    pos.setZ(i, z);
+
+    // Keep UVs strictly proportional to world XZ so grass albedo & bump never stretch
+    uvAttr.setXY(i, (x + halfW) / WORLD_DIMENSIONS.terrainWidth, 1 - (z + halfD) / WORLD_DIMENSIONS.terrainDepth);
+
     const y = Core.geography.getGroundHeightAt(x, z);
     pos.setY(i, y);
 
@@ -161,6 +177,8 @@ export function createTerrain(maxAnisotropy: number): TerrainBuildResult {
   const colorAttr = new THREE.BufferAttribute(colors, 3);
   geo.setAttribute('color', colorAttr);
   geo.computeVertexNormals();
+  geo.computeBoundingBox();
+  geo.computeBoundingSphere();
 
   const albedoTex = createGrassAlbedoTexture(maxAnisotropy);
   const bumpTex = createGroundMicroTexture(maxAnisotropy);
@@ -178,6 +196,8 @@ export function createTerrain(maxAnisotropy: number): TerrainBuildResult {
 
   const terrainMesh = new THREE.Mesh(geo, terrainMat);
   terrainMesh.receiveShadow = true;
+  terrainMesh.matrixAutoUpdate = false;
+  terrainMesh.updateMatrix();
   group.add(terrainMesh);
 
   // Reusable colors for in-place recoloring
@@ -289,6 +309,10 @@ export function createTerrain(maxAnisotropy: number): TerrainBuildResult {
   rocks.computeBoundingSphere();
   rocks.receiveShadow = true;
   rocks.castShadow = true;
+  rocks.matrixAutoUpdate = false;
+  rocks.updateMatrix();
+  group.matrixAutoUpdate = false;
+  group.updateMatrix();
   group.add(rocks);
 
   return {

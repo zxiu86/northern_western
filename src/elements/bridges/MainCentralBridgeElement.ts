@@ -7,7 +7,11 @@ import {
   EnvironmentUpdateState,
 } from '../../api/APIContract';
 import { BRIDGE_ZONES } from '../../data/worldConfig';
-import { ElementResourceTracker } from '../shared/materialUtils';
+import {
+  ElementResourceTracker,
+  countObjectMeshAndTriangleStats,
+  mergeStaticMeshesByMaterial,
+} from '../shared/materialUtils';
 import { createCanvas2D, getCanvas2DContext } from '../../world/canvasUtils';
 
 const MAIN_BRIDGE_SPEC = BRIDGE_ZONES.find((b) => b.id === 'bridge-center')!;
@@ -222,8 +226,8 @@ export function createMainCentralBridgeElement(manifest: ElementManifest): Eleme
         return 0.24 + 0.5 * (1 - Math.cos(u * Math.PI * 2)) * archRise;
       };
 
-      // 1. Continuous 4-lane asphalt ribbon - UNTOUCHED, same geometry
-      const steps = 36;
+      // 1. Continuous 4-lane asphalt ribbon
+      const steps = 24;
       const roadGeo = tracker.trackGeo(
         buildContinuousBridgeStrip(0, roadwayW, 0.75, -len / 2 - 0.15, len / 2 + 0.15, steps, deckYAt, 0.08)
       );
@@ -232,7 +236,7 @@ export function createMainCentralBridgeElement(manifest: ElementManifest): Eleme
       roadMesh.receiveShadow = true;
       bridgeGroup.add(roadMesh);
 
-      // Central spine under deck - adds depth / premium shadow line, does not change deck
+      // Central spine under deck
       const spineGeo = tracker.trackGeo(
         buildContinuousBridgeStrip(0, 1.4, 0.55, -len / 2, len / 2, steps, (z) => deckYAt(z) - 0.95, 0.08)
       );
@@ -246,7 +250,7 @@ export function createMainCentralBridgeElement(manifest: ElementManifest): Eleme
           0.34,
           -len / 2 + 4.5,
           len / 2 - 4.5,
-          28,
+          20,
           (z) => {
             const distFromEnd = len / 2 - 4.5 - Math.abs(z);
             const taper = Math.min(1, Math.max(0, distFromEnd / 3.5));
@@ -370,11 +374,11 @@ export function createMainCentralBridgeElement(manifest: ElementManifest): Eleme
       const pierCapGeo = tracker.trackGeo(new THREE.BoxGeometry(w + 2.4, 0.8, 4.8));
       const pierPlinthGeo = tracker.trackGeo(new THREE.BoxGeometry(w + 2.8, 0.9, 5.2));
       const cableGeo = tracker.trackGeo(new THREE.CylinderGeometry(0.08, 0.08, 1, 6));
-      const beaconGeo = tracker.trackGeo(new THREE.SphereGeometry(0.42, 10, 10));
+      const beaconGeo = tracker.trackGeo(new THREE.SphereGeometry(0.42, 8, 6));
       const crownGeo = tracker.trackGeo(new THREE.ConeGeometry(0.95, 1.3, 4));
       crownGeo.rotateY(Math.PI / 4);
-      const medallionGeo = tracker.trackGeo(new THREE.CircleGeometry(1.05, 28));
-      const anchorGeo = tracker.trackGeo(new THREE.SphereGeometry(0.22, 8, 8));
+      const medallionGeo = tracker.trackGeo(new THREE.CircleGeometry(1.05, 18));
+      const anchorGeo = tracker.trackGeo(new THREE.SphereGeometry(0.22, 6, 5));
 
       // Tapered square pylon leg - reused geometry, scaled per leg
       const legGeo = tracker.trackGeo(new THREE.CylinderGeometry(0.62, 1.08, 1, 4));
@@ -382,7 +386,7 @@ export function createMainCentralBridgeElement(manifest: ElementManifest): Eleme
       const pedestalGeo = tracker.trackGeo(new THREE.BoxGeometry(2.6, 1.1, 3.1));
       const collarGeo = tracker.trackGeo(new THREE.CylinderGeometry(1.22, 1.22, 0.35, 4));
       collarGeo.rotateY(Math.PI / 4);
-      const archGeo = tracker.trackGeo(new THREE.TorusGeometry((w / 2 - 0.9) * 0.62, 0.32, 10, 32, Math.PI));
+      const archGeo = tracker.trackGeo(new THREE.TorusGeometry((w / 2 - 0.9) * 0.62, 0.32, 6, 20, Math.PI));
 
       const makeCable = (a: THREE.Vector3, b: THREE.Vector3) => {
         const dir = b.clone().sub(a);
@@ -520,12 +524,11 @@ export function createMainCentralBridgeElement(manifest: ElementManifest): Eleme
         }
       }
 
+      mergeStaticMeshesByMaterial(bridgeGroup, { tracker });
       root.add(bridgeGroup);
 
-      meshCount = 0;
-      root.traverse((obj) => {
-        if (obj instanceof THREE.Mesh) meshCount += 1;
-      });
+      const stats = countObjectMeshAndTriangleStats(root);
+      meshCount = stats.meshCount;
 
       return root;
     },

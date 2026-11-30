@@ -5,7 +5,13 @@
 // Build at local (0,0,0), y=0, facing +Z. Core aligns to ground + slot rotationY.
 import * as THREE from 'three';
 import type { ElementContext, ElementInstance, ElementManifest, ElementModuleDefinition, EnvironmentUpdateState } from '../../api/APIContract';
-import { ElementResourceTracker, enableCastReceiveShadows, markSharedResource } from '../shared/materialUtils';
+import {
+  ElementResourceTracker,
+  countObjectMeshAndTriangleStats,
+  enableCastReceiveShadows,
+  markSharedResource,
+  mergeStaticMeshesByMaterial,
+} from '../shared/materialUtils';
 
 export const BASE_VEHICLE_SLOTS = [
   // id, type, local position inside hangar, rotationY (facing +Z = south gate direction)
@@ -118,16 +124,17 @@ export function createMilitaryBaseElement(manifest: ElementManifest): ElementIns
       const dish2 = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(0.12, 0.08, 0.5)), white); radar.add(dish2);
 
       // ---- Central Square (0,0) - clean, 4 lamps only, flag ----
-      const sq = new THREE.Mesh(tracker.trackGeo(new THREE.CylinderGeometry(1.1, 1.1, 0.04, 24)), concrete); sq.position.set(0, 0.02, 0); root.add(sq);
-      const sqRing = new THREE.Mesh(tracker.trackGeo(new THREE.TorusGeometry(1.1, 0.03, 6, 32)), yellow); sqRing.rotation.x = Math.PI / 2; sqRing.position.set(0, 0.045, 0); root.add(sqRing);
+      const sq = new THREE.Mesh(tracker.trackGeo(new THREE.CylinderGeometry(1.1, 1.1, 0.04, 18)), concrete); sq.position.set(0, 0.02, 0); root.add(sq);
+      const sqRing = new THREE.Mesh(tracker.trackGeo(new THREE.TorusGeometry(1.1, 0.03, 5, 20)), yellow); sqRing.rotation.x = Math.PI / 2; sqRing.position.set(0, 0.045, 0); root.add(sqRing);
       const pole = new THREE.Mesh(tracker.trackGeo(new THREE.CylinderGeometry(0.02, 0.02, 0.9, 6)), steel); pole.position.set(0, 0.45, 0); root.add(pole);
-      const flagGeo = tracker.trackGeo(new THREE.PlaneGeometry(0.45, 0.28, 12, 6));
+      const flagGeo = tracker.trackGeo(new THREE.PlaneGeometry(0.45, 0.28, 8, 4));
       const flagMat = tracker.trackMat(new THREE.MeshStandardMaterial({ color: '#c8102e', roughness: 0.7, side: THREE.DoubleSide }));
       flag = new THREE.Mesh(flagGeo, flagMat); flag.position.set(0.24, 0.78, 0); root.add(flag);
       // 4 lamps only, symmetrical
+      const postLampMat = tracker.trackMat(new THREE.MeshStandardMaterial({ color: '#fff7cc', emissive: '#ffec99', emissiveIntensity: 0.6 }));
       for (const [lx, lz] of [[-1.2, -1.2], [1.2, -1.2], [-1.2, 1.2], [1.2, 1.2]]) {
         const lp = new THREE.Mesh(tracker.trackGeo(new THREE.CylinderGeometry(0.02, 0.02, 0.55, 6)), steel); lp.position.set(lx, 0.27, lz); root.add(lp);
-        const lb = new THREE.Mesh(tracker.trackGeo(new THREE.SphereGeometry(0.05, 8, 8)), tracker.trackMat(new THREE.MeshStandardMaterial({ color: '#fff7cc', emissive: '#ffec99', emissiveIntensity: 0.6 }))); lb.position.set(lx, 0.56, lz); root.add(lb);
+        const lb = new THREE.Mesh(tracker.trackGeo(new THREE.SphereGeometry(0.05, 6, 5)), postLampMat); lb.position.set(lx, 0.56, lz); root.add(lb);
       }
 
       // ---- Barracks West (-2.3, 0) & East (+2.3, 0) - identical, light detail ----
@@ -148,11 +155,11 @@ export function createMilitaryBaseElement(manifest: ElementManifest): ElementIns
       const hw1 = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(0.08, 0.65, 3.0)), silver); hw1.position.set(-0.9, 0.325, 0); hangar.add(hw1);
       const hw2 = hw1.clone(); hw2.position.set(0.9, 0.325, 0); hangar.add(hw2);
       // Arched roof: half-cylinder, raised
-      const roofGeo = tracker.trackGeo(new THREE.CylinderGeometry(0.95, 0.95, 3.0, 16, 1, true, 0, Math.PI));
+      const roofGeo = tracker.trackGeo(new THREE.CylinderGeometry(0.95, 0.95, 3.0, 12, 1, true, 0, Math.PI));
       const roof = new THREE.Mesh(roofGeo, silver); roof.rotation.x = Math.PI / 2; roof.rotation.z = Math.PI / 2; roof.position.y = 0.65; hangar.add(roof);
       // 5 steel arches
       for (let i = 0; i < 5; i++) {
-        const arch = new THREE.Mesh(tracker.trackGeo(new THREE.TorusGeometry(0.92, 0.02, 6, 16, Math.PI)), steel);
+        const arch = new THREE.Mesh(tracker.trackGeo(new THREE.TorusGeometry(0.92, 0.02, 5, 12, Math.PI)), steel);
         arch.position.set(0, 0.65, -1.2 + i * 0.6); hangar.add(arch);
       }
       // Open sliding doors - pushed to sides, never blocking
@@ -163,12 +170,13 @@ export function createMilitaryBaseElement(manifest: ElementManifest): ElementIns
       }
       // Floor + parking markings
       const hFloor = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(1.7, 0.03, 2.9)), concrete); hFloor.position.y = 0.015; hangar.add(hFloor);
-      // 6 ceiling lamps (hanging) - Y=0.78 below arch, no float, no clash with cannons (cannon Y~0.22)
+      // 6 ceiling lamps (hanging)
+      const ceilingBulbMat = tracker.trackMat(new THREE.MeshStandardMaterial({ color: '#fff7cc', emissive: '#ffec99', emissiveIntensity: 1.2 }));
       for (let i = 0; i < 6; i++) {
         const z = -1.2 + i * 0.48;
         const wire = new THREE.Mesh(tracker.trackGeo(new THREE.CylinderGeometry(0.008, 0.008, 0.15, 4)), steel); wire.position.set(0, 0.72, z); hangar.add(wire);
-        const shade = new THREE.Mesh(tracker.trackGeo(new THREE.ConeGeometry(0.06, 0.05, 8)), steel); shade.position.set(0, 0.63, z); hangar.add(shade);
-        const bulb = new THREE.Mesh(tracker.trackGeo(new THREE.SphereGeometry(0.025, 6, 6)), tracker.trackMat(new THREE.MeshStandardMaterial({ color: '#fff7cc', emissive: '#ffec99', emissiveIntensity: 1.2 }))); bulb.position.set(0, 0.60, z); hangar.add(bulb);
+        const shade = new THREE.Mesh(tracker.trackGeo(new THREE.ConeGeometry(0.06, 0.05, 6)), steel); shade.position.set(0, 0.63, z); hangar.add(shade);
+        const bulb = new THREE.Mesh(tracker.trackGeo(new THREE.SphereGeometry(0.025, 5, 4)), ceilingBulbMat); bulb.position.set(0, 0.60, z); hangar.add(bulb);
       }
 
       // ---- VEHICLE SLOTS ONLY - empty Groups, vehicles attach from their own code ----
@@ -197,8 +205,8 @@ export function createMilitaryBaseElement(manifest: ElementManifest): ElementIns
       for (let i = 0; i < 8; i++) { const d = new THREE.Mesh(dashGeo, dashMat); d.position.set(0, 0.025, 0.2 + i * 0.5); d.rotation.y = Math.PI / 2; root.add(d); }
 
       // ---- Helipad (4.8, 2.8) - separated from garage, no overlap ----
-      const pad = new THREE.Mesh(tracker.trackGeo(new THREE.CylinderGeometry(0.8, 0.8, 0.03, 24)), concrete); pad.position.set(4.8, 0.015, 2.8); root.add(pad);
-      const hRing = new THREE.Mesh(tracker.trackGeo(new THREE.TorusGeometry(0.68, 0.02, 6, 24)), yellow); hRing.rotation.x = Math.PI / 2; hRing.position.set(4.8, 0.035, 2.8); root.add(hRing);
+      const pad = new THREE.Mesh(tracker.trackGeo(new THREE.CylinderGeometry(0.8, 0.8, 0.03, 18)), concrete); pad.position.set(4.8, 0.015, 2.8); root.add(pad);
+      const hRing = new THREE.Mesh(tracker.trackGeo(new THREE.TorusGeometry(0.68, 0.02, 5, 18)), yellow); hRing.rotation.x = Math.PI / 2; hRing.position.set(4.8, 0.035, 2.8); root.add(hRing);
       const hBar1 = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(0.08, 0.005, 0.4)), white); hBar1.position.set(4.65, 0.035, 2.8); root.add(hBar1);
       const hBar2 = hBar1.clone(); hBar2.position.set(4.95, 0.035, 2.8); root.add(hBar2);
       const hBarM = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(0.22, 0.005, 0.08)), white); hBarM.position.set(4.8, 0.035, 2.8); root.add(hBarM);
@@ -215,8 +223,8 @@ export function createMilitaryBaseElement(manifest: ElementManifest): ElementIns
       // ---- Fuel Tanks East (4.5, -1.5) - 8 tanks, 2x4, containment ----
       for (let r = 0; r < 2; r++) for (let c = 0; c < 4; c++) {
         const tx = 3.6 + c * 0.6, tz = -2.0 + r * 0.7;
-        const tank = new THREE.Mesh(tracker.trackGeo(new THREE.CylinderGeometry(0.2, 0.2, 0.5, 12)), white); tank.position.set(tx, 0.25, tz); root.add(tank);
-        const dome = new THREE.Mesh(tracker.trackGeo(new THREE.SphereGeometry(0.2, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2)), white); dome.position.set(tx, 0.5, tz); root.add(dome);
+        const tank = new THREE.Mesh(tracker.trackGeo(new THREE.CylinderGeometry(0.2, 0.2, 0.5, 8)), white); tank.position.set(tx, 0.25, tz); root.add(tank);
+        const dome = new THREE.Mesh(tracker.trackGeo(new THREE.SphereGeometry(0.2, 8, 5, 0, Math.PI * 2, 0, Math.PI / 2)), white); dome.position.set(tx, 0.5, tz); root.add(dome);
       }
       const cont = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(2.6, 0.08, 1.8)), wallDark); cont.position.set(4.5, 0.04, -1.65); root.add(cont);
 
@@ -240,12 +248,17 @@ export function createMilitaryBaseElement(manifest: ElementManifest): ElementIns
       // Water tower
       const wt = new THREE.Group(); wt.position.set(3.5, 0, -3.5); root.add(wt);
       for (const [ox, oz] of [[-0.15, -0.15], [0.15, -0.15], [-0.15, 0.15], [0.15, 0.15]]) {
-        const leg = new THREE.Mesh(tracker.trackGeo(new THREE.CylinderGeometry(0.02, 0.02, 0.6, 6)), steel); leg.position.set(ox, 0.3, oz); wt.add(leg);
+        const leg = new THREE.Mesh(tracker.trackGeo(new THREE.CylinderGeometry(0.02, 0.02, 0.6, 5)), steel); leg.position.set(ox, 0.3, oz); wt.add(leg);
       }
-      const wtTank = new THREE.Mesh(tracker.trackGeo(new THREE.CylinderGeometry(0.25, 0.25, 0.3, 10)), white); wtTank.position.y = 0.75; wt.add(wtTank);
+      const wtTank = new THREE.Mesh(tracker.trackGeo(new THREE.CylinderGeometry(0.25, 0.25, 0.3, 8)), white); wtTank.position.y = 0.75; wt.add(wtTank);
 
       enableCastReceiveShadows(root);
-      meshCount = 0; root.traverse((o) => { if (o instanceof THREE.Mesh) meshCount++; });
+      const skipObjects = new Set<THREE.Object3D>();
+      if (radar) skipObjects.add(radar);
+      if (flag) skipObjects.add(flag);
+      mergeStaticMeshesByMaterial(root, { tracker, skipObjects });
+
+      meshCount = countObjectMeshAndTriangleStats(root).meshCount;
       return root;
     },
     update(_d: number, elapsed: number, env: EnvironmentUpdateState) {

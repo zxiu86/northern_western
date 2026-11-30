@@ -9,7 +9,9 @@ import {
 import { CHECKPOINT_SLOTS } from '../../data/worldConfig';
 import {
   ElementResourceTracker,
+  countObjectMeshAndTriangleStats,
   enableCastReceiveShadows,
+  mergeStaticMeshesByMaterial,
 } from '../shared/materialUtils';
 import { createCanvas2D, getCanvas2DContext } from '../../world/canvasUtils';
 
@@ -64,6 +66,7 @@ export function createArmoredVehicleElement(manifest: ElementManifest): ElementI
   let taillightMat: THREE.MeshStandardMaterial | null = null;
   let beaconMat: THREE.MeshStandardMaterial | null = null;
   let meshCount = 0;
+  let triangleEstimate = 0;
   let localTime = 0;
 
   return {
@@ -133,9 +136,9 @@ export function createArmoredVehicleElement(manifest: ElementManifest): ElementI
 
       // 1. Six heavy off-road tires grounded cleanly onto shoulder apron (y = padH)
       const wheelRadius = 0.52;
-      const tireGeo = tracker.trackGeo(new THREE.CylinderGeometry(wheelRadius, wheelRadius, 0.44, 16));
+      const tireGeo = tracker.trackGeo(new THREE.CylinderGeometry(wheelRadius, wheelRadius, 0.44, 12));
       tireGeo.rotateZ(Math.PI / 2);
-      const hubGeo = tracker.trackGeo(new THREE.CylinderGeometry(0.26, 0.26, 0.48, 10));
+      const hubGeo = tracker.trackGeo(new THREE.CylinderGeometry(0.26, 0.26, 0.48, 8));
       hubGeo.rotateZ(Math.PI / 2);
       const axleGeo = tracker.trackGeo(new THREE.CylinderGeometry(0.11, 0.11, 2.38, 8));
       axleGeo.rotateZ(Math.PI / 2);
@@ -190,7 +193,7 @@ export function createArmoredVehicleElement(manifest: ElementManifest): ElementI
       // Rear armored boarding ramp + spare tire mounted on rear door
       const rearRamp = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(1.68, 1.12, 0.2)), darkArmorMat);
       rearRamp.position.set(0, padH + 1.38, -2.56);
-      const spareTire = new THREE.Mesh(tracker.trackGeo(new THREE.CylinderGeometry(0.42, 0.42, 0.28, 14)), rubberMat);
+      const spareTire = new THREE.Mesh(tracker.trackGeo(new THREE.CylinderGeometry(0.42, 0.42, 0.28, 12)), rubberMat);
       spareTire.rotation.x = Math.PI / 2;
       spareTire.position.set(-0.35, padH + 1.42, -2.74);
       apc.add(rearRamp, spareTire);
@@ -209,7 +212,7 @@ export function createArmoredVehicleElement(manifest: ElementManifest): ElementI
       turretPivot = new THREE.Group();
       turretPivot.position.set(0, padH + 2.08, 0.15);
 
-      const turretRing = new THREE.Mesh(tracker.trackGeo(new THREE.CylinderGeometry(0.68, 0.76, 0.22, 12)), darkArmorMat);
+      const turretRing = new THREE.Mesh(tracker.trackGeo(new THREE.CylinderGeometry(0.68, 0.76, 0.22, 10)), darkArmorMat);
       turretRing.position.y = 0.11;
       const turretBody = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(0.98, 0.44, 1.18)), armorMat);
       turretBody.position.y = 0.42;
@@ -232,19 +235,20 @@ export function createArmoredVehicleElement(manifest: ElementManifest): ElementI
       const antenna = new THREE.Mesh(tracker.trackGeo(new THREE.CylinderGeometry(0.015, 0.025, 1.75, 6)), steelMat);
       antenna.position.set(-0.85, padH + 0.78, -1.55);
 
-      const beacon = new THREE.Mesh(tracker.trackGeo(new THREE.SphereGeometry(0.11, 8, 8)), beaconMat);
+      const beacon = new THREE.Mesh(tracker.trackGeo(new THREE.SphereGeometry(0.11, 6, 5)), beaconMat);
       beacon.position.set(0, 0.74, -0.35);
 
       turretPivot.add(turretRing, turretBody, optic, barrel, beacon);
       apc.add(turretPivot, antenna);
 
       enableCastReceiveShadows(apc);
+      mergeStaticMeshesByMaterial(apc, { tracker, skipObjects: new Set([turretPivot]) });
+      mergeStaticMeshesByMaterial(turretPivot, { tracker });
       root.add(apc);
 
-      meshCount = 0;
-      root.traverse((obj) => {
-        if (obj instanceof THREE.Mesh) meshCount += 1;
-      });
+      const stats = countObjectMeshAndTriangleStats(root);
+      meshCount = stats.meshCount;
+      triangleEstimate = stats.triangleEstimate;
 
       return root;
     },
@@ -285,7 +289,7 @@ export function createArmoredVehicleElement(manifest: ElementManifest): ElementI
     },
 
     getStats() {
-      return { meshCount, triangleEstimate: meshCount * 24 };
+      return { meshCount, triangleEstimate };
     },
   };
 }

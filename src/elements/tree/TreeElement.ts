@@ -5,7 +5,12 @@ import {
   ElementManifest,
   ElementModuleDefinition,
 } from '../../api/APIContract';
-import { ElementResourceTracker, enableCastReceiveShadows } from '../shared/materialUtils';
+import {
+  ElementResourceTracker,
+  countObjectMeshAndTriangleStats,
+  enableCastReceiveShadows,
+  mergeStaticMeshesByMaterial,
+} from '../shared/materialUtils';
 
 /**
  * TreeElement — Self-Contained Organic Tree Plugin
@@ -21,6 +26,7 @@ export function createTreeElement(manifest: ElementManifest): ElementInstance {
 
   let crownGroup: THREE.Group | null = null;
   let meshCount = 0;
+  let triangleEstimate = 0;
   let localTime = 0;
 
   return {
@@ -47,7 +53,7 @@ export function createTreeElement(manifest: ElementManifest): ElementInstance {
 
       const group = new THREE.Group();
 
-      const collar = new THREE.Mesh(tracker.trackGeo(new THREE.CylinderGeometry(0.68, 0.78, 0.16, 10)), stoneMat);
+      const collar = new THREE.Mesh(tracker.trackGeo(new THREE.CylinderGeometry(0.68, 0.78, 0.16, 8)), stoneMat);
       collar.position.y = 0.08;
       group.add(collar);
 
@@ -81,7 +87,7 @@ export function createTreeElement(manifest: ElementManifest): ElementInstance {
           crownGroup.add(frondPivot);
         }
         const clusterMat = tracker.trackMat(new THREE.MeshStandardMaterial({ color: '#b45309', roughness: 0.6 }));
-        const dates = new THREE.Mesh(tracker.trackGeo(new THREE.SphereGeometry(0.22, 8, 8)), clusterMat);
+        const dates = new THREE.Mesh(tracker.trackGeo(new THREE.SphereGeometry(0.22, 6, 5)), clusterMat);
         dates.position.y = -0.22;
         crownGroup.add(dates);
       } else if (variant === 'cypress') {
@@ -96,7 +102,7 @@ export function createTreeElement(manifest: ElementManifest): ElementInstance {
           { r: 0.4, h: 1.2, y: 2.65 },
         ];
         for (const t of tiers) {
-          const cone = new THREE.Mesh(tracker.trackGeo(new THREE.ConeGeometry(t.r, t.h, 9)), leafMat);
+          const cone = new THREE.Mesh(tracker.trackGeo(new THREE.ConeGeometry(t.r, t.h, 7)), leafMat);
           cone.position.y = t.y;
           crownGroup.add(cone);
         }
@@ -113,7 +119,7 @@ export function createTreeElement(manifest: ElementManifest): ElementInstance {
           { x: 0.15, y: 0.75, z: -0.25, r: 0.65 },
         ];
         for (const p of puffs) {
-          const puff = new THREE.Mesh(tracker.trackGeo(new THREE.DodecahedronGeometry(p.r, 1)), leafMat);
+          const puff = new THREE.Mesh(tracker.trackGeo(new THREE.DodecahedronGeometry(p.r, 0)), leafMat);
           puff.position.set(p.x, p.y, p.z);
           crownGroup.add(puff);
         }
@@ -122,12 +128,13 @@ export function createTreeElement(manifest: ElementManifest): ElementInstance {
       group.add(crownGroup);
       group.scale.setScalar(sizeScale);
       enableCastReceiveShadows(group);
+      mergeStaticMeshesByMaterial(group, { tracker, skipObjects: new Set([crownGroup]) });
+      mergeStaticMeshesByMaterial(crownGroup, { tracker });
       root.add(group);
 
-      meshCount = 0;
-      root.traverse((o) => {
-        if (o instanceof THREE.Mesh) meshCount += 1;
-      });
+      const stats = countObjectMeshAndTriangleStats(root);
+      meshCount = stats.meshCount;
+      triangleEstimate = stats.triangleEstimate;
 
       return root;
     },
@@ -154,7 +161,7 @@ export function createTreeElement(manifest: ElementManifest): ElementInstance {
     },
 
     getStats() {
-      return { meshCount, triangleEstimate: meshCount * 22 };
+      return { meshCount, triangleEstimate };
     },
   };
 }

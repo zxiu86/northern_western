@@ -8,8 +8,10 @@ import {
 } from '../../api/APIContract';
 import {
   ElementResourceTracker,
+  countObjectMeshAndTriangleStats,
   createPlasterBumpTexture,
   enableCastReceiveShadows,
+  mergeStaticMeshesByMaterial,
 } from '../shared/materialUtils';
 
 /**
@@ -136,9 +138,9 @@ export function createVillaHouseElement(manifest: ElementManifest): ElementInsta
       group.add(pFront, pBack, pLeft, pRight);
 
       // Water tank on roof (white, like image)
-      const tank = new THREE.Mesh(tracker.trackGeo(new THREE.CylinderGeometry(0.42, 0.42, 0.75, 12)), tankMat);
+      const tank = new THREE.Mesh(tracker.trackGeo(new THREE.CylinderGeometry(0.42, 0.42, 0.75, 8)), tankMat);
       tank.position.set(1.9, 0.14 + 2.35 + 0.18 + 0.38, -1.9);
-      const tankLid = new THREE.Mesh(tracker.trackGeo(new THREE.CylinderGeometry(0.45, 0.45, 0.08, 12)), tankMat);
+      const tankLid = new THREE.Mesh(tracker.trackGeo(new THREE.CylinderGeometry(0.45, 0.45, 0.08, 8)), tankMat);
       tankLid.position.set(1.9, 0.14 + 2.35 + 0.18 + 0.79, -1.9);
       group.add(tank, tankLid);
 
@@ -186,9 +188,9 @@ export function createVillaHouseElement(manifest: ElementManifest): ElementInsta
       group.add(frameTop);
 
       // ============ 6. TREES + SHRUBS ============
-      const trunkGeo = tracker.trackGeo(new THREE.CylinderGeometry(0.11, 0.16, 1.1, 7));
-      const foliageGeo = tracker.trackGeo(new THREE.IcosahedronGeometry(0.85, 1));
-      const foliageGeoSmall = tracker.trackGeo(new THREE.IcosahedronGeometry(0.55, 1));
+      const trunkGeo = tracker.trackGeo(new THREE.CylinderGeometry(0.11, 0.16, 1.1, 6));
+      const foliageGeo = tracker.trackGeo(new THREE.IcosahedronGeometry(0.85, 0));
+      const foliageGeoSmall = tracker.trackGeo(new THREE.IcosahedronGeometry(0.55, 0));
 
       const treePositions: Array<[number, number]> = [[-3.6, -2.4], [3.6, -2.5], [-3.7, 2.3]];
       for (const [tx, tz] of treePositions) {
@@ -198,7 +200,7 @@ export function createVillaHouseElement(manifest: ElementManifest): ElementInsta
         group.add(trunk, fol, fol2);
       }
 
-      const shrubGeo = tracker.trackGeo(new THREE.SphereGeometry(0.28, 8, 6));
+      const shrubGeo = tracker.trackGeo(new THREE.SphereGeometry(0.28, 6, 5));
       const shrubPos: Array<[number, number]> = [[-2.2, 3.45], [-1.2, 3.45], [1.2, 3.45], [2.2, 3.45], [-2.45, 1.15], [2.45, 1.15]];
       for (const [sx, sz] of shrubPos) {
         const s = new THREE.Mesh(shrubGeo, leafMat);
@@ -208,12 +210,10 @@ export function createVillaHouseElement(manifest: ElementManifest): ElementInsta
       }
 
       enableCastReceiveShadows(group);
+      mergeStaticMeshesByMaterial(group, { tracker });
       root.add(group);
 
-      meshCount = 0;
-      root.traverse((o) => {
-        if (o instanceof THREE.Mesh) meshCount += 1;
-      });
+      meshCount = countObjectMeshAndTriangleStats(root).meshCount;
 
       return root;
     },

@@ -35,12 +35,28 @@ export interface MountedEntry {
   targetY: number;
   riseProgress: number;
   animatingRise: boolean;
+  isBridge: boolean;
+  alwaysVisible: boolean;
+  localCenter: THREE.Vector3;
+  localRadius: number;
+  shadowScaleX: number;
+  shadowScaleZ: number;
+  hasContactShadow: boolean;
+  shadowCastMeshes: THREE.Mesh[];
+  shadowsCulledByDist: boolean;
 }
 
 const _raycaster = new THREE.Raycaster();
 const _pointerNdc = new THREE.Vector2();
 const _colorA = new THREE.Color();
 const _colorB = new THREE.Color();
+const _measureBox = new THREE.Box3();
+const _measureSphere = new THREE.Sphere();
+const _dummyMatrix = new THREE.Matrix4();
+const _dummyPos = new THREE.Vector3();
+const _dummyQuat = new THREE.Quaternion();
+const _dummyScale = new THREE.Vector3();
+const _yAxis = new THREE.Vector3(0, 1, 0);
 
 export function computeSunPositionFromAngles(
   azimuthDeg: number,
@@ -164,11 +180,16 @@ export class WorldScene {
   private readonly contactShadowGeo: THREE.PlaneGeometry;
   private readonly contactShadowTex: THREE.Texture;
   private readonly contactShadowMat: THREE.MeshBasicMaterial;
+  private contactShadowMesh: THREE.InstancedMesh;
+  private contactShadowCapacity = 128;
+  private contactShadowsDirty = true;
 
   private activeConfig: WorldConfig;
   private nightFactor = 0; // 0 = day, 1 = night
   private targetNightFactor = 0;
   private shadowsEnabled: boolean;
+  private shadowMapDirty = true;
+  private shadowFrameCounter = 0;
   private lastShadowSize = 2048;
   private lastShadowRange = 980;
   private lastPixelRatioCap = 2;
@@ -227,6 +248,7 @@ export class WorldScene {
     this.renderer.toneMappingExposure = this.activeConfig.rendering.toneMappingExposure;
     this.renderer.shadowMap.enabled = this.shadowsEnabled;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    this.renderer.shadowMap.autoUpdate = false;
     this.renderer.domElement.style.display = 'block';
     this.renderer.domElement.style.width = '100%';
     this.renderer.domElement.style.height = '100%';
@@ -301,12 +323,14 @@ export class WorldScene {
     );
 
     this.elementsRoot.name = 'world-mounted-elements';
+    this.elementsRoot.matrixAutoUpdate = false;
+    this.elementsRoot.updateMatrix();
     this.scene.add(this.elementsRoot);
 
     // Apply initial config immediately to all world layers
     this.applyWorldConfig(this.activeConfig, true);
 
-    // Shared Soft Radial Contact Shadow + Selection Highlight Ring
+    // Batched InstancedMesh Soft Radial Contact Shadow + Selection Highlight Ring
     this.contactShadowGeo = new THREE.PlaneGeometry(5.6, 5.6);
     this.contactShadowGeo.rotateX(-Math.PI / 2);
     this.contactShadowTex = createSoftShadowTexture();
@@ -316,6 +340,18 @@ export class WorldScene {
       opacity: 0.85,
       depthWrite: false,
     });
+    this.contactShadowMesh = new THREE.InstancedMesh(
+      this.contactShadowGeo,
+      this.contactShadowMat,
+      this.contactShadowCapacity
+    );
+    this.contactShadowMesh.name = 'world-contact-shadows';
+    this.contactShadowMesh.count = 0;
+    this.contactShadowMesh.frustumCulled = false;
+    this.contactShadowMesh.renderOrder = -1;
+    this.contactShadowMesh.matrixAutoUpdate = false;
+    this.contactShadowMesh.updateMatrix();
+    this.scene.add(this.contactShadowMesh);
 
     const ringGeo = new THREE.RingGeometry(2.9, 3.35, 32);
     ringGeo.rotateX(-Math.PI / 2);
@@ -328,6 +364,7 @@ export class WorldScene {
     });
     this.highlightRing = new THREE.Mesh(ringGeo, ringMat);
     this.highlightRing.visible = false;
+    this.highlightRing.matrixAutoUpdate = false;
     this.scene.add(this.highlightRing);
 
     // Attach SceneMountAdapter to Core without Core knowing Three.js details
@@ -366,7 +403,8 @@ export class WorldScene {
     (window as unknown as Record<string, unknown>).__WORLD_INSPECT__ = {
       setView: (px: number, py: number, pz: number, tx: number, ty: number, tz: number) => {
         this.cameraController.flyTo(new THREE.Vector3(px, py, pz), new THREE.Vector3(tx, ty, tz));
-        this.renderer.render(this.scene, this.camera);
+        this.shadowMapDirty = true;
+        this.renderScene();
       },
       setNight: (isNight: boolean) => {
         const nextCfg = applyTimeOfDayToConfig(this.activeConfig, isNight);
@@ -374,7 +412,8 @@ export class WorldScene {
         this.river.update(this.elapsed, this.nightFactor);
         this.roads.updateNight(this.nightFactor);
         this.districts.update(this.elapsed, this.nightFactor);
-        this.renderer.render(this.scene, this.camera);
+        this.shadowMapDirty = true;
+        this.renderScene();
       },
       getWorldConfig: () => this.getWorldConfig(),
       getStats: () => ({
@@ -433,6 +472,7 @@ export class WorldScene {
     this.renderer.shadowMap.enabled = this.shadowsEnabled;
     this.sunLight.castShadow = this.shadowsEnabled;
     this.sunLight.shadow.bias = clean.lighting.shadowBias;
+    this.shadowMapDirty = true;
 
     const safeShadowSize = Math.min(clean.lighting.shadowQuality, this.maxTextureSize);
     if (safeShadowSize !== this.lastShadowSize) {
@@ -523,6 +563,7 @@ export class WorldScene {
     this.shadowsEnabled = this.isSoftwareGl ? false : enabled;
     this.renderer.shadowMap.enabled = this.shadowsEnabled;
     this.sunLight.castShadow = this.shadowsEnabled;
+    this.shadowMapDirty = true;
   }
 
   public setShowBridgeZones(visible: boolean): void {
@@ -557,7 +598,46 @@ export class WorldScene {
       return;
     }
     this.highlightRing.position.set(entry.wrapper.position.x, entry.targetY + 0.08, entry.wrapper.position.z);
+    this.highlightRing.updateMatrix();
     this.highlightRing.visible = true;
+  }
+
+  private ensureContactShadowCapacity(needed: number): void {
+    if (needed <= this.contactShadowCapacity) return;
+    const nextCapacity = Math.max(needed + 32, this.contactShadowCapacity * 2);
+    const oldMesh = this.contactShadowMesh;
+    this.scene.remove(oldMesh);
+    oldMesh.dispose();
+    this.contactShadowCapacity = nextCapacity;
+    this.contactShadowMesh = new THREE.InstancedMesh(
+      this.contactShadowGeo,
+      this.contactShadowMat,
+      nextCapacity
+    );
+    this.contactShadowMesh.name = 'world-contact-shadows';
+    this.contactShadowMesh.count = 0;
+    this.contactShadowMesh.frustumCulled = false;
+    this.contactShadowMesh.renderOrder = -1;
+    this.contactShadowMesh.matrixAutoUpdate = false;
+    this.contactShadowMesh.updateMatrix();
+    this.scene.add(this.contactShadowMesh);
+  }
+
+  private syncContactShadows(): void {
+    this.ensureContactShadowCapacity(this.mounted.size);
+    let idx = 0;
+    for (const entry of this.mounted.values()) {
+      if (!entry.hasContactShadow || !entry.wrapper.visible) continue;
+      _dummyPos.set(entry.wrapper.position.x, entry.wrapper.position.y + 0.03, entry.wrapper.position.z);
+      _dummyQuat.setFromAxisAngle(_yAxis, entry.wrapper.rotation.y);
+      _dummyScale.set(entry.shadowScaleX, 1, entry.shadowScaleZ);
+      _dummyMatrix.compose(_dummyPos, _dummyQuat, _dummyScale);
+      this.contactShadowMesh.setMatrixAt(idx, _dummyMatrix);
+      idx += 1;
+    }
+    this.contactShadowMesh.count = idx;
+    this.contactShadowMesh.instanceMatrix.needsUpdate = true;
+    this.contactShadowsDirty = false;
   }
 
   private mountElement(
@@ -572,6 +652,9 @@ export class WorldScene {
 
     this.unmountElement(elementId);
 
+    const isBridge = placement.slotId.startsWith('bridge-');
+    const alwaysVisible = isBridge || elementId.startsWith('vehicle-');
+
     const wrapper = new THREE.Group();
     wrapper.name = `mounted-${elementId}`;
     wrapper.userData.elementId = elementId;
@@ -579,15 +662,6 @@ export class WorldScene {
     const startY = animateRise ? placement.position.y - 3.6 : placement.position.y;
     wrapper.position.set(placement.position.x, startY, placement.position.z);
     wrapper.rotation.y = placement.rotationY;
-
-    if (!placement.slotId.startsWith('bridge-')) {
-      const shadowDisc = new THREE.Mesh(this.contactShadowGeo, this.contactShadowMat);
-      const scaleX = Math.max(placement.footprint.width / 4.8, 0.6);
-      const scaleZ = Math.max(placement.footprint.depth / 4.8, 0.6);
-      shadowDisc.scale.set(scaleX, 1, scaleZ);
-      shadowDisc.position.y = 0.03;
-      wrapper.add(shadowDisc);
-    }
 
     renderable.traverse((child) => {
       child.userData.elementId = elementId;
@@ -597,6 +671,29 @@ export class WorldScene {
       Math.min(8, this.renderer.capabilities.getMaxAnisotropy())
     );
     wrapper.add(renderable);
+
+    wrapper.updateMatrixWorld(true);
+    _measureBox.setFromObject(wrapper);
+    if (_measureBox.isEmpty()) {
+      _measureSphere.center.copy(wrapper.position);
+      _measureSphere.radius = Math.max(placement.footprint.width, placement.footprint.depth, 6);
+    } else {
+      _measureBox.getBoundingSphere(_measureSphere);
+    }
+    const localCenter = _measureSphere.center.clone().sub(wrapper.position);
+    const localRadius = Math.max(_measureSphere.radius, 3);
+
+    const shadowCastMeshes: THREE.Mesh[] = [];
+    renderable.traverse((obj) => {
+      if (obj instanceof THREE.Mesh && obj.castShadow) {
+        shadowCastMeshes.push(obj);
+      }
+    });
+
+    if (!animateRise) {
+      wrapper.matrixAutoUpdate = false;
+      wrapper.updateMatrix();
+    }
 
     this.elementsRoot.add(wrapper);
     this.pickables.push(renderable);
@@ -608,7 +705,18 @@ export class WorldScene {
       targetY: placement.position.y,
       riseProgress: animateRise ? 0 : 1,
       animatingRise: animateRise,
+      isBridge,
+      alwaysVisible,
+      localCenter,
+      localRadius,
+      shadowScaleX: Math.max(placement.footprint.width / 4.8, 0.6),
+      shadowScaleZ: Math.max(placement.footprint.depth / 4.8, 0.6),
+      hasContactShadow: !isBridge,
+      shadowCastMeshes,
+      shadowsCulledByDist: false,
     });
+    this.contactShadowsDirty = true;
+    this.shadowMapDirty = true;
   }
 
   private unmountElement(elementId: string): void {
@@ -628,6 +736,8 @@ export class WorldScene {
 
     entry.wrapper.clear();
     this.mounted.delete(elementId);
+    this.contactShadowsDirty = true;
+    this.shadowMapDirty = true;
 
     if (this.highlightedElementId === elementId) {
       this.highlightedElementId = null;
@@ -639,6 +749,81 @@ export class WorldScene {
     this.nightFactor = this.isSoftwareGl
       ? this.targetNightFactor
       : THREE.MathUtils.damp(this.nightFactor, this.targetNightFactor, 9.0, delta);
+  }
+
+  private updateVisibilityAndShadows(): void {
+    this.camera.updateMatrixWorld();
+    this.projScreenMatrix.multiplyMatrices(
+      this.camera.projectionMatrix,
+      this.camera.matrixWorldInverse
+    );
+    this.frustum.setFromProjectionMatrix(this.projScreenMatrix);
+
+    const camX = this.camera.position.x;
+    const camZ = this.camera.position.z;
+    let visibilityChanged = false;
+
+    for (const entry of this.mounted.values()) {
+      let nextVisible = true;
+      if (!entry.alwaysVisible && !entry.animatingRise) {
+        this.cullSphere.center.copy(entry.wrapper.position).add(entry.localCenter);
+        // Include +34m shadow-throw margin so off-edge buildings casting shadows into view stay active
+        this.cullSphere.radius = entry.localRadius + 34;
+        nextVisible = this.frustum.intersectsSphere(this.cullSphere);
+      }
+
+      if (entry.wrapper.visible !== nextVisible) {
+        entry.wrapper.visible = nextVisible;
+        visibilityChanged = true;
+        if (entry.hasContactShadow) {
+          this.contactShadowsDirty = true;
+        }
+      }
+
+      // Distance shadow caster LOD for smaller buildings/props beyond 420m
+      if (
+        this.shadowsEnabled &&
+        nextVisible &&
+        !entry.isBridge &&
+        entry.localRadius < 18 &&
+        entry.shadowCastMeshes.length > 0
+      ) {
+        const dx = entry.wrapper.position.x - camX;
+        const dz = entry.wrapper.position.z - camZ;
+        const distSq = dx * dx + dz * dz;
+        const shouldCullShadows = entry.shadowsCulledByDist
+          ? distSq > 390 * 390
+          : distSq > 420 * 420;
+        if (shouldCullShadows !== entry.shadowsCulledByDist) {
+          entry.shadowsCulledByDist = shouldCullShadows;
+          const cast = !shouldCullShadows;
+          for (let i = 0; i < entry.shadowCastMeshes.length; i++) {
+            entry.shadowCastMeshes[i].castShadow = cast;
+          }
+          this.shadowMapDirty = true;
+        }
+      }
+    }
+
+    if (visibilityChanged) {
+      this.shadowMapDirty = true;
+    }
+    if (this.contactShadowsDirty) {
+      this.syncContactShadows();
+    }
+
+    if (this.shadowsEnabled) {
+      this.shadowFrameCounter = (this.shadowFrameCounter + 1) % 3;
+      if (this.shadowMapDirty || this.shadowFrameCounter === 0) {
+        this.renderer.shadowMap.needsUpdate = true;
+        this.shadowMapDirty = false;
+      }
+    }
+  }
+
+  private renderScene(): void {
+    this.updateVisibilityAndShadows();
+    this.renderer.render(this.scene, this.camera);
   }
 
   private startLoop(): void {
@@ -682,9 +867,15 @@ export class WorldScene {
         entry.riseProgress = Math.min(entry.riseProgress + delta * 1.45, 1);
         const eased = 1 - Math.pow(1 - entry.riseProgress, 3);
         entry.wrapper.position.y = THREE.MathUtils.lerp(entry.targetY - 3.6, entry.targetY, eased);
+        if (entry.hasContactShadow) {
+          this.contactShadowsDirty = true;
+        }
+        this.shadowMapDirty = true;
         if (entry.riseProgress >= 1) {
           entry.wrapper.position.y = entry.targetY;
           entry.animatingRise = false;
+          entry.wrapper.matrixAutoUpdate = false;
+          entry.wrapper.updateMatrix();
         }
       }
 
@@ -695,6 +886,7 @@ export class WorldScene {
       if (this.highlightRing.visible) {
         const s = 1 + Math.sin(this.elapsed * 3.5) * 0.05;
         this.highlightRing.scale.set(s, 1, s);
+        this.highlightRing.updateMatrix();
       }
 
       this.camera.updateMatrixWorld();
@@ -711,7 +903,7 @@ export class WorldScene {
         this.camera.position
       );
 
-      this.renderer.render(this.scene, this.camera);
+      this.renderScene();
 
       this.fpsFrames += 1;
       this.fpsTimer += rawDelta;
@@ -822,6 +1014,8 @@ export class WorldScene {
     this.river.dispose();
     this.roads.dispose();
     this.districts.dispose();
+    this.scene.remove(this.contactShadowMesh);
+    this.contactShadowMesh.dispose();
     this.contactShadowGeo.dispose();
     this.contactShadowTex.dispose();
     this.contactShadowMat.dispose();

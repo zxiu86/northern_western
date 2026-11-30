@@ -5,7 +5,12 @@
 // If slotPos missing, it builds at local origin and Core places it via ctx.placement.
 import * as THREE from 'three';
 import type { ElementContext, ElementInstance, ElementManifest, ElementModuleDefinition } from '../../api/APIContract';
-import { ElementResourceTracker, enableCastReceiveShadows } from '../shared/materialUtils';
+import {
+  ElementResourceTracker,
+  countObjectMeshAndTriangleStats,
+  enableCastReceiveShadows,
+  mergeStaticMeshesByMaterial,
+} from '../shared/materialUtils';
 
 type VType = 'hummer' | 'apc' | 'tank';
 const WHEEL_R: Record<VType, number> = { hummer: 0.045, apc: 0.045, tank: 0.035 };
@@ -22,7 +27,7 @@ export function createMilitaryVehicleElement(manifest: ElementManifest): Element
   let frontWheels: THREE.Mesh[] = [];
   let body: THREE.Group | null = null;
   let speed = 0; let distance = 0;
-  let meshCount = 0;
+  let meshCount = 0; let triangleEstimate = 0;
 
   const type = (manifest as any).vehicleType as VType || 'hummer';
   const slotPos = (manifest as any).slotPos as { x: number; z: number; rotY?: number } | undefined;
@@ -96,7 +101,16 @@ export function createMilitaryVehicleElement(manifest: ElementManifest): Element
 
       body = g; root.add(g);
       enableCastReceiveShadows(root);
-      meshCount = 0; root.traverse((o) => { if (o instanceof THREE.Mesh) meshCount++; });
+      const skip = new Set<THREE.Object3D>();
+      for (const w of wheels) {
+        skip.add(w);
+        const pivot = (w as any).steerPivot as THREE.Object3D | undefined;
+        if (pivot) skip.add(pivot);
+      }
+      mergeStaticMeshesByMaterial(g, { tracker, skipObjects: skip });
+      const stats = countObjectMeshAndTriangleStats(root);
+      meshCount = stats.meshCount;
+      triangleEstimate = stats.triangleEstimate;
       // Expose API for ConvoyAnimationElement: setSpeed, setSteer, getWheels
       (g as any).setDrive = (s: number, steer: number) => { speed = s; (g as any).steer = steer; };
       (g as any).getSpeed = () => speed;
@@ -120,7 +134,7 @@ export function createMilitaryVehicleElement(manifest: ElementManifest): Element
       } else { body.position.y += (0 - body.position.y) * Math.min(1, delta * 8); }
     },
     dispose() { wheels = []; frontWheels = []; body = null; tracker.disposeAll(); root.clear(); },
-    getStats() { return { meshCount, triangleEstimate: meshCount * 22 }; },
+    getStats() { return { meshCount, triangleEstimate }; },
     // For Convoy: allows external animation to drive this vehicle
     setDrive(s: number, steer: number) { speed = s; if (body) (body as any).steer = steer; },
   } as ElementInstance;

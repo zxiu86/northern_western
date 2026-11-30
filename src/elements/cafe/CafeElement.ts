@@ -10,10 +10,12 @@ import { ElementAnimationController } from '../shared/AnimationCore';
 import { transitionObjectTransform } from '../shared/ElementAnimation';
 import {
   ElementResourceTracker,
+  countObjectMeshAndTriangleStats,
   createPlasterBumpTexture,
   createSignTexture,
   createStripedAwningTexture,
   enableCastReceiveShadows,
+  mergeStaticMeshesByMaterial,
 } from '../shared/materialUtils';
 
 /**
@@ -190,10 +192,10 @@ export function createCafeElement(manifest: ElementManifest): ElementInstance {
       interiorGlowBar.position.set(0.4, 2.15, -1.55);
       buildingGroup.add(interiorGlowBar);
 
-      const indoorTableTop = new THREE.Mesh(tracker.trackGeo(new THREE.CylinderGeometry(0.38, 0.38, 0.06, 16)), woodMat);
+      const indoorTableTop = new THREE.Mesh(tracker.trackGeo(new THREE.CylinderGeometry(0.38, 0.38, 0.06, 10)), woodMat);
       indoorTableTop.position.set(0.65, 1.0, 0.15);
       buildingGroup.add(indoorTableTop);
-      const indoorTableLeg = new THREE.Mesh(tracker.trackGeo(new THREE.CylinderGeometry(0.05, 0.08, 0.68, 10)), brassMat);
+      const indoorTableLeg = new THREE.Mesh(tracker.trackGeo(new THREE.CylinderGeometry(0.05, 0.08, 0.68, 8)), brassMat);
       indoorTableLeg.position.set(0.65, 0.66, 0.15);
       buildingGroup.add(indoorTableLeg);
 
@@ -228,10 +230,12 @@ export function createCafeElement(manifest: ElementManifest): ElementInstance {
 
       const chairMat = tracker.trackMat(new THREE.MeshStandardMaterial({ color: accentHex, roughness: 0.55, metalness: 0.2 }));
       const tablePositions = [-1.15, 1.15];
+      const outdoorTopGeo = tracker.trackGeo(new THREE.CylinderGeometry(0.42, 0.42, 0.06, 10));
+      const outdoorLegGeo = tracker.trackGeo(new THREE.CylinderGeometry(0.05, 0.12, 0.68, 8));
       for (const tx of tablePositions) {
-        const tTop = new THREE.Mesh(tracker.trackGeo(new THREE.CylinderGeometry(0.42, 0.42, 0.06, 16)), woodMat);
+        const tTop = new THREE.Mesh(outdoorTopGeo, woodMat);
         tTop.position.set(tx, 0.98, 2.05);
-        const tLeg = new THREE.Mesh(tracker.trackGeo(new THREE.CylinderGeometry(0.05, 0.12, 0.68, 10)), brassMat);
+        const tLeg = new THREE.Mesh(outdoorLegGeo, brassMat);
         tLeg.position.set(tx, 0.64, 2.05);
         buildingGroup.add(tTop, tLeg);
 
@@ -256,7 +260,7 @@ export function createCafeElement(manifest: ElementManifest): ElementInstance {
       chain.position.y = -0.13;
       const lanternCap = new THREE.Mesh(tracker.trackGeo(new THREE.ConeGeometry(0.14, 0.1, 6)), brassMat);
       lanternCap.position.y = -0.28;
-      const lanternGlobe = new THREE.Mesh(tracker.trackGeo(new THREE.SphereGeometry(0.11, 10, 10)), lanternBulbMat);
+      const lanternGlobe = new THREE.Mesh(tracker.trackGeo(new THREE.SphereGeometry(0.11, 8, 6)), lanternBulbMat);
       lanternGlobe.position.y = -0.4;
       lanternPivot.add(chain, lanternCap, lanternGlobe);
       buildingGroup.add(lanternPivot);
@@ -265,7 +269,7 @@ export function createCafeElement(manifest: ElementManifest): ElementInstance {
       chimney.position.set(1.45, 3.6, -1.25);
       buildingGroup.add(chimney);
 
-      const steamGeo = tracker.trackGeo(new THREE.SphereGeometry(0.14, 8, 8));
+      const steamGeo = tracker.trackGeo(new THREE.SphereGeometry(0.14, 6, 5));
       const steamMat = tracker.trackMat(
         new THREE.MeshStandardMaterial({ color: '#f8fafc', transparent: true, opacity: 0.45, roughness: 1 })
       );
@@ -278,13 +282,14 @@ export function createCafeElement(manifest: ElementManifest): ElementInstance {
 
       buildingGroup.scale.setScalar(sizeScale);
       enableCastReceiveShadows(buildingGroup);
+      const skipObjects = new Set<THREE.Object3D>([lanternPivot, doorPivot]);
+      for (const wisp of steamWisps) skipObjects.add(wisp.mesh);
+      mergeStaticMeshesByMaterial(buildingGroup, { tracker, skipObjects });
       root.add(buildingGroup);
 
-      meshCount = 0;
-      root.traverse((obj) => {
-        if (obj instanceof THREE.Mesh) meshCount += 1;
-      });
-      triangleEstimate = meshCount * 28;
+      const stats = countObjectMeshAndTriangleStats(root);
+      meshCount = stats.meshCount;
+      triangleEstimate = stats.triangleEstimate;
 
       const speed = ctx.animation.speed ?? 1;
       anim.addTrack({

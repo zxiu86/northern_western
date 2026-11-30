@@ -7,7 +7,11 @@ import {
   EnvironmentUpdateState,
 } from '../../api/APIContract';
 import { BRIDGE_ZONES } from '../../data/worldConfig';
-import { ElementResourceTracker } from '../shared/materialUtils';
+import {
+  ElementResourceTracker,
+  countObjectMeshAndTriangleStats,
+  mergeStaticMeshesByMaterial,
+} from '../shared/materialUtils';
 import { createCanvas2D, getCanvas2DContext } from '../../world/canvasUtils';
 
 const EAST_BRIDGE_SPEC = BRIDGE_ZONES.find((b) => b.id === 'bridge-east')!;
@@ -157,7 +161,7 @@ export function createEastSecondaryBridgeElement(manifest: ElementManifest): Ele
         return 0.21 + 0.5 * (1 - Math.cos(u * Math.PI * 2)) * archRise;
       };
 
-      const steps = 30;
+      const steps = 22;
       const roadGeo = tracker.trackGeo(
         buildContinuousStrip(0, roadW, 0.62, -len / 2 - 0.12, len / 2 + 0.12, steps, deckYAt, 0.08)
       );
@@ -254,8 +258,8 @@ export function createEastSecondaryBridgeElement(manifest: ElementManifest): Ele
       }
 
       const plinthGeo = tracker.trackGeo(new THREE.BoxGeometry(0.65, 1.4, 0.65));
-      const postGeo = tracker.trackGeo(new THREE.CylinderGeometry(0.08, 0.11, 2.2, 8));
-      const globeGeo = tracker.trackGeo(new THREE.SphereGeometry(0.28, 10, 10));
+      const postGeo = tracker.trackGeo(new THREE.CylinderGeometry(0.08, 0.11, 2.2, 6));
+      const globeGeo = tracker.trackGeo(new THREE.SphereGeometry(0.28, 8, 6));
       for (const lz of [-len * 0.36, -len * 0.12, len * 0.12, len * 0.36]) {
         const by = deckYAt(lz) + 0.25;
         for (const side of [-1, 1]) {
@@ -270,12 +274,10 @@ export function createEastSecondaryBridgeElement(manifest: ElementManifest): Ele
         }
       }
 
+      mergeStaticMeshesByMaterial(bridgeGroup, { tracker });
       root.add(bridgeGroup);
 
-      meshCount = 0;
-      root.traverse((obj) => {
-        if (obj instanceof THREE.Mesh) meshCount += 1;
-      });
+      meshCount = countObjectMeshAndTriangleStats(root).meshCount;
 
       return root;
     },

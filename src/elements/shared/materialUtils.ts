@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { createCanvas2D, getCanvas2DContext } from '../../world/canvasUtils';
 
 const SHARED_FLAG = '__twinBankSharedResource';
@@ -212,33 +213,36 @@ export function createStripedAwningTexture(
   return texture;
 }
 
-export function createPlasterBumpTexture(): THREE.Texture {
+let cachedPlasterBumpData: Uint8Array | null = null;
+
+function getPlasterBumpPixelData(): Uint8Array {
+  if (cachedPlasterBumpData) return cachedPlasterBumpData;
   const size = 128;
-  const canvas = createCanvas2D(size, size);
-  const ctx = getCanvas2DContext(canvas);
-  if (!canvas) {
-    return createFallbackDataTexture(140, 140, 140, THREE.NoColorSpace);
+  const totalPixels = size * size;
+  const data = new Uint8Array(totalPixels * 4);
+  for (let p = 0; p < totalPixels; p++) {
+    const i = p * 4;
+    const hash = Math.sin(p * 12.9898 + 78.233) * 43758.5453;
+    const frac = hash - Math.floor(hash);
+    const v = 115 + Math.floor(frac * 45);
+    data[i] = v;
+    data[i + 1] = v;
+    data[i + 2] = v;
+    data[i + 3] = 255;
   }
-  if (ctx) {
-    const img = ctx.createImageData(size, size);
-    const totalPixels = size * size;
-    for (let p = 0; p < totalPixels; p++) {
-      const i = p * 4;
-      const hash = Math.sin(p * 12.9898 + 78.233) * 43758.5453;
-      const frac = hash - Math.floor(hash);
-      const v = 115 + Math.floor(frac * 45);
-      img.data[i] = v;
-      img.data[i + 1] = v;
-      img.data[i + 2] = v;
-      img.data[i + 3] = 255;
-    }
-    ctx.putImageData(img, 0, 0);
-  }
-  const tex = new THREE.CanvasTexture(canvas as unknown as HTMLCanvasElement);
+  cachedPlasterBumpData = data;
+  return data;
+}
+
+export function createPlasterBumpTexture(): THREE.Texture {
+  const tex = new THREE.DataTexture(getPlasterBumpPixelData(), 128, 128, THREE.RGBAFormat);
   tex.colorSpace = THREE.NoColorSpace;
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(2, 2);
+  tex.magFilter = THREE.LinearFilter;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.generateMipmaps = true;
   tex.needsUpdate = true;
   return tex;
 }
@@ -299,11 +303,271 @@ export function applyElementTextureAnisotropy(root: THREE.Object3D, anisotropy: 
   });
 }
 
+const _shadowSize = new THREE.Vector3();
+
 export function enableCastReceiveShadows(root: THREE.Object3D): void {
   root.traverse((obj) => {
+    if (!(obj instanceof THREE.Mesh)) return;
+    const mat = Array.isArray(obj.material) ? obj.material[0] : obj.material;
+    const stdMat = mat as THREE.MeshStandardMaterial | undefined;
+    const isTransparentGlass = Boolean(stdMat && stdMat.transparent && (stdMat.opacity ?? 1) < 0.85);
+
+    obj.receiveShadow = !isTransparentGlass;
+    if (isTransparentGlass) {
+      obj.castShadow = false;
+      return;
+    }
+
+    const geo = obj.geometry;
+    if (geo) {
+      if (!geo.boundingBox) geo.computeBoundingBox();
+      if (geo.boundingBox) {
+        geo.boundingBox.getSize(_shadowSize);
+        const sx = Math.abs(_shadowSize.x * obj.scale.x);
+        const sy = Math.abs(_shadowSize.y * obj.scale.y);
+        const sz = Math.abs(_shadowSize.z * obj.scale.z);
+        const maxDim = Math.max(sx, sy, sz);
+
+        if (maxDim < 0.22) {
+          obj.castShadow = false;
+          return;
+        }
+        if (stdMat && (stdMat.emissiveIntensity ?? 0) >= 0.35 && maxDim < 0.72) {
+          obj.castShadow = false;
+          return;
+        }
+        // Flat ground pads / lawns / driveways flush on ground don't cast visible shadows
+        const bottomLocalY = obj.position.y + geo.boundingBox.min.y * Math.abs(obj.scale.y);
+        if (sy <= 0.28 && Math.max(sx, sz) >= 1.4 && bottomLocalY <= 0.25) {
+          obj.castShadow = false;
+          return;
+        }
+      }
+    }
+
+    obj.castShadow = true;
+  });
+}
+
+export interface MergeStaticMeshesOptions {
+  tracker?: ElementResourceTracker;
+  skipObjects?: ReadonlySet<THREE.Object3D>;
+}
+
+const _rootWorldInv = new THREE.Matrix4();
+const _relMatrix = new THREE.Matrix4();
+
+function flipGeometryTriangles(geo: THREE.BufferGeometry): void {
+  const index = geo.index;
+  if (index) {
+    const arr = index.array;
+    for (let i = 0; i < arr.length; i += 3) {
+      const tmp = arr[i + 1];
+      arr[i + 1] = arr[i + 2];
+      arr[i + 2] = tmp;
+    }
+    index.needsUpdate = true;
+  } else {
+    const pos = geo.getAttribute('position');
+    if (pos) {
+      const count = pos.count;
+      for (const attrName of Object.keys(geo.attributes)) {
+        const attr = geo.getAttribute(attrName);
+        if (!attr) continue;
+        const itemSize = attr.itemSize;
+        const arr = attr.array as Float32Array;
+        for (let i = 0; i < count; i += 3) {
+          const i1 = (i + 1) * itemSize;
+          const i2 = (i + 2) * itemSize;
+          for (let k = 0; k < itemSize; k++) {
+            const tmp = arr[i1 + k];
+            arr[i1 + k] = arr[i2 + k];
+            arr[i2 + k] = tmp;
+          }
+        }
+        attr.needsUpdate = true;
+      }
+    }
+  }
+}
+
+/**
+ * Merges static leaf Meshes under `root` grouped by material + shadow state + renderOrder,
+ * drastically reducing WebGL draw calls without altering appearance or animations.
+ * Safe in Web Workers (uses pure BufferGeometryUtils with zero DOM dependencies).
+ */
+export function mergeStaticMeshesByMaterial(
+  root: THREE.Object3D,
+  options?: MergeStaticMeshesOptions
+): number {
+  const skipObjects = options?.skipObjects;
+  const tracker = options?.tracker;
+
+  root.updateMatrixWorld(true);
+  _rootWorldInv.copy(root.matrixWorld).invert();
+
+  const staticMeshes: THREE.Mesh[] = [];
+  const collect = (node: THREE.Object3D) => {
+    if (node !== root && skipObjects?.has(node)) return;
+    if (
+      node instanceof THREE.Mesh &&
+      !(node instanceof THREE.InstancedMesh) &&
+      node.visible &&
+      node.geometry &&
+      !Array.isArray(node.material)
+    ) {
+      staticMeshes.push(node);
+    }
+    const children = node.children;
+    for (let i = 0; i < children.length; i++) {
+      collect(children[i]);
+    }
+  };
+  collect(root);
+
+  const batches = new Map<string, { material: THREE.Material; meshes: THREE.Mesh[] }>();
+  for (let i = 0; i < staticMeshes.length; i++) {
+    const mesh = staticMeshes[i];
+    const mat = mesh.material as THREE.Material;
+    const key = `${mat.uuid}|${mesh.castShadow ? 1 : 0}|${mesh.receiveShadow ? 1 : 0}|${mesh.renderOrder}`;
+    let batch = batches.get(key);
+    if (!batch) {
+      batch = { material: mat, meshes: [] };
+      batches.set(key, batch);
+    }
+    batch.meshes.push(mesh);
+  }
+
+  const supersededGeos = new Set<THREE.BufferGeometry>();
+  let mergedBatchCount = 0;
+
+  for (const batch of batches.values()) {
+    if (batch.meshes.length < 2) continue;
+
+    let hasIndexed = false;
+    let hasNonIndexed = false;
+    let someHasUv = false;
+    let allHaveColor = true;
+
+    for (const mesh of batch.meshes) {
+      const geo = mesh.geometry;
+      if (geo.index) hasIndexed = true;
+      else hasNonIndexed = true;
+      if (geo.getAttribute('uv')) someHasUv = true;
+      if (!geo.getAttribute('color')) allHaveColor = false;
+    }
+
+    const convertToNonIndexed = hasIndexed && hasNonIndexed;
+    const preparedGeos: THREE.BufferGeometry[] = [];
+    let batchValid = true;
+
+    for (const mesh of batch.meshes) {
+      const srcGeo = mesh.geometry;
+      let clone = convertToNonIndexed && srcGeo.index ? srcGeo.toNonIndexed() : srcGeo.clone();
+
+      _relMatrix.multiplyMatrices(_rootWorldInv, mesh.matrixWorld);
+      clone.applyMatrix4(_relMatrix);
+      if (_relMatrix.determinant() < 0) {
+        flipGeometryTriangles(clone);
+      }
+
+      if (!clone.getAttribute('normal')) {
+        clone.computeVertexNormals();
+      }
+
+      const posAttr = clone.getAttribute('position');
+      if (!posAttr || posAttr.count === 0) {
+        clone.dispose();
+        batchValid = false;
+        break;
+      }
+
+      if (someHasUv && !clone.getAttribute('uv')) {
+        clone.setAttribute(
+          'uv',
+          new THREE.Float32BufferAttribute(new Float32Array(posAttr.count * 2), 2)
+        );
+      }
+
+      for (const attrName of Object.keys(clone.attributes)) {
+        if (attrName === 'position' || attrName === 'normal') continue;
+        if (attrName === 'uv' && someHasUv) continue;
+        if (attrName === 'color' && allHaveColor) continue;
+        clone.deleteAttribute(attrName);
+      }
+
+      preparedGeos.push(clone);
+    }
+
+    if (!batchValid || preparedGeos.length < 2) {
+      for (const g of preparedGeos) g.dispose();
+      continue;
+    }
+
+    const mergedGeo = mergeGeometries(preparedGeos, false);
+    for (const g of preparedGeos) g.dispose();
+
+    if (!mergedGeo) continue;
+
+    mergedGeo.computeBoundingBox();
+    mergedGeo.computeBoundingSphere();
+
+    const sample = batch.meshes[0];
+    const mergedMesh = new THREE.Mesh(mergedGeo, batch.material);
+    mergedMesh.castShadow = sample.castShadow;
+    mergedMesh.receiveShadow = sample.receiveShadow;
+    mergedMesh.renderOrder = sample.renderOrder;
+    mergedMesh.matrixAutoUpdate = false;
+    mergedMesh.updateMatrix();
+    if (sample.userData?.elementId) {
+      mergedMesh.userData.elementId = sample.userData.elementId;
+    }
+    tracker?.trackGeo(mergedGeo);
+
+    for (const mesh of batch.meshes) {
+      supersededGeos.add(mesh.geometry);
+      mesh.parent?.remove(mesh);
+    }
+
+    root.add(mergedMesh);
+    mergedBatchCount += 1;
+  }
+
+  if (supersededGeos.size > 0) {
+    const stillUsed = new Set<THREE.BufferGeometry>();
+    root.traverse((obj) => {
+      if (obj instanceof THREE.Mesh && obj.geometry) {
+        stillUsed.add(obj.geometry);
+      }
+    });
+    for (const geo of supersededGeos) {
+      if (!isSharedResource(geo) && !stillUsed.has(geo)) {
+        geo.dispose();
+      }
+    }
+  }
+
+  return mergedBatchCount;
+}
+
+export function countObjectMeshAndTriangleStats(root: THREE.Object3D): {
+  meshCount: number;
+  triangleEstimate: number;
+} {
+  let meshCount = 0;
+  let triangleEstimate = 0;
+  root.traverse((obj) => {
     if (obj instanceof THREE.Mesh) {
-      obj.castShadow = true;
-      obj.receiveShadow = true;
+      meshCount += 1;
+      const geo = obj.geometry;
+      if (geo) {
+        const count = obj instanceof THREE.InstancedMesh ? obj.count : 1;
+        const triPerMesh = geo.index
+          ? Math.floor(geo.index.count / 3)
+          : Math.floor((geo.getAttribute('position')?.count ?? 0) / 3);
+        triangleEstimate += triPerMesh * count;
+      }
     }
   });
+  return { meshCount, triangleEstimate };
 }

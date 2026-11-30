@@ -8,8 +8,8 @@
  * - Zero Three.js imports. Pure coordinate math.
  */
 export class SpatialGrid {
-  private readonly cells = new Map<string, Set<string>>();
-  private readonly elementCells = new Map<string, string[]>();
+  private readonly cells = new Map<number, Set<string>>();
+  private readonly elementCells = new Map<string, number[]>();
   private readonly queryVisited = new Set<string>();
 
   constructor(public readonly cellSize = 140) {}
@@ -18,8 +18,8 @@ export class SpatialGrid {
     return Math.floor(v / this.cellSize);
   }
 
-  private key(cx: number, cz: number): string {
-    return `${cx},${cz}`;
+  private key(cx: number, cz: number): number {
+    return (cx + 32768) * 65536 + (cz + 32768);
   }
 
   public insert(id: string, x: number, z: number, radius = 0): void {
@@ -31,7 +31,7 @@ export class SpatialGrid {
     const minCz = this.cellCoord(z - r);
     const maxCz = this.cellCoord(z + r);
 
-    const keys: string[] = [];
+    const keys: number[] = [];
     for (let cx = minCx; cx <= maxCx; cx++) {
       for (let cz = minCz; cz <= maxCz; cz++) {
         const k = this.key(cx, cz);

@@ -6,7 +6,12 @@ import {
   ElementModuleDefinition,
   EnvironmentUpdateState,
 } from '../../api/APIContract';
-import { ElementResourceTracker, enableCastReceiveShadows } from '../shared/materialUtils';
+import {
+  ElementResourceTracker,
+  countObjectMeshAndTriangleStats,
+  enableCastReceiveShadows,
+  mergeStaticMeshesByMaterial,
+} from '../shared/materialUtils';
 
 /**
  * LanternPavilionElement — Self-Contained Pavilion Plugin
@@ -22,6 +27,7 @@ export function createLanternPavilionElement(manifest: ElementManifest): Element
   let lanternPivot: THREE.Group | null = null;
   let coreCrystalMat: THREE.MeshStandardMaterial | null = null;
   let meshCount = 0;
+  let triangleEstimate = 0;
   let localTime = 0;
 
   return {
@@ -57,7 +63,7 @@ export function createLanternPavilionElement(manifest: ElementManifest): Element
       step2.position.y = 0.35;
       group.add(step1, step2);
 
-      const colGeo = tracker.trackGeo(new THREE.CylinderGeometry(0.14, 0.17, 2.35, 10));
+      const colGeo = tracker.trackGeo(new THREE.CylinderGeometry(0.14, 0.17, 2.35, 8));
       const capGeo = tracker.trackGeo(new THREE.BoxGeometry(0.42, 0.18, 0.42));
       const corners = [
         [-1.12, -1.12],
@@ -77,7 +83,7 @@ export function createLanternPavilionElement(manifest: ElementManifest): Element
       roofBase.position.y = 3.35;
       const roofUpper = new THREE.Mesh(tracker.trackGeo(new THREE.ConeGeometry(1.25, 0.75, 8)), roofMat);
       roofUpper.position.y = 3.95;
-      const finial = new THREE.Mesh(tracker.trackGeo(new THREE.SphereGeometry(0.18, 12, 12)), bronzeMat);
+      const finial = new THREE.Mesh(tracker.trackGeo(new THREE.SphereGeometry(0.18, 8, 6)), bronzeMat);
       finial.position.y = 4.42;
       group.add(roofBase, roofUpper, finial);
 
@@ -93,12 +99,13 @@ export function createLanternPavilionElement(manifest: ElementManifest): Element
       group.add(lanternPivot);
 
       enableCastReceiveShadows(group);
+      mergeStaticMeshesByMaterial(group, { tracker, skipObjects: new Set([lanternPivot]) });
+      mergeStaticMeshesByMaterial(lanternPivot, { tracker });
       root.add(group);
 
-      meshCount = 0;
-      root.traverse((o) => {
-        if (o instanceof THREE.Mesh) meshCount += 1;
-      });
+      const stats = countObjectMeshAndTriangleStats(root);
+      meshCount = stats.meshCount;
+      triangleEstimate = stats.triangleEstimate;
 
       return root;
     },
@@ -130,7 +137,7 @@ export function createLanternPavilionElement(manifest: ElementManifest): Element
     },
 
     getStats() {
-      return { meshCount, triangleEstimate: meshCount * 24 };
+      return { meshCount, triangleEstimate };
     },
   };
 }

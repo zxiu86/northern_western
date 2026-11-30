@@ -215,7 +215,7 @@ export function createRiver(maxAnisotropy = 4): RiverBuildResult {
 
   // 1. Winding curved river surface with natural ripple normal variation & subdued outdoor sky reflection
   const halfSpanX = WORLD_DIMENSIONS.terrainWidth / 2;
-  const waterGeo = buildCurvedWaterGeometry(-halfSpanX, halfSpanX, 160, 10);
+  const waterGeo = buildCurvedWaterGeometry(-halfSpanX, halfSpanX, 96, 4);
   geos.push(waterGeo);
 
   const rippleTex = createWaterRippleTexture();
@@ -255,9 +255,11 @@ export function createRiver(maxAnisotropy = 4): RiverBuildResult {
   const waterMesh = new THREE.Mesh(waterGeo, waterMat);
   waterMesh.position.y = WORLD_DIMENSIONS.waterSurfaceY;
   waterMesh.receiveShadow = true;
+  waterMesh.matrixAutoUpdate = false;
+  waterMesh.updateMatrix();
   group.add(waterMesh);
 
-  // 2. Curved North & South Wet Mossy Stone Retaining Walls + Grey-Green Stone Esplanade Curbs (zero desert beige)
+  // 2. Curved North & South Wet Mossy Stone Retaining Walls + Grey-Green Stone Esplanade Curbs
   const esplanadeTex = createStoneEsplanadeTexture(maxAnisotropy);
   texs.push(esplanadeTex);
 
@@ -280,16 +282,20 @@ export function createRiver(maxAnisotropy = 4): RiverBuildResult {
 
   const playableHalfX = WORLD_DIMENSIONS.playableHalfWidth + 60;
   for (const side of [-1, 1] as const) {
-    const wallGeo = buildEmbankmentStripGeometry(-playableHalfX, playableHalfX, 128, side, 0.2, 2.4, -1.8, 0.98);
-    const walkGeo = buildEmbankmentStripGeometry(-playableHalfX, playableHalfX, 128, side, 2.2, 7.6, 0.2, 1.06);
+    const wallGeo = buildEmbankmentStripGeometry(-playableHalfX, playableHalfX, 76, side, 0.2, 2.4, -1.8, 0.98);
+    const walkGeo = buildEmbankmentStripGeometry(-playableHalfX, playableHalfX, 76, side, 2.2, 7.6, 0.2, 1.06);
     geos.push(wallGeo, walkGeo);
 
     const wall = new THREE.Mesh(wallGeo, stoneMat);
     wall.receiveShadow = true;
-    wall.castShadow = true;
+    wall.castShadow = false;
+    wall.matrixAutoUpdate = false;
+    wall.updateMatrix();
 
     const promenade = new THREE.Mesh(walkGeo, walkwayMat);
     promenade.receiveShadow = true;
+    promenade.matrixAutoUpdate = false;
+    promenade.updateMatrix();
     group.add(wall, promenade);
   }
 
@@ -303,22 +309,32 @@ export function createRiver(maxAnisotropy = 4): RiverBuildResult {
   mats.push(woodMat, hullMat, sailMat);
 
   const pierGeo = new THREE.BoxGeometry(14, 0.3, 7);
-  const pilingGeo = new THREE.CylinderGeometry(0.24, 0.28, 2.8, 8);
+  const pilingGeo = new THREE.CylinderGeometry(0.24, 0.28, 2.8, 7);
   geos.push(pierGeo, pilingGeo);
 
   const pier = new THREE.Mesh(pierGeo, woodMat);
   pier.position.set(pierX, 0.55, pierWaterZ + 2.2);
   pier.castShadow = true;
   pier.receiveShadow = true;
+  pier.matrixAutoUpdate = false;
+  pier.updateMatrix();
   group.add(pier);
 
+  const pilingInst = new THREE.InstancedMesh(pilingGeo, woodMat, 6);
+  const pilingDummy = new THREE.Object3D();
+  let pIdx = 0;
   for (const px of [pierX - 5.5, pierX, pierX + 5.5]) {
     for (const pz of [pierWaterZ - 0.5, pierWaterZ + 4.5]) {
-      const piling = new THREE.Mesh(pilingGeo, woodMat);
-      piling.position.set(px, -0.45, pz);
-      group.add(piling);
+      pilingDummy.position.set(px, -0.45, pz);
+      pilingDummy.updateMatrix();
+      pilingInst.setMatrixAt(pIdx++, pilingDummy.matrix);
     }
   }
+  pilingInst.instanceMatrix.needsUpdate = true;
+  pilingInst.computeBoundingSphere();
+  pilingInst.matrixAutoUpdate = false;
+  pilingInst.updateMatrix();
+  group.add(pilingInst);
 
   const boats: Array<{ group: THREE.Group; baseY: number; phase: number }> = [];
   const hullGeo = new THREE.BoxGeometry(4.6, 0.85, 1.8);
@@ -348,11 +364,14 @@ export function createRiver(maxAnisotropy = 4): RiverBuildResult {
   }
 
   const baseWaterColor = new THREE.Color('#175b6f');
+  let lastNightFactor = -1;
+  let waterColorDirty = true;
 
   const applyConfig = (cfg: RiverAppearanceConfig) => {
     baseWaterColor.set(cfg.waterColor);
     waterMat.opacity = cfg.waterOpacity;
     waterMat.roughness = cfg.waterRoughness;
+    waterColorDirty = true;
   };
 
   return {
@@ -361,11 +380,15 @@ export function createRiver(maxAnisotropy = 4): RiverBuildResult {
     update: (elapsedSeconds: number, nightFactor: number) => {
       timeUniform.value = elapsedSeconds;
       rippleTex.offset.x = (elapsedSeconds * 0.025) % 1;
-      waterMat.color.setRGB(
-        baseWaterColor.r * (1 - nightFactor * 0.45),
-        baseWaterColor.g * (1 - nightFactor * 0.35),
-        baseWaterColor.b * (1 - nightFactor * 0.18)
-      );
+      if (waterColorDirty || Math.abs(nightFactor - lastNightFactor) > 0.0005) {
+        lastNightFactor = nightFactor;
+        waterColorDirty = false;
+        waterMat.color.setRGB(
+          baseWaterColor.r * (1 - nightFactor * 0.45),
+          baseWaterColor.g * (1 - nightFactor * 0.35),
+          baseWaterColor.b * (1 - nightFactor * 0.18)
+        );
+      }
       for (const b of boats) {
         b.group.position.y = b.baseY + Math.sin(elapsedSeconds * 1.5 + b.phase) * 0.09;
         b.group.rotation.z = Math.sin(elapsedSeconds * 1.1 + b.phase) * 0.04;

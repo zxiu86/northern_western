@@ -1,5 +1,10 @@
 import * as THREE from 'three';
-import { ElementResourceTracker, enableCastReceiveShadows } from '../shared/materialUtils';
+import {
+  ElementResourceTracker,
+  countObjectMeshAndTriangleStats,
+  enableCastReceiveShadows,
+  mergeStaticMeshesByMaterial,
+} from '../shared/materialUtils';
 
 /**
  * FountainElement — Self-Contained JavaScript + Three.js Element
@@ -38,6 +43,7 @@ export default {
     let waterMat = null;
     let lampMat = null;
     let meshCount = 0;
+    let triangleEstimate = 0;
     let localTime = 0;
 
     return {
@@ -84,25 +90,25 @@ export default {
         baseStep.position.y = 0.11;
 
         const basinWall = new THREE.Mesh(
-          tracker.trackGeo(new THREE.CylinderGeometry(1.68, 1.78, 0.45, 12)),
+          tracker.trackGeo(new THREE.CylinderGeometry(1.68, 1.78, 0.45, 10)),
           stoneMat
         );
         basinWall.position.y = 0.44;
 
         const waterPool = new THREE.Mesh(
-          tracker.trackGeo(new THREE.CylinderGeometry(1.52, 1.52, 0.08, 16)),
+          tracker.trackGeo(new THREE.CylinderGeometry(1.52, 1.52, 0.08, 12)),
           waterMat
         );
         waterPool.position.y = 0.64;
 
         const pedestal = new THREE.Mesh(
-          tracker.trackGeo(new THREE.CylinderGeometry(0.28, 0.42, 1.15, 10)),
+          tracker.trackGeo(new THREE.CylinderGeometry(0.28, 0.42, 1.15, 8)),
           stoneMat
         );
         pedestal.position.y = 0.95;
 
         const upperBowl = new THREE.Mesh(
-          tracker.trackGeo(new THREE.CylinderGeometry(0.82, 0.36, 0.28, 12)),
+          tracker.trackGeo(new THREE.CylinderGeometry(0.82, 0.36, 0.28, 10)),
           stoneMat
         );
         upperBowl.position.y = 1.56;
@@ -114,20 +120,18 @@ export default {
         spout.position.y = 1.88;
 
         waterJet = new THREE.Mesh(
-          tracker.trackGeo(new THREE.ConeGeometry(0.26, 0.65, 10)),
+          tracker.trackGeo(new THREE.ConeGeometry(0.26, 0.65, 8)),
           waterMat
         );
         waterJet.position.y = 2.25;
 
         // Corner accent bollards
+        const lampGeo = tracker.trackGeo(new THREE.SphereGeometry(0.11, 6, 5));
         for (let i = 0; i < 4; i++) {
           const angle = (i / 4) * Math.PI * 2 + Math.PI / 4;
           const bx = Math.cos(angle) * 1.72;
           const bz = Math.sin(angle) * 1.72;
-          const lamp = new THREE.Mesh(
-            tracker.trackGeo(new THREE.SphereGeometry(0.11, 8, 8)),
-            lampMat
-          );
+          const lamp = new THREE.Mesh(lampGeo, lampMat);
           lamp.position.set(bx, 0.74, bz);
           group.add(lamp);
         }
@@ -135,12 +139,12 @@ export default {
         group.add(baseStep, basinWall, waterPool, pedestal, upperBowl, spout, waterJet);
         group.scale.setScalar(scale);
         enableCastReceiveShadows(group);
+        mergeStaticMeshesByMaterial(group, { tracker, skipObjects: new Set([waterJet]) });
         root.add(group);
 
-        meshCount = 0;
-        root.traverse((obj) => {
-          if (obj instanceof THREE.Mesh) meshCount += 1;
-        });
+        const stats = countObjectMeshAndTriangleStats(root);
+        meshCount = stats.meshCount;
+        triangleEstimate = stats.triangleEstimate;
 
         return root;
       },
@@ -177,7 +181,7 @@ export default {
       },
 
       getStats() {
-        return { meshCount, triangleEstimate: meshCount * 24 };
+        return { meshCount, triangleEstimate };
       },
     };
   },

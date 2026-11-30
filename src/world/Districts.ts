@@ -159,84 +159,120 @@ export function createDistricts(_maxAnisotropy = 4): DistrictsBuildResult {
     }
   }
 
-  const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, treeSpots.length);
-  const lowerCanopies = new THREE.InstancedMesh(lowerCanopyGeo, canopyMat, treeSpots.length);
-  const upperCanopies = new THREE.InstancedMesh(upperCanopyGeo, canopyMat, treeSpots.length);
+  interface QuadrantChunk {
+    spots: Array<{ tx: number; tz: number; gy: number; baseScale: number; isNorth: boolean; yaw: number; idx: number }>;
+    trunks: THREE.InstancedMesh;
+    lowerCanopies: THREE.InstancedMesh;
+    upperCanopies: THREE.InstancedMesh;
+  }
+
+  const quadrantBins: Array<QuadrantChunk['spots']> = [[], [], [], []];
+  for (let i = 0; i < treeSpots.length; i++) {
+    const [tx, tz] = treeSpots[i];
+    const gy = Core.geography.getGroundHeightAt(tx, tz);
+    const baseScale = 0.82 + (i % 5) * 0.14;
+    const isNorth = tz < getRiverCenterZ(tx);
+    const q = (tx >= 0 ? 1 : 0) | (tz >= 0 ? 2 : 0);
+    quadrantBins[q].push({ tx, tz, gy, baseScale, isNorth, yaw: i * 0.9, idx: i });
+  }
+
+  const chunks: QuadrantChunk[] = [];
+  for (const bin of quadrantBins) {
+    if (bin.length === 0) continue;
+    const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, bin.length);
+    const lowerCanopies = new THREE.InstancedMesh(lowerCanopyGeo, canopyMat, bin.length);
+    const upperCanopies = new THREE.InstancedMesh(upperCanopyGeo, canopyMat, bin.length);
+    trunks.castShadow = true;
+    lowerCanopies.castShadow = true;
+    upperCanopies.castShadow = true;
+    trunks.matrixAutoUpdate = false;
+    lowerCanopies.matrixAutoUpdate = false;
+    upperCanopies.matrixAutoUpdate = false;
+    trunks.updateMatrix();
+    lowerCanopies.updateMatrix();
+    upperCanopies.updateMatrix();
+    group.add(trunks, lowerCanopies, upperCanopies);
+    chunks.push({ spots: bin, trunks, lowerCanopies, upperCanopies });
+  }
+
   const dummy = new THREE.Object3D();
   const col = new THREE.Color();
   const baseFoliageColor = new THREE.Color();
   const northTint = new THREE.Color();
   const southTint = new THREE.Color();
 
-  const treeMetadata = treeSpots.map(([tx, tz], i) => {
-    const gy = Core.geography.getGroundHeightAt(tx, tz);
-    const baseScale = 0.82 + (i % 5) * 0.14;
-    const isNorth = tz < getRiverCenterZ(tx);
-    return { tx, tz, gy, baseScale, isNorth, yaw: i * 0.9, idx: i };
-  });
-
   let lastScale = -1;
   let lastFoliageHex = '';
 
   const applyNatureConfig = (cfg: DistrictsNatureConfig) => {
-    const visibleCount = Math.max(
-      0,
-      Math.min(treeMetadata.length, Math.round(treeMetadata.length * cfg.treeDensity))
-    );
-    trunks.count = visibleCount;
-    lowerCanopies.count = visibleCount;
-    upperCanopies.count = visibleCount;
-
+    const density = Math.max(0, Math.min(1, cfg.treeDensity));
     const scaleChanged = Math.abs(cfg.treeScale - lastScale) > 0.0001;
     const colorChanged = cfg.foliageColor !== lastFoliageHex;
-
-    if (scaleChanged) {
-      lastScale = cfg.treeScale;
-      for (let i = 0; i < treeMetadata.length; i++) {
-        const m = treeMetadata[i];
-        const scale = m.baseScale * cfg.treeScale;
-
-        dummy.position.set(m.tx, m.gy + 2.0 * scale, m.tz);
-        dummy.scale.setScalar(scale);
-        dummy.rotation.y = m.yaw;
-        dummy.updateMatrix();
-        trunks.setMatrixAt(i, dummy.matrix);
-
-        dummy.position.set(m.tx, m.gy + 5.2 * scale, m.tz);
-        dummy.scale.set(scale * 1.1, scale * 0.95, scale * 1.1);
-        dummy.updateMatrix();
-        lowerCanopies.setMatrixAt(i, dummy.matrix);
-
-        dummy.position.set(m.tx, m.gy + 7.4 * scale, m.tz);
-        dummy.scale.setScalar(scale);
-        dummy.updateMatrix();
-        upperCanopies.setMatrixAt(i, dummy.matrix);
-      }
-      trunks.instanceMatrix.needsUpdate = true;
-      lowerCanopies.instanceMatrix.needsUpdate = true;
-      upperCanopies.instanceMatrix.needsUpdate = true;
-      trunks.computeBoundingSphere();
-      lowerCanopies.computeBoundingSphere();
-      upperCanopies.computeBoundingSphere();
-    }
 
     if (colorChanged) {
       lastFoliageHex = cfg.foliageColor;
       baseFoliageColor.set(cfg.foliageColor);
       northTint.copy(baseFoliageColor).offsetHSL(0.015, -0.03, -0.04);
       southTint.copy(baseFoliageColor).offsetHSL(-0.01, 0.02, 0.03);
+    }
+    if (scaleChanged) {
+      lastScale = cfg.treeScale;
+    }
 
-      for (let i = 0; i < treeMetadata.length; i++) {
-        const m = treeMetadata[i];
-        col
-          .copy(m.isNorth ? northTint : southTint)
-          .offsetHSL(((i % 3) - 1) * 0.025, 0, ((i % 5) - 2) * 0.03);
-        lowerCanopies.setColorAt(i, col);
-        col.offsetHSL(0, 0, 0.04);
-        upperCanopies.setColorAt(i, col);
+    for (const chunk of chunks) {
+      const visibleCount = Math.max(
+        0,
+        Math.min(chunk.spots.length, Math.round(chunk.spots.length * density))
+      );
+      chunk.trunks.count = visibleCount;
+      chunk.lowerCanopies.count = visibleCount;
+      chunk.upperCanopies.count = visibleCount;
+      chunk.trunks.visible = visibleCount > 0;
+      chunk.lowerCanopies.visible = visibleCount > 0;
+      chunk.upperCanopies.visible = visibleCount > 0;
+
+      if (scaleChanged) {
+        for (let i = 0; i < chunk.spots.length; i++) {
+          const m = chunk.spots[i];
+          const scale = m.baseScale * cfg.treeScale;
+
+          dummy.position.set(m.tx, m.gy + 2.0 * scale, m.tz);
+          dummy.scale.setScalar(scale);
+          dummy.rotation.y = m.yaw;
+          dummy.updateMatrix();
+          chunk.trunks.setMatrixAt(i, dummy.matrix);
+
+          dummy.position.set(m.tx, m.gy + 5.2 * scale, m.tz);
+          dummy.scale.set(scale * 1.1, scale * 0.95, scale * 1.1);
+          dummy.updateMatrix();
+          chunk.lowerCanopies.setMatrixAt(i, dummy.matrix);
+
+          dummy.position.set(m.tx, m.gy + 7.4 * scale, m.tz);
+          dummy.scale.setScalar(scale);
+          dummy.updateMatrix();
+          chunk.upperCanopies.setMatrixAt(i, dummy.matrix);
+        }
+        chunk.trunks.instanceMatrix.needsUpdate = true;
+        chunk.lowerCanopies.instanceMatrix.needsUpdate = true;
+        chunk.upperCanopies.instanceMatrix.needsUpdate = true;
+        chunk.trunks.computeBoundingSphere();
+        chunk.lowerCanopies.computeBoundingSphere();
+        chunk.upperCanopies.computeBoundingSphere();
       }
-      if (lowerCanopies.instanceColor) lowerCanopies.instanceColor.needsUpdate = true;
-      if (upperCanopies.instanceColor) upperCanopies.instanceColor.needsUpdate = true;
+
+      if (colorChanged) {
+        for (let i = 0; i < chunk.spots.length; i++) {
+          const m = chunk.spots[i];
+          col
+            .copy(m.isNorth ? northTint : southTint)
+            .offsetHSL(((m.idx % 3) - 1) * 0.025, 0, ((m.idx % 5) - 2) * 0.03);
+          chunk.lowerCanopies.setColorAt(i, col);
+          col.offsetHSL(0, 0, 0.04);
+          chunk.upperCanopies.setColorAt(i, col);
+        }
+        if (chunk.lowerCanopies.instanceColor) chunk.lowerCanopies.instanceColor.needsUpdate = true;
+        if (chunk.upperCanopies.instanceColor) chunk.upperCanopies.instanceColor.needsUpdate = true;
+      }
     }
   };
 
@@ -246,16 +282,19 @@ export function createDistricts(_maxAnisotropy = 4): DistrictsBuildResult {
     treeScale: 1.0,
   });
 
-  trunks.castShadow = true;
-  lowerCanopies.castShadow = true;
-  upperCanopies.castShadow = true;
-  group.add(trunks, lowerCanopies, upperCanopies);
+  group.traverse((obj) => {
+    obj.matrixAutoUpdate = false;
+    obj.updateMatrix();
+  });
 
   return {
     group,
     applyNatureConfig,
     update: (elapsedSeconds: number, nightFactor: number) => {
-      beaconMat.emissiveIntensity = 0.45 + nightFactor * 2.1 + Math.sin(elapsedSeconds * 2.2) * 0.25;
+      const nextIntensity = 0.45 + nightFactor * 2.1 + Math.sin(elapsedSeconds * 2.2) * 0.25;
+      if (Math.abs(beaconMat.emissiveIntensity - nextIntensity) > 0.005) {
+        beaconMat.emissiveIntensity = nextIntensity;
+      }
     },
     dispose: () => {
       geos.forEach((g) => g.dispose());

@@ -16,6 +16,7 @@ import {
   getRoadPoints,
 } from './RoadNetwork';
 import { createCanvas2D, getCanvas2DContext } from './canvasUtils';
+import { mergeStaticMeshesByMaterial } from '../elements/shared/materialUtils';
 
 export { RoadNetwork, findShortestPointPath, getNearestPoint, getRoadPoints };
 export type { RoadPoint };
@@ -115,19 +116,35 @@ function trimRoadPointsAtRoundabouts(points: Point2D[]): Point2D[] {
   return out;
 }
 
-function samplePolyline(points: Point2D[], stepDist = 12): Point2D[] {
+function subdivideSegmentAdaptive(
+  a: Point2D,
+  b: Point2D,
+  out: Point2D[],
+  depth = 0
+): void {
+  const len = Math.hypot(b.x - a.x, b.z - a.z);
+  const midX = (a.x + b.x) * 0.5;
+  const midZ = (a.z + b.z) * 0.5;
+  const ya = Core.geography.getGroundHeightAt(a.x, a.z);
+  const yb = Core.geography.getGroundHeightAt(b.x, b.z);
+  const ym = Core.geography.getGroundHeightAt(midX, midZ);
+  const sag = Math.abs(ym - (ya + yb) * 0.5);
+
+  if (depth < 4 && (len > 22 || (len > 8 && sag > 0.035))) {
+    const mid = { x: midX, z: midZ };
+    subdivideSegmentAdaptive(a, mid, out, depth + 1);
+    subdivideSegmentAdaptive(mid, b, out, depth + 1);
+    return;
+  }
+  out.push(a);
+}
+
+function samplePolyline(points: Point2D[]): Point2D[] {
   const trimmed = trimRoadPointsAtRoundabouts(points);
   if (trimmed.length < 2) return trimmed;
   const out: Point2D[] = [];
   for (let i = 0; i < trimmed.length - 1; i++) {
-    const a = trimmed[i];
-    const b = trimmed[i + 1];
-    const len = Math.hypot(b.x - a.x, b.z - a.z);
-    const steps = Math.max(1, Math.ceil(len / stepDist));
-    for (let s = 0; s < steps; s++) {
-      const t = s / steps;
-      out.push({ x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t });
-    }
+    subdivideSegmentAdaptive(trimmed[i], trimmed[i + 1], out, 0);
   }
   out.push(trimmed[trimmed.length - 1]);
   return out;
@@ -137,7 +154,7 @@ function buildRoadRibbonGeometry(
   def: RoadPolylineDef,
   yOffset: number
 ): { roadGeo: THREE.BufferGeometry; curbGeo: THREE.BufferGeometry; sampled: Point2D[] } {
-  const sampled = samplePolyline(def.points, 12);
+  const sampled = samplePolyline(def.points);
   const halfW = def.width / 2;
   const curbW = halfW + (def.tier === 'arterial' ? 1.0 : def.tier === 'secondary' ? 0.85 : 0.65);
 
@@ -428,7 +445,6 @@ export function createRoads(maxAnisotropy: number): RoadsBuildResult {
   }
 
   // 2. Unified Asphalt Intersections & Corner Curb Fillets
-  //    Merges crossing/joining roads into one continuous junction surface instead of overlapping edge lines
   for (const j of collectRoadJunctions()) {
     const gy = Core.geography.getGroundHeightAt(j.x, j.z);
     const yOff = j.topTier === 'arterial' ? 0.25 : j.topTier === 'secondary' ? 0.22 : 0.18;
@@ -439,7 +455,7 @@ export function createRoads(maxAnisotropy: number): RoadsBuildResult {
           ? junctionSecondaryMat
           : junctionLocalMat;
 
-    const curbDiscGeo = new THREE.CircleGeometry(j.maxHalfW + j.maxCurbPad, 24);
+    const curbDiscGeo = new THREE.CircleGeometry(j.maxHalfW + j.maxCurbPad, 16);
     curbDiscGeo.rotateX(-Math.PI / 2);
     geos.push(curbDiscGeo);
     const curbDisc = new THREE.Mesh(curbDiscGeo, curbMat);
@@ -449,7 +465,7 @@ export function createRoads(maxAnisotropy: number): RoadsBuildResult {
 
     // Cover road surface up to inner curb edge so painted edge stripes stop cleanly at the junction
     const capRadius = j.maxHalfW * 0.985;
-    const asphaltDiscGeo = new THREE.CircleGeometry(capRadius, 24);
+    const asphaltDiscGeo = new THREE.CircleGeometry(capRadius, 16);
     asphaltDiscGeo.rotateX(-Math.PI / 2);
     geos.push(asphaltDiscGeo);
     const asphaltDisc = new THREE.Mesh(asphaltDiscGeo, jMat);
@@ -464,7 +480,7 @@ export function createRoads(maxAnisotropy: number): RoadsBuildResult {
     const innerR = Math.max(4, rb.radius - rb.roadWidth * 0.52);
     const outerR = rb.radius + rb.roadWidth * 0.52;
 
-    const ringGeo = new THREE.RingGeometry(innerR, outerR, 48);
+    const ringGeo = new THREE.RingGeometry(innerR, outerR, 28);
     ringGeo.rotateX(-Math.PI / 2);
     geos.push(ringGeo);
     const ringMesh = new THREE.Mesh(ringGeo, roundaboutSurfaceMat);
@@ -472,7 +488,7 @@ export function createRoads(maxAnisotropy: number): RoadsBuildResult {
     ringMesh.receiveShadow = true;
     group.add(ringMesh);
 
-    const curbRingGeo = new THREE.RingGeometry(innerR - 0.85, outerR + 0.85, 48);
+    const curbRingGeo = new THREE.RingGeometry(innerR - 0.85, outerR + 0.85, 28);
     curbRingGeo.rotateX(-Math.PI / 2);
     geos.push(curbRingGeo);
     const curbRing = new THREE.Mesh(curbRingGeo, curbMat);
@@ -481,8 +497,8 @@ export function createRoads(maxAnisotropy: number): RoadsBuildResult {
     group.add(curbRing);
 
     if (rb.hasIslandPlaza) {
-      const islandRimGeo = new THREE.CylinderGeometry(innerR + 0.25, innerR + 0.45, 0.34, 40);
-      const islandGeo = new THREE.CylinderGeometry(innerR - 0.45, innerR - 0.25, 0.54, 40);
+      const islandRimGeo = new THREE.CylinderGeometry(innerR + 0.25, innerR + 0.45, 0.34, 24);
+      const islandGeo = new THREE.CylinderGeometry(innerR - 0.45, innerR - 0.25, 0.54, 24);
       geos.push(islandRimGeo, islandGeo);
 
       const islandRim = new THREE.Mesh(islandRimGeo, islandRimMat);
@@ -495,6 +511,9 @@ export function createRoads(maxAnisotropy: number): RoadsBuildResult {
       group.add(islandRim, island);
     }
   }
+
+  // Batch ~170 individual road/curb/junction/roundabout meshes into ~10 merged draw calls
+  mergeStaticMeshesByMaterial(group);
 
   // 4. Optional Protected Bridge Exclusion Zone Wireframe Overlays (Settings toggle)
   const zoneGroup = new THREE.Group();
@@ -513,7 +532,9 @@ export function createRoads(maxAnisotropy: number): RoadsBuildResult {
   for (const b of BRIDGE_ZONES) {
     const planeGeo = new THREE.PlaneGeometry(b.deckWidth + 8, b.deckLength + 8);
     planeGeo.rotateX(-Math.PI / 2);
-    const boxEdges = new THREE.EdgesGeometry(new THREE.BoxGeometry(b.deckWidth + 8, 12, b.deckLength + 8));
+    const boxGeo = new THREE.BoxGeometry(b.deckWidth + 8, 12, b.deckLength + 8);
+    const boxEdges = new THREE.EdgesGeometry(boxGeo);
+    boxGeo.dispose();
     geos.push(planeGeo, boxEdges);
 
     const mesh = new THREE.Mesh(planeGeo, zoneMat);
@@ -526,6 +547,10 @@ export function createRoads(maxAnisotropy: number): RoadsBuildResult {
     zoneGroup.add(mesh);
   }
   group.add(zoneGroup);
+  group.traverse((obj) => {
+    obj.matrixAutoUpdate = false;
+    obj.updateMatrix();
+  });
 
   const baseRoundaboutColor = new THREE.Color('#323943');
 
@@ -552,6 +577,11 @@ export function createRoads(maxAnisotropy: number): RoadsBuildResult {
       arterialTex.dispose();
       secondaryTex.dispose();
       localTex.dispose();
+      group.traverse((obj) => {
+        if ((obj as THREE.Mesh).geometry) {
+          (obj as THREE.Mesh).geometry.dispose();
+        }
+      });
       geos.forEach((g) => g.dispose());
       mats.forEach((m) => m.dispose());
     },

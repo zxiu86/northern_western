@@ -9,9 +9,11 @@ import {
 import { CHECKPOINT_SLOTS } from '../../data/worldConfig';
 import {
   ElementResourceTracker,
+  countObjectMeshAndTriangleStats,
   createSignTexture,
   createStripedAwningTexture,
   enableCastReceiveShadows,
+  mergeStaticMeshesByMaterial,
 } from '../shared/materialUtils';
 
 export function createCheckpointPostElement(manifest: ElementManifest): ElementInstance {
@@ -24,6 +26,7 @@ export function createCheckpointPostElement(manifest: ElementManifest): ElementI
   let strobeMat: THREE.MeshStandardMaterial | null = null;
   let boomPivot: THREE.Group | null = null;
   let meshCount = 0;
+  let triangleEstimate = 0;
   let localTime = 0;
 
   return {
@@ -191,9 +194,10 @@ export function createCheckpointPostElement(manifest: ElementManifest): ElementI
         canopySign.position.set(-4.6, 5.05, 2.65);
         postGroup.add(canopySign);
 
-        const strobeL = new THREE.Mesh(tracker.trackGeo(new THREE.SphereGeometry(0.18, 8, 8)), strobeMat);
+        const strobeGeo = tracker.trackGeo(new THREE.SphereGeometry(0.18, 6, 5));
+        const strobeL = new THREE.Mesh(strobeGeo, strobeMat);
         strobeL.position.set(-7.4, 5.25, 2.45);
-        const strobeR = new THREE.Mesh(tracker.trackGeo(new THREE.SphereGeometry(0.18, 8, 8)), strobeMat);
+        const strobeR = new THREE.Mesh(strobeGeo, strobeMat);
         strobeR.position.set(-1.4, 5.25, 2.45);
         postGroup.add(strobeL, strobeR);
 
@@ -226,17 +230,17 @@ export function createCheckpointPostElement(manifest: ElementManifest): ElementI
       floodHead.position.set(1.85, 5.15, -1.9);
       const floodLens = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(0.65, 0.22, 0.12)), floodBulbMat);
       floodLens.position.set(1.85, 5.1, -1.68);
-      const beaconTop = new THREE.Mesh(tracker.trackGeo(new THREE.SphereGeometry(0.14, 8, 8)), strobeMat);
+      const beaconTop = new THREE.Mesh(tracker.trackGeo(new THREE.SphereGeometry(0.14, 6, 5)), strobeMat);
       beaconTop.position.set(2.05, 5.38, -2.05);
       postGroup.add(mast, floodHead, floodLens, beaconTop);
 
       enableCastReceiveShadows(postGroup);
+      mergeStaticMeshesByMaterial(postGroup, { tracker, skipObjects: new Set([boomPivot]) });
       root.add(postGroup);
 
-      meshCount = 0;
-      root.traverse((obj) => {
-        if (obj instanceof THREE.Mesh) meshCount += 1;
-      });
+      const stats = countObjectMeshAndTriangleStats(root);
+      meshCount = stats.meshCount;
+      triangleEstimate = stats.triangleEstimate;
 
       return root;
     },
@@ -276,7 +280,7 @@ export function createCheckpointPostElement(manifest: ElementManifest): ElementI
     },
 
     getStats() {
-      return { meshCount, triangleEstimate: meshCount * 24 };
+      return { meshCount, triangleEstimate };
     },
   };
 }
