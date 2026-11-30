@@ -5,6 +5,7 @@ export interface AdaptiveHardwareInput {
   quality: RenderQualityPreset;
   width: number;
   height: number;
+  fps?: number;
   hardwareConcurrency: number;
   isSoftwareGl: boolean;
   pboAsyncSupported: boolean;
@@ -33,6 +34,8 @@ export interface AdaptivePipelinePlan {
   encoderQueueLimit: number;
   singlePassUnsignedTarget: boolean;
   estimatedFrameBytes: number;
+  estimatedWorkerMemoryMB: number;
+  vramSafeWorkerCap: number;
 }
 
 export interface PipelineRuntimeSample {
@@ -41,11 +44,35 @@ export interface PipelineRuntimeSample {
   heapUsedRatio?: number | null;
 }
 
+export function estimateWorkerMemoryMB(
+  width: number,
+  height: number,
+  quality: RenderQualityPreset,
+  fps = 30
+): number {
+  const frameMB = Math.max(1, (width * height * 4) / (1024 * 1024));
+  const msaaSamples = quality === 'ultra' || quality === 'high' ? 4 : quality === 'standard' ? 2 : 0;
+  const framebufferMB = frameMB * (1 + Math.max(1, msaaSamples) * 1.4);
+  const shadowSize =
+    quality === 'ultra' ? 4096 : quality === 'high' ? 2048 : quality === 'standard' ? 1024 : 0;
+  const shadowMB = (shadowSize * shadowSize * 4) / (1024 * 1024);
+  const encoderDpbMultiplier = fps >= 100 ? 4.5 : fps >= 50 ? 3.5 : 2.5;
+  const worldAndEncoderMB = 85 + frameMB * encoderDpbMultiplier;
+  return Math.round(framebufferMB + shadowMB + worldAndEncoderMB);
+}
+
 export function computeAdaptivePipelinePlan(input: AdaptiveHardwareInput): AdaptivePipelinePlan {
   const cores = Math.max(1, Math.min(16, Math.floor(input.hardwareConcurrency || 2)));
+  const fps = Math.max(1, Math.floor(input.fps ?? 30));
   const frameBytes = Math.max(1, input.width * input.height * 4);
   const frameMB = frameBytes / (1024 * 1024);
   const totalFrames = Math.max(1, Math.floor(input.totalFrames ?? 120));
+  const estimatedWorkerMemoryMB = estimateWorkerMemoryMB(
+    input.width,
+    input.height,
+    input.quality,
+    fps
+  );
 
   // Memory safety cap so high resolutions (1440p / 4K) never blow JS heap
   const ramBudgetMB =
@@ -73,8 +100,9 @@ export function computeAdaptivePipelinePlan(input: AdaptiveHardwareInput): Adapt
   // One buffer per in-flight frame + PBO staging + encoder return cushion
   const bufferPoolSize = Math.max(3, Math.min(maxInFlightFrames + 2, maxFramesByRam + 1));
 
-  // Scale parallel render+encode workers on hardware GPUs across 4-16 CPU cores;
-  // On Software GL, cap automatic parallelism at 2 workers so CPU-bound VideoEncoder scales without excessive SwiftShader contention.
+  // Scale parallel render+encode workers strictly within safe GPU VRAM + system RAM headroom.
+  // Each worker holds a full WebGL2 context, offscreen framebuffer, shadow map, world scene, and VideoEncoder.
+  const pixelCount = Math.max(1, input.width) * Math.max(1, input.height);
   const canParallelGop = Boolean(
     input.workerSupported &&
       input.workerWebCodecsSupported &&
@@ -82,49 +110,103 @@ export function computeAdaptivePipelinePlan(input: AdaptiveHardwareInput): Adapt
       totalFrames >= 24
   );
 
+  // Strict OOM protection:
+  // - 4K+ (>=6M px, e.g. 2160p): ALWAYS cap to 1 render+encode worker regardless of mode or override.
+  // - 1440p+ (>=3.5M px) at Ultra quality or >=100 FPS: ALWAYS cap to 1 render+encode worker.
+  // - Software WebGL >1080p: ALWAYS cap to 1 worker.
+  const forceSingleWorker =
+    pixelCount >= 6_000_000 ||
+    (pixelCount >= 3_500_000 && (input.quality === 'ultra' || fps >= 100)) ||
+    (input.isSoftwareGl && frameMB >= 10);
+
+  const gpuWorkerBudgetMB = forceSingleWorker
+    ? estimatedWorkerMemoryMB
+    : input.isSoftwareGl
+      ? 420
+      : pixelCount >= 3_500_000
+        ? 560
+        : input.mode === 'max-throughput'
+          ? 1100
+          : input.mode === 'performance'
+            ? 950
+            : 700;
+
+  // Hard safety ceiling prevents browser tab/GPU process OOM even if user overrides to 8 workers
+  const hardVramCeilingMB = forceSingleWorker
+    ? estimatedWorkerMemoryMB
+    : input.isSoftwareGl
+      ? 480
+      : pixelCount >= 3_500_000
+        ? 680
+        : 1200;
+
+  const autoMaxByVram = forceSingleWorker
+    ? 1
+    : Math.max(1, Math.min(8, Math.floor(gpuWorkerBudgetMB / Math.max(60, estimatedWorkerMemoryMB))));
+  const vramSafeWorkerCap = forceSingleWorker
+    ? 1
+    : Math.max(1, Math.min(8, Math.floor(hardVramCeilingMB / Math.max(60, estimatedWorkerMemoryMB))));
+
   let renderWorkerCount = 1;
-  if (canParallelGop) {
+  if (canParallelGop && !forceSingleWorker) {
     let targetWorkers: number;
     if (typeof input.workerThreadsOverride === 'number' && input.workerThreadsOverride > 0) {
-      targetWorkers = Math.min(8, Math.floor(input.workerThreadsOverride));
+      targetWorkers = Math.min(vramSafeWorkerCap, Math.floor(input.workerThreadsOverride));
     } else if (input.isSoftwareGl) {
       targetWorkers = cores >= 4 && input.mode !== 'balanced' ? 2 : 1;
     } else if (input.mode === 'max-throughput') {
-      targetWorkers = Math.min(8, cores);
+      targetWorkers = Math.min(8, cores, autoMaxByVram);
     } else if (input.mode === 'performance') {
-      targetWorkers = Math.min(8, Math.max(2, cores >= 6 ? cores - 2 : cores - 1));
+      targetWorkers = Math.min(
+        8,
+        Math.max(1, cores >= 6 ? cores - 2 : cores - 1),
+        autoMaxByVram
+      );
     } else {
-      targetWorkers = Math.min(4, Math.max(1, Math.floor(cores / 2)));
+      targetWorkers = Math.min(4, Math.max(1, Math.floor(cores / 2)), autoMaxByVram);
     }
     const minFramesPerWorker = input.isSoftwareGl ? 12 : 10;
     const maxUsefulByFrames = Math.max(1, Math.floor(totalFrames / minFramesPerWorker));
-    const maxByMemory = input.heapUsedRatio != null && input.heapUsedRatio > 0.72 ? 2 : 8;
+    const maxByMemory =
+      input.heapUsedRatio != null && input.heapUsedRatio > 0.72
+        ? Math.min(2, vramSafeWorkerCap)
+        : vramSafeWorkerCap;
     renderWorkerCount = Math.max(1, Math.min(targetWorkers, maxUsefulByFrames, maxByMemory));
   }
 
-  const useParallelGop = canParallelGop && renderWorkerCount >= 2;
+  const useParallelGop = canParallelGop && !forceSingleWorker && renderWorkerCount >= 2;
   const targetGops = Math.max(renderWorkerCount * 2, renderWorkerCount);
   const gopFrames = Math.max(10, Math.min(45, Math.ceil(totalFrames / Math.max(1, targetGops))));
 
   let processorWorkerCount = 0;
   if (input.workerSupported && !useParallelGop) {
     if (typeof input.workerThreadsOverride === 'number' && input.workerThreadsOverride > 0) {
-      processorWorkerCount = Math.max(1, Math.min(8, Math.floor(input.workerThreadsOverride)));
+      processorWorkerCount = Math.max(1, Math.min(vramSafeWorkerCap, Math.floor(input.workerThreadsOverride)));
     } else if (input.mode === 'max-throughput') {
-      processorWorkerCount = Math.max(1, Math.min(4, Math.floor(cores / 2)));
+      processorWorkerCount = Math.max(1, Math.min(4, Math.floor(cores / 2), vramSafeWorkerCap));
     } else {
       processorWorkerCount = 1;
     }
   }
 
+  // Scale VideoEncoder in-flight queue inversely with frame pixel area to prevent GPU surface exhaustion at 1440p/4K
   const encoderQueueLimit =
-    input.mode === 'max-throughput' ? 8 : input.mode === 'performance' ? 6 : 4;
+    frameMB >= 24
+      ? 2
+      : frameMB >= 12
+        ? 3
+        : frameMB >= 6
+          ? fps >= 100
+            ? 3
+            : 4
+          : input.mode === 'max-throughput'
+            ? 6
+            : input.mode === 'performance'
+              ? 5
+              : 4;
 
-  // Single-pass UnsignedByte target / direct canvas capture avoids expensive HalfFloat + 2nd blit
-  const singlePassUnsignedTarget =
-    input.quality === 'preview' ||
-    input.mode === 'max-throughput' ||
-    (input.mode === 'performance' && input.isSoftwareGl);
+  // Single-pass UnsignedByte target only for draft preview (preserves linear HDR highlight rolloff before ACES in quality modes)
+  const singlePassUnsignedTarget = input.quality === 'preview';
 
   // Shadow map caching: 0 = bake once per worker (static world/tour shadows), >0 = periodic refresh
   const shadowRefreshInterval =
@@ -151,6 +233,8 @@ export function computeAdaptivePipelinePlan(input: AdaptiveHardwareInput): Adapt
     encoderQueueLimit,
     singlePassUnsignedTarget,
     estimatedFrameBytes: frameBytes,
+    estimatedWorkerMemoryMB,
+    vramSafeWorkerCap,
   };
 }
 

@@ -130,9 +130,15 @@ export function disposeObject3DResources(root: THREE.Object3D): void {
   root.clear();
 }
 
-function createFallbackDataTexture(r = 128, g = 128, b = 128): THREE.DataTexture {
+function createFallbackDataTexture(
+  r = 128,
+  g = 128,
+  b = 128,
+  colorSpace: THREE.ColorSpace = THREE.SRGBColorSpace
+): THREE.DataTexture {
   const data = new Uint8Array([r, g, b, 255]);
   const tex = new THREE.DataTexture(data, 1, 1);
+  tex.colorSpace = colorSpace;
   tex.needsUpdate = true;
   return tex;
 }
@@ -147,7 +153,7 @@ export function createSignTexture(
   const canvas = createCanvas2D(512, 160);
   const ctx = getCanvas2DContext(canvas);
   if (!canvas) {
-    return createFallbackDataTexture(44, 30, 22);
+    return createFallbackDataTexture(44, 30, 22, THREE.SRGBColorSpace);
   }
 
   if (ctx) {
@@ -184,7 +190,7 @@ export function createStripedAwningTexture(
   const canvas = createCanvas2D(256, 128);
   const ctx = getCanvas2DContext(canvas);
   if (!canvas) {
-    return createFallbackDataTexture(154, 52, 18);
+    return createFallbackDataTexture(154, 52, 18, THREE.SRGBColorSpace);
   }
 
   if (ctx) {
@@ -211,12 +217,16 @@ export function createPlasterBumpTexture(): THREE.Texture {
   const canvas = createCanvas2D(size, size);
   const ctx = getCanvas2DContext(canvas);
   if (!canvas) {
-    return createFallbackDataTexture(140, 140, 140);
+    return createFallbackDataTexture(140, 140, 140, THREE.NoColorSpace);
   }
   if (ctx) {
     const img = ctx.createImageData(size, size);
-    for (let i = 0; i < img.data.length; i += 4) {
-      const v = 115 + Math.floor(Math.random() * 45);
+    const totalPixels = size * size;
+    for (let p = 0; p < totalPixels; p++) {
+      const i = p * 4;
+      const hash = Math.sin(p * 12.9898 + 78.233) * 43758.5453;
+      const frac = hash - Math.floor(hash);
+      const v = 115 + Math.floor(frac * 45);
       img.data[i] = v;
       img.data[i + 1] = v;
       img.data[i + 2] = v;
@@ -225,11 +235,68 @@ export function createPlasterBumpTexture(): THREE.Texture {
     ctx.putImageData(img, 0, 0);
   }
   const tex = new THREE.CanvasTexture(canvas as unknown as HTMLCanvasElement);
+  tex.colorSpace = THREE.NoColorSpace;
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(2, 2);
   tex.needsUpdate = true;
   return tex;
+}
+
+export function createSoftShadowTexture(): THREE.Texture {
+  const size = 128;
+  const canvas = createCanvas2D(size, size);
+  const ctx = getCanvas2DContext(canvas);
+  if (!canvas) {
+    const data = new Uint8Array([10, 15, 28, 120]);
+    const fallback = new THREE.DataTexture(data, 1, 1);
+    fallback.colorSpace = THREE.SRGBColorSpace;
+    fallback.needsUpdate = true;
+    return fallback;
+  }
+  if (ctx) {
+    const grad = ctx.createRadialGradient(size / 2, size / 2, 4, size / 2, size / 2, size / 2);
+    grad.addColorStop(0, 'rgba(10, 15, 28, 0.48)');
+    grad.addColorStop(0.55, 'rgba(10, 15, 28, 0.2)');
+    grad.addColorStop(1, 'rgba(10, 15, 28, 0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, size, size);
+  }
+  const tex = new THREE.CanvasTexture(canvas as unknown as HTMLCanvasElement);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+const ELEMENT_TEXTURE_KEYS = [
+  'map',
+  'emissiveMap',
+  'bumpMap',
+  'normalMap',
+  'roughnessMap',
+  'metalnessMap',
+  'aoMap',
+  'alphaMap',
+] as const;
+
+export function applyElementTextureAnisotropy(root: THREE.Object3D, anisotropy: number): void {
+  const clamped = Math.max(1, Math.floor(anisotropy));
+  root.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    const matOrList = mesh.material;
+    const materials = Array.isArray(matOrList) ? matOrList : matOrList ? [matOrList] : [];
+    for (const mat of materials) {
+      if (!mat) continue;
+      const matRecord = mat as unknown as Record<string, unknown>;
+      for (const key of ELEMENT_TEXTURE_KEYS) {
+        const tex = matRecord[key];
+        if (tex instanceof THREE.Texture && tex.anisotropy < clamped) {
+          tex.anisotropy = clamped;
+          tex.needsUpdate = true;
+        }
+      }
+    }
+  });
 }
 
 export function enableCastReceiveShadows(root: THREE.Object3D): void {

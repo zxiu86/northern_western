@@ -132,7 +132,7 @@ workerSelf.onmessage = async (ev: MessageEvent<VideoEncoderWorkerRequest>) => {
         },
       });
 
-      encoder.configure({
+      const encoderConfig: VideoEncoderConfig = {
         codec: msg.capability.codecString,
         width,
         height,
@@ -141,7 +141,16 @@ workerSelf.onmessage = async (ev: MessageEvent<VideoEncoderWorkerRequest>) => {
         hardwareAcceleration: msg.capability.hardwareAcceleration ?? 'prefer-hardware',
         latencyMode: msg.capability.latencyMode ?? 'realtime',
         ...(msg.capability.format === 'mp4' ? { avc: { format: 'avc' as const } } : {}),
-      });
+      };
+      try {
+        encoder.configure(encoderConfig);
+      } catch (cfgErr) {
+        if (encoderConfig.hardwareAcceleration !== 'no-preference') {
+          encoder.configure({ ...encoderConfig, hardwareAcceleration: 'no-preference' });
+        } else {
+          throw cfgErr;
+        }
+      }
 
       workerSelf.postMessage({ type: 'ready' });
     } catch (err) {
@@ -197,6 +206,12 @@ workerSelf.onmessage = async (ev: MessageEvent<VideoEncoderWorkerRequest>) => {
         codedHeight: height,
         timestamp: ptsUs,
         duration: durationUs,
+        colorSpace: {
+          primaries: 'bt709',
+          transfer: 'iec61966-2-1',
+          matrix: 'rgb',
+          fullRange: true,
+        },
       });
       const keyFrame = msg.frameIndex === 0 || msg.frameIndex % keyframeInterval === 0;
       encoder.encode(frame, { keyFrame });

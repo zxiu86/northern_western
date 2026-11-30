@@ -8,19 +8,19 @@ import {
 } from '../../api/APIContract';
 import { BRIDGE_ZONES } from '../../data/worldConfig';
 import { ElementResourceTracker } from '../shared/materialUtils';
+import { createCanvas2D, getCanvas2DContext } from '../../world/canvasUtils';
 
 const WEST_BRIDGE_SPEC = BRIDGE_ZONES.find((b) => b.id === 'bridge-west')!;
 
 function createTwoLaneTexture(): THREE.Texture {
-  if (typeof document === 'undefined') {
+  const canvas = createCanvas2D(256, 256);
+  const ctx = getCanvas2DContext(canvas);
+  if (!canvas) {
     const tex = new THREE.DataTexture(new Uint8Array([56, 63, 73, 255]), 1, 1);
+    tex.colorSpace = THREE.SRGBColorSpace;
     tex.needsUpdate = true;
     return tex;
   }
-  const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 256;
-  const ctx = canvas.getContext('2d');
   if (ctx) {
     ctx.fillStyle = '#383f49';
     ctx.fillRect(0, 0, 256, 256);
@@ -39,7 +39,7 @@ function createTwoLaneTexture(): THREE.Texture {
       ctx.fillRect(126, y, 4, 34);
     }
   }
-  const tex = new THREE.CanvasTexture(canvas);
+  const tex = new THREE.CanvasTexture(canvas as unknown as HTMLCanvasElement);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;

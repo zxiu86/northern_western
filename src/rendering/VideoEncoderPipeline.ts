@@ -93,7 +93,7 @@ class WebCodecsMuxerEncoder implements OfflineVideoEncoderSession {
       },
     });
 
-    this.encoder.configure({
+    const encoderConfig: VideoEncoderConfig = {
       codec: options.capability.codecString,
       width: options.width,
       height: options.height,
@@ -102,7 +102,16 @@ class WebCodecsMuxerEncoder implements OfflineVideoEncoderSession {
       hardwareAcceleration: options.capability.hardwareAcceleration ?? 'prefer-hardware',
       latencyMode: options.capability.latencyMode ?? 'realtime',
       ...(options.capability.format === 'mp4' ? { avc: { format: 'avc' as const } } : {}),
-    });
+    };
+    try {
+      this.encoder.configure(encoderConfig);
+    } catch (cfgErr) {
+      if (encoderConfig.hardwareAcceleration !== 'no-preference') {
+        this.encoder.configure({ ...encoderConfig, hardwareAcceleration: 'no-preference' });
+      } else {
+        throw cfgErr;
+      }
+    }
   }
 
   public getEncodedBytes(): number {
@@ -135,6 +144,12 @@ class WebCodecsMuxerEncoder implements OfflineVideoEncoderSession {
       codedHeight: this.height,
       timestamp: timestampUs,
       duration: durationUs,
+      colorSpace: {
+        primaries: 'bt709',
+        transfer: 'iec61966-2-1',
+        matrix: 'rgb',
+        fullRange: true,
+      },
     });
 
     try {

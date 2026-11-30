@@ -15,6 +15,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { ElementSummary } from '../api/APIContract';
+import { computeAdaptivePipelinePlan } from '../rendering/AdaptiveScheduler';
 import { probeCodecSupport } from '../rendering/RenderCapabilities';
 import {
   ASPECT_RATIOS,
@@ -172,7 +173,35 @@ export const RenderStudioPanel: React.FC<RenderStudioPanelProps> = ({
     [targetBitrate, durationSeconds]
   );
 
-  // Dynamically probe browser encoder support whenever format/dimensions/fps/bitrate/mode change
+  const pipelinePlanPreview = useMemo(() => {
+    if (!systemCapabilities) return null;
+    return computeAdaptivePipelinePlan({
+      mode: performanceMode,
+      quality,
+      width: dimensions.width,
+      height: dimensions.height,
+      fps,
+      hardwareConcurrency: systemCapabilities.hardwareConcurrency,
+      isSoftwareGl: systemCapabilities.isSoftwareGl,
+      pboAsyncSupported: systemCapabilities.pboAsyncSupported,
+      workerSupported: systemCapabilities.workerSupported,
+      workerWebCodecsSupported: systemCapabilities.workerWebCodecsSupported,
+      offscreenWebglSupported: systemCapabilities.offscreenWebgl2Supported,
+      totalFrames,
+      workerThreadsOverride: workerThreads,
+    });
+  }, [
+    systemCapabilities,
+    performanceMode,
+    quality,
+    dimensions.width,
+    dimensions.height,
+    fps,
+    totalFrames,
+    workerThreads,
+  ]);
+
+  // Dynamically probe browser encoder support whenever format/dimensions/fps/bitrate/mode/quality change
   useEffect(() => {
     let active = true;
     setProbingCodec(true);
@@ -182,7 +211,8 @@ export const RenderStudioPanel: React.FC<RenderStudioPanelProps> = ({
       dimensions.height,
       fps,
       targetBitrate,
-      performanceMode
+      performanceMode,
+      quality
     ).then((res) => {
       if (!active) return;
       setCodecCap(res);
@@ -191,7 +221,7 @@ export const RenderStudioPanel: React.FC<RenderStudioPanelProps> = ({
     return () => {
       active = false;
     };
-  }, [format, dimensions.width, dimensions.height, fps, targetBitrate, performanceMode]);
+  }, [format, dimensions.width, dimensions.height, fps, targetBitrate, performanceMode, quality]);
 
   const handleSelectTarget = (nextId: string) => {
     setTargetId(nextId);
@@ -558,12 +588,14 @@ export const RenderStudioPanel: React.FC<RenderStudioPanelProps> = ({
                 className="inline-flex items-center gap-1 font-mono-tabular text-[10px] text-slate-300"
               >
                 <Cpu className="w-3 h-3 text-amber-400 shrink-0" />
-                {systemCapabilities.offscreenWebgl2Supported && systemCapabilities.workerWebCodecsSupported
-                  ? 'Parallel GOP + Zero-Copy'
-                  : systemCapabilities.pboAsyncSupported
-                    ? 'PBO Async'
-                    : 'Sync Readback'}{' '}
-                · {systemCapabilities.workerWebCodecsSupported ? 'Worker WebCodecs' : 'Main Thread'} ·{' '}
+                {pipelinePlanPreview?.useParallelGop
+                  ? `Parallel GOP (${pipelinePlanPreview.renderWorkerCount}w)`
+                  : systemCapabilities.offscreenWebgl2Supported && systemCapabilities.workerWebCodecsSupported
+                    ? 'Zero-Copy Worker (1w)'
+                    : systemCapabilities.pboAsyncSupported
+                      ? 'PBO Async'
+                      : 'Sync Readback'}{' '}
+                · {systemCapabilities.workerWebCodecsSupported ? 'WebCodecs' : 'Main Thread'} ·{' '}
                 {systemCapabilities.hardwareConcurrency} cores
               </span>
             )}

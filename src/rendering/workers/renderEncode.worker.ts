@@ -21,6 +21,10 @@ import {
   createOutdoorSkyEnvironment,
 } from '../../world/WorldScene';
 import {
+  applyElementTextureAnisotropy,
+  createSoftShadowTexture,
+} from '../../elements/shared/materialUtils';
+import {
   computeElementShowcaseCamera,
   createEnvironmentForTime,
   getFrameDurationMicroseconds,
@@ -60,6 +64,8 @@ export interface RenderEncodeInitMessage {
   startOffsetSeconds: number;
   lightingMode: LightingMode;
   gopKeyframeInterval: number;
+  encoderQueueLimit: number;
+  manifestExtrasById?: Record<string, Record<string, unknown>>;
 }
 
 export interface RenderEncodeGopMessage {
@@ -107,7 +113,11 @@ function evaluateElementDeterministic(
     el.instance.evaluateAt(t, env);
   } else if (typeof el.instance.update === 'function') {
     if (el.legacyStepTime > t) {
+      el.legacyStepTime = -1;
+    }
+    if (el.legacyStepTime < 0) {
       el.legacyStepTime = 0;
+      el.instance.update(0, 0, env);
     }
     const fixedDt = 1 / 60;
     while (el.legacyStepTime + fixedDt <= t + 1e-6) {
@@ -140,7 +150,9 @@ function cloneDecoderConfig(
 
 let workerIndex = 0;
 let aborted = false;
+let contextLost = false;
 let offscreenCanvas: OffscreenCanvas | null = null;
+let onContextLostHandler: ((ev: Event) => void) | null = null;
 let renderer: THREE.WebGLRenderer | null = null;
 let offlineScene: THREE.Scene | null = null;
 let offlineCamera: THREE.PerspectiveCamera | null = null;
@@ -151,6 +163,9 @@ let offlineRiver: ReturnType<typeof createRiver> | null = null;
 let offlineRoads: ReturnType<typeof createRoads> | null = null;
 let offlineDistricts: ReturnType<typeof createDistricts> | null = null;
 let offlineElementsRoot: THREE.Group | null = null;
+let contactShadowGeo: THREE.PlaneGeometry | null = null;
+let contactShadowTex: THREE.Texture | null = null;
+let contactShadowMat: THREE.MeshBasicMaterial | null = null;
 const mountedElements: WorkerMountedElement[] = [];
 let dynamicElements: WorkerMountedElement[] = [];
 let staticElements: WorkerMountedElement[] = [];
@@ -176,6 +191,7 @@ let configSnapshot: {
   startOffsetSeconds: number;
   lightingMode: LightingMode;
   gopKeyframeInterval: number;
+  encoderQueueLimit: number;
 } | null = null;
 
 let hasRenderedFirstFrame = false;
@@ -183,6 +199,15 @@ let lastStaticNightFactor = -1;
 
 function disposeWorkerResources(): void {
   aborted = true;
+  if (offscreenCanvas && onContextLostHandler) {
+    try {
+      offscreenCanvas.removeEventListener('webglcontextlost', onContextLostHandler);
+    } catch {
+      // Ignore cleanup error
+    }
+  }
+  onContextLostHandler = null;
+
   try {
     if (encoder && encoder.state !== 'closed') {
       encoder.close();
@@ -205,6 +230,13 @@ function disposeWorkerResources(): void {
   staticElements = [];
   offlineElementsRoot?.clear();
   offlineElementsRoot = null;
+
+  contactShadowGeo?.dispose();
+  contactShadowTex?.dispose();
+  contactShadowMat?.dispose();
+  contactShadowGeo = null;
+  contactShadowTex = null;
+  contactShadowMat = null;
 
   offlineTerrain?.dispose();
   offlineRiver?.dispose();
@@ -253,6 +285,7 @@ workerSelf.onmessage = async (ev: MessageEvent<RenderEncodeWorkerRequest>) => {
   if (msg.type === 'init') {
     workerIndex = msg.workerIndex;
     aborted = false;
+    contextLost = false;
     encoderError = null;
     hasRenderedFirstFrame = false;
     lastStaticNightFactor = -1;
@@ -275,11 +308,20 @@ workerSelf.onmessage = async (ev: MessageEvent<RenderEncodeWorkerRequest>) => {
         startOffsetSeconds: msg.startOffsetSeconds,
         lightingMode: msg.lightingMode,
         gopKeyframeInterval: Math.max(1, msg.gopKeyframeInterval),
+        encoderQueueLimit: Math.max(1, msg.encoderQueueLimit || 2),
       };
 
       offscreenCanvas = new OffscreenCanvas(msg.width, msg.height);
+      onContextLostHandler = (ev: Event) => {
+        ev.preventDefault();
+        contextLost = true;
+        aborted = true;
+      };
+      offscreenCanvas.addEventListener('webglcontextlost', onContextLostHandler);
+
       renderer = new THREE.WebGLRenderer({
         canvas: offscreenCanvas as unknown as HTMLCanvasElement,
+        alpha: false,
         antialias: msg.msaaEnabled,
         powerPreference: 'high-performance',
         preserveDrawingBuffer: false,
@@ -393,6 +435,16 @@ workerSelf.onmessage = async (ev: MessageEvent<RenderEncodeWorkerRequest>) => {
       offlineElementsRoot.name = 'worker-mounted-elements';
       offlineScene.add(offlineElementsRoot);
 
+      contactShadowGeo = new THREE.PlaneGeometry(5.6, 5.6);
+      contactShadowGeo.rotateX(-Math.PI / 2);
+      contactShadowTex = createSoftShadowTexture();
+      contactShadowMat = new THREE.MeshBasicMaterial({
+        map: contactShadowTex,
+        transparent: true,
+        opacity: 0.85,
+        depthWrite: false,
+      });
+
       // Instantiate discovered elements using shared catalog
       const discovery = processDiscoveredModules(discoverViteElementModules());
       for (const summary of msg.elementsSnapshot) {
@@ -413,7 +465,9 @@ workerSelf.onmessage = async (ev: MessageEvent<RenderEncodeWorkerRequest>) => {
               ? 'checkpoint'
               : 'urban');
 
+        const manifestExtras = msg.manifestExtrasById?.[summary.id] ?? {};
         const manifest: ElementManifest = {
+          ...manifestExtras,
           id: summary.id,
           type: summary.type,
           name: summary.name,
@@ -459,9 +513,18 @@ workerSelf.onmessage = async (ev: MessageEvent<RenderEncodeWorkerRequest>) => {
           summary.placement.position.z
         );
         wrapper.rotation.y = summary.placement.rotationY;
+        if (!summary.placement.slotId.startsWith('bridge-')) {
+          const shadowDisc = new THREE.Mesh(contactShadowGeo, contactShadowMat);
+          const scaleX = Math.max(summary.placement.footprint.width / 4.8, 0.6);
+          const scaleZ = Math.max(summary.placement.footprint.depth / 4.8, 0.6);
+          shadowDisc.scale.set(scaleX, 1, scaleZ);
+          shadowDisc.position.y = 0.03;
+          wrapper.add(shadowDisc);
+        }
         wrapper.add(renderable);
         offlineElementsRoot.add(wrapper);
         inst.mount?.(ctx);
+        applyElementTextureAnisotropy(renderable, aniso);
 
         const isAnimated = Boolean(summary.animation?.hasAnimation) || isTargetDirector;
         mountedElements.push({
@@ -470,7 +533,7 @@ workerSelf.onmessage = async (ev: MessageEvent<RenderEncodeWorkerRequest>) => {
           wrapper,
           isAnimated,
           isDirector: isTargetDirector,
-          legacyStepTime: 0,
+          legacyStepTime: -1,
         });
       }
 
@@ -487,7 +550,7 @@ workerSelf.onmessage = async (ev: MessageEvent<RenderEncodeWorkerRequest>) => {
       }
 
       // Initialize worker-local VideoEncoder outputting into activeGopChunks
-      const videoEncoderConfig: VideoEncoderConfig = {
+      let videoEncoderConfig: VideoEncoderConfig = {
         codec: msg.codecCap.codecString,
         width: msg.width,
         height: msg.height,
@@ -498,7 +561,14 @@ workerSelf.onmessage = async (ev: MessageEvent<RenderEncodeWorkerRequest>) => {
         ...(msg.codecCap.format === 'mp4' ? { avc: { format: 'avc' as const } } : {}),
       };
 
-      const supportCheck = await VideoEncoder.isConfigSupported(videoEncoderConfig);
+      let supportCheck = await VideoEncoder.isConfigSupported(videoEncoderConfig);
+      if (!supportCheck.supported && videoEncoderConfig.hardwareAcceleration !== 'no-preference') {
+        videoEncoderConfig = {
+          ...videoEncoderConfig,
+          hardwareAcceleration: 'no-preference',
+        };
+        supportCheck = await VideoEncoder.isConfigSupported(videoEncoderConfig);
+      }
       if (!supportCheck.supported) {
         throw new Error(`Worker VideoEncoder rejected config for ${msg.codecCap.codecString}.`);
       }
@@ -520,7 +590,15 @@ workerSelf.onmessage = async (ev: MessageEvent<RenderEncodeWorkerRequest>) => {
           encoderError = err instanceof Error ? err : new Error(String(err));
         },
       });
-      encoder.configure(videoEncoderConfig);
+      try {
+        encoder.configure(videoEncoderConfig);
+      } catch (cfgErr) {
+        if (videoEncoderConfig.hardwareAcceleration !== 'no-preference') {
+          encoder.configure({ ...videoEncoderConfig, hardwareAcceleration: 'no-preference' });
+        } else {
+          throw cfgErr;
+        }
+      }
 
       workerSelf.postMessage({ type: 'ready', workerIndex });
     } catch (err) {
@@ -561,9 +639,13 @@ workerSelf.onmessage = async (ev: MessageEvent<RenderEncodeWorkerRequest>) => {
     let gopEncodeMs = 0;
     let deltaFramesReported = 0;
     let lastProgressReportMs = performance.now();
+    let lastYieldMs = lastProgressReportMs;
 
     try {
       for (let frameIdx = msg.startFrame; frameIdx < msg.endFrame; frameIdx++) {
+        if (contextLost) {
+          throw new Error('OffscreenCanvas WebGL2 context was lost due to GPU memory pressure.');
+        }
         if (aborted) return;
         if (encoderError) throw encoderError;
 
@@ -679,13 +761,16 @@ workerSelf.onmessage = async (ev: MessageEvent<RenderEncodeWorkerRequest>) => {
           lastProgressReportMs = now;
         }
 
-        // Apply light backpressure if encoder queue backs up and include wait in encodeMs telemetry
-        if (encoder.encodeQueueSize >= 10) {
+        // Apply backpressure dynamically based on resolution queue limit & yield periodically so abort/encoder drain
+        if (encoder.encodeQueueSize >= cfg.encoderQueueLimit) {
           const waitStart = performance.now();
-          while (encoder.encodeQueueSize >= 10 && !aborted && !encoderError) {
-            await new Promise<void>((r) => setTimeout(r, 1));
+          while (encoder.encodeQueueSize >= cfg.encoderQueueLimit && !aborted && !contextLost && !encoderError) {
+            await new Promise<void>((r) => setTimeout(r, 2));
           }
           gopEncodeMs += performance.now() - waitStart;
+        } else if ((localIdx & 7) === 7 || now - lastYieldMs >= 32) {
+          lastYieldMs = now;
+          await new Promise<void>((r) => setTimeout(r, 0));
         }
       }
 

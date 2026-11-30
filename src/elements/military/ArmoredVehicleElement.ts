@@ -11,18 +11,18 @@ import {
   ElementResourceTracker,
   enableCastReceiveShadows,
 } from '../shared/materialUtils';
+import { createCanvas2D, getCanvas2DContext } from '../../world/canvasUtils';
 
 function createArmorCamoTexture(baseHex: string, accentHex: string): THREE.Texture {
-  if (typeof document === 'undefined') {
+  const size = 256;
+  const canvas = createCanvas2D(size, size);
+  const ctx = getCanvas2DContext(canvas);
+  if (!canvas) {
     const tex = new THREE.DataTexture(new Uint8Array([70, 82, 62, 255]), 1, 1);
+    tex.colorSpace = THREE.SRGBColorSpace;
     tex.needsUpdate = true;
     return tex;
   }
-  const size = 256;
-  const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext('2d');
   if (ctx) {
     ctx.fillStyle = baseHex;
     ctx.fillRect(0, 0, size, size);
@@ -46,7 +46,7 @@ function createArmorCamoTexture(baseHex: string, accentHex: string): THREE.Textu
     ctx.lineTo(size, size / 2);
     ctx.stroke();
   }
-  const tex = new THREE.CanvasTexture(canvas);
+  const tex = new THREE.CanvasTexture(canvas as unknown as HTMLCanvasElement);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;

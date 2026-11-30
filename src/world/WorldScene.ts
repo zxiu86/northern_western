@@ -14,6 +14,10 @@ import { RiverBuildResult, createRiver } from './River';
 import { RoadsBuildResult, createRoads } from './Roads';
 import { TerrainBuildResult, createTerrain } from './Terrain';
 import { createCanvas2D, getCanvas2DContext } from './canvasUtils';
+import {
+  applyElementTextureAnisotropy,
+  createSoftShadowTexture,
+} from '../elements/shared/materialUtils';
 
 export interface WorldPerformanceMetrics {
   fps: number;
@@ -115,25 +119,6 @@ export function createOutdoorSkyEnvironment(
   return envTex;
 }
 
-function createSoftShadowTexture(): THREE.CanvasTexture {
-  const size = 128;
-  const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext('2d');
-  if (ctx) {
-    const grad = ctx.createRadialGradient(size / 2, size / 2, 4, size / 2, size / 2, size / 2);
-    grad.addColorStop(0, 'rgba(10, 15, 28, 0.48)');
-    grad.addColorStop(0.55, 'rgba(10, 15, 28, 0.2)');
-    grad.addColorStop(1, 'rgba(10, 15, 28, 0)');
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, size, size);
-  }
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.needsUpdate = true;
-  return tex;
-}
-
 export function detectSoftwareWebGL(): boolean {
   try {
     const probeCanvas = document.createElement('canvas');
@@ -177,7 +162,7 @@ export class WorldScene {
   private readonly highlightRing: THREE.Mesh;
   private highlightedElementId: string | null = null;
   private readonly contactShadowGeo: THREE.PlaneGeometry;
-  private readonly contactShadowTex: THREE.CanvasTexture;
+  private readonly contactShadowTex: THREE.Texture;
   private readonly contactShadowMat: THREE.MeshBasicMaterial;
 
   private activeConfig: WorldConfig;
@@ -607,6 +592,10 @@ export class WorldScene {
     renderable.traverse((child) => {
       child.userData.elementId = elementId;
     });
+    applyElementTextureAnisotropy(
+      renderable,
+      Math.min(8, this.renderer.capabilities.getMaxAnisotropy())
+    );
     wrapper.add(renderable);
 
     this.elementsRoot.add(wrapper);

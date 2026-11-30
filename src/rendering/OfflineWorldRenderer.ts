@@ -28,6 +28,10 @@ import {
   createOutdoorSkyEnvironment,
 } from '../world/WorldScene';
 import {
+  applyElementTextureAnisotropy,
+  createSoftShadowTexture,
+} from '../elements/shared/materialUtils';
+import {
   AdaptivePipelineController,
   AdaptivePipelinePlan,
   computeAdaptivePipelinePlan,
@@ -116,9 +120,27 @@ function createPostBlitMaterial(sceneTexture: THREE.Texture, exposure: number): 
       uniform float uExposure;
       varying vec2 vUv;
 
+      vec3 rrtAndOdtFit(vec3 v) {
+        vec3 a = v * (v + 0.0245786) - 0.000090537;
+        vec3 b = v * (0.983729 * v + 0.4329510) + 0.238081;
+        return a / b;
+      }
+
       vec3 acesFilmicToneMapping(vec3 color) {
-        color *= uExposure;
-        color = (color * (2.51 * color + 0.03)) / (color * (2.43 * color + 0.59) + 0.14);
+        const mat3 ACESInputMat = mat3(
+          vec3(0.59719, 0.07600, 0.02840),
+          vec3(0.35458, 0.90834, 0.13383),
+          vec3(0.04823, 0.01566, 0.83777)
+        );
+        const mat3 ACESOutputMat = mat3(
+          vec3( 1.60475, -0.10208, -0.00327),
+          vec3(-0.53108,  1.10813, -0.07276),
+          vec3(-0.07367, -0.00605,  1.07602)
+        );
+        color *= uExposure / 0.6;
+        color = ACESInputMat * color;
+        color = rrtAndOdtFit(color);
+        color = ACESOutputMat * color;
         return clamp(color, 0.0, 1.0);
       }
 
@@ -131,7 +153,7 @@ function createPostBlitMaterial(sceneTexture: THREE.Texture, exposure: number): 
       void main() {
         vec4 texel = texture2D(tDiffuse, vUv);
         vec3 mapped = linearToSRGB(acesFilmicToneMapping(texel.rgb));
-        gl_FragColor = vec4(mapped, texel.a);
+        gl_FragColor = vec4(mapped, 1.0);
       }
     `,
     depthTest: false,
@@ -182,7 +204,11 @@ function evaluateElementDeterministic(
     el.instance.evaluateAt(t, env);
   } else if (typeof el.instance.update === 'function') {
     if (el.legacyStepTime > t) {
+      el.legacyStepTime = -1;
+    }
+    if (el.legacyStepTime < 0) {
       el.legacyStepTime = 0;
+      el.instance.update(0, 0, env);
     }
     const fixedDt = 1 / 60;
     while (el.legacyStepTime + fixedDt <= t + 1e-6) {
@@ -190,6 +216,46 @@ function evaluateElementDeterministic(
       el.instance.update(fixedDt, el.legacyStepTime, env);
     }
   }
+}
+
+const STANDARD_MANIFEST_KEYS = new Set([
+  'id',
+  'type',
+  'name',
+  'region',
+  'neighborhood',
+  'role',
+  'infrastructureSlot',
+  'variant',
+  'footprint',
+  'settings',
+  'metadata',
+  'animation',
+  'interaction',
+  'implementation',
+]);
+
+function extractManifestExtras(manifests: ElementManifest[]): Record<string, Record<string, unknown>> {
+  const out: Record<string, Record<string, unknown>> = {};
+  for (const manifest of manifests) {
+    const extras: Record<string, unknown> = {};
+    let hasExtras = false;
+    for (const [k, v] of Object.entries(manifest as unknown as Record<string, unknown>)) {
+      if (STANDARD_MANIFEST_KEYS.has(k) || typeof v === 'function' || v === undefined) {
+        continue;
+      }
+      try {
+        extras[k] = structuredClone(v);
+        hasExtras = true;
+      } catch {
+        // Skip non-cloneable properties
+      }
+    }
+    if (hasExtras) {
+      out[manifest.id] = extras;
+    }
+  }
+  return out;
 }
 
 interface ParallelGopParams {
@@ -208,6 +274,7 @@ interface ParallelGopParams {
   offlineCfg: WorldConfig;
   codecCap: CodecCapabilityResult;
   allElementSummaries: ElementSummary[];
+  manifestExtrasById: Record<string, Record<string, unknown>>;
   targetSummary: ElementSummary;
   poseTable: PrecomputedPoseTable | null;
   usedAnimWorker: boolean;
@@ -237,6 +304,7 @@ async function tryRunParallelGopPipeline(
     offlineCfg,
     codecCap,
     allElementSummaries,
+    manifestExtrasById,
     targetSummary,
     poseTable,
     usedAnimWorker,
@@ -249,7 +317,12 @@ async function tryRunParallelGopPipeline(
 
   const workers: Worker[] = [];
   const gopRanges: Array<{ startFrame: number; endFrame: number }> = [];
-  const effectiveGopSize = plan.useParallelGop ? plan.gopFrames : totalFrames;
+  const singleWorkerChunk = Math.max(30, Math.min(120, Math.round(settings.fps * 2)));
+  const effectiveGopSize = plan.useParallelGop
+    ? plan.gopFrames
+    : totalFrames > 90 || width * height >= 3_500_000
+      ? Math.min(totalFrames, singleWorkerChunk)
+      : totalFrames;
   for (let start = 0; start < totalFrames; start += effectiveGopSize) {
     gopRanges.push({
       startFrame: start,
@@ -293,7 +366,7 @@ async function tryRunParallelGopPipeline(
       encodingSpeedFps: metrics.renderSpeedFps,
       encodedBytes,
       activeWorkers: activeWorkerCount,
-      pipelineDepth: plan.gopFrames,
+      pipelineDepth: effectiveGopSize,
       inFlightFrames: Math.max(0, renderedCount - encodedCount),
       performanceMode: perfMode,
       readbackMode: workerCount >= 2 ? 'parallel-gop' : 'zero-copy-videoframe',
@@ -301,74 +374,102 @@ async function tryRunParallelGopPipeline(
   };
 
   try {
-    // 1. Spawn and initialize all parallel render+encode workers concurrently
-    const initPromises: Array<Promise<void>> = [];
-    for (let i = 0; i < workerCount; i++) {
-      const w = new Worker(new URL('./workers/renderEncode.worker.ts', import.meta.url), {
-        type: 'module',
-      });
-      workers.push(w);
+    // 1. Spawn and initialize render+encode workers (staggered on high resolutions to avoid GPU/shader memory spikes)
+    const initBatchSize = width * height >= 4_000_000 ? 1 : 2;
+    for (let batchStart = 0; batchStart < workerCount; batchStart += initBatchSize) {
+      if (controls.isCancelled()) {
+        throw new RenderCancelledError();
+      }
+      const batchPromises: Array<Promise<void>> = [];
+      const batchEnd = Math.min(workerCount, batchStart + initBatchSize);
+      for (let i = batchStart; i < batchEnd; i++) {
+        const w = new Worker(new URL('./workers/renderEncode.worker.ts', import.meta.url), {
+          type: 'module',
+        });
+        workers.push(w);
 
-      initPromises.push(
-        new Promise<void>((resolve, reject) => {
-          const onInitMessage = (ev: MessageEvent) => {
-            const msg = ev.data as { type: string; message?: string };
-            if (msg.type === 'ready') {
-              w.removeEventListener('message', onInitMessage);
-              resolve();
-            } else if (msg.type === 'error') {
-              w.removeEventListener('message', onInitMessage);
-              reject(new Error(msg.message || `RenderEncodeWorker-${i + 1} failed initialization.`));
-            }
-          };
-          w.addEventListener('message', onInitMessage);
-          w.onerror = (ev) => {
-            reject(new Error(ev.message || `RenderEncodeWorker-${i + 1} crashed during init.`));
-          };
+        batchPromises.push(
+          new Promise<void>((resolve, reject) => {
+            const onInitMessage = (ev: MessageEvent) => {
+              const msg = ev.data as { type: string; message?: string };
+              if (msg.type === 'ready') {
+                w.removeEventListener('message', onInitMessage);
+                resolve();
+              } else if (msg.type === 'error') {
+                w.removeEventListener('message', onInitMessage);
+                reject(new Error(msg.message || `RenderEncodeWorker-${i + 1} failed initialization.`));
+              }
+            };
+            w.addEventListener('message', onInitMessage);
+            w.onerror = (ev) => {
+              reject(new Error(ev.message || `RenderEncodeWorker-${i + 1} crashed during init.`));
+            };
 
-          const clonedPoseBuf = poseTable ? poseTable.poses.buffer.slice(0) : null;
-          w.postMessage(
-            {
-              type: 'init',
-              workerIndex: i,
-              width,
-              height,
-              fps: settings.fps,
-              bitrate,
-              shadowsEnabled: offlineShadows,
-              msaaEnabled,
-              shadowMapSize,
-              anisotropy,
-              shadowRefreshInterval: plan.shadowRefreshInterval,
-              offlineCfg,
-              codecCap,
-              elementsSnapshot: allElementSummaries,
-              targetSummary,
-              poseTableBuffer: clonedPoseBuf,
-              poseStride: poseTable?.stride ?? 7,
-              targetId: settings.targetId,
-              isCameraDirector: settings.isCameraDirector,
-              durationSeconds: settings.durationSeconds,
-              startOffsetSeconds: settings.startOffsetSeconds,
-              lightingMode: settings.lightingMode,
-              gopKeyframeInterval,
-            },
-            clonedPoseBuf ? [clonedPoseBuf] : []
-          );
-        })
-      );
+            const clonedPoseBuf = poseTable ? poseTable.poses.buffer.slice(0) : null;
+            w.postMessage(
+              {
+                type: 'init',
+                workerIndex: i,
+                width,
+                height,
+                fps: settings.fps,
+                bitrate,
+                shadowsEnabled: offlineShadows,
+                msaaEnabled,
+                shadowMapSize,
+                anisotropy,
+                shadowRefreshInterval: plan.shadowRefreshInterval,
+                offlineCfg,
+                codecCap,
+                elementsSnapshot: allElementSummaries,
+                manifestExtrasById,
+                targetSummary,
+                poseTableBuffer: clonedPoseBuf,
+                poseStride: poseTable?.stride ?? 7,
+                targetId: settings.targetId,
+                isCameraDirector: settings.isCameraDirector,
+                durationSeconds: settings.durationSeconds,
+                startOffsetSeconds: settings.startOffsetSeconds,
+                lightingMode: settings.lightingMode,
+                gopKeyframeInterval,
+                encoderQueueLimit: plan.encoderQueueLimit,
+              },
+              clonedPoseBuf ? [clonedPoseBuf] : []
+            );
+          })
+        );
+      }
+      let cancelTimer: ReturnType<typeof setInterval> | null = null;
+      try {
+        await Promise.race([
+          Promise.all(batchPromises),
+          new Promise<never>((_, rejectRace) => {
+            cancelTimer = setInterval(() => {
+              if (controls.isCancelled()) {
+                rejectRace(new RenderCancelledError());
+              }
+            }, 40);
+          }),
+        ]);
+      } finally {
+        if (cancelTimer !== null) {
+          clearInterval(cancelTimer);
+        }
+      }
     }
-
-    await Promise.all(initPromises);
   } catch (initErr) {
-    // Parallel worker startup unsupported (e.g. WebGL context cap or worker restriction) -> fall back to Tier 2
+    // Always terminate partially spawned workers immediately
     for (const w of workers) {
       try {
+        w.postMessage({ type: 'abort' });
         w.postMessage({ type: 'dispose' });
         w.terminate();
       } catch {
         // Ignore cleanup error
       }
+    }
+    if (initErr instanceof RenderCancelledError || controls.isCancelled()) {
+      throw new RenderCancelledError();
     }
     console.warn('[OfflineRender] Parallel GOP initialization fell back to single-context pipeline:', initErr);
     return null;
@@ -458,9 +559,19 @@ async function tryRunParallelGopPipeline(
 
     await new Promise<void>((resolveAll, rejectAll) => {
       let settled = false;
+      let cancelPollTimer: ReturnType<typeof setInterval> | null = null;
+
+      const stopCancelPoll = () => {
+        if (cancelPollTimer !== null) {
+          clearInterval(cancelPollTimer);
+          cancelPollTimer = null;
+        }
+      };
+
       const failAll = (err: Error) => {
         if (settled) return;
         settled = true;
+        stopCancelPoll();
         pipelineError = err;
         for (const w of workers) {
           try {
@@ -471,6 +582,12 @@ async function tryRunParallelGopPipeline(
         }
         rejectAll(err);
       };
+
+      cancelPollTimer = setInterval(() => {
+        if (!settled && controls.isCancelled()) {
+          failAll(new RenderCancelledError());
+        }
+      }, 40);
 
       const dispatchNextToWorker = async (w: Worker, wIdx: number) => {
         try {
@@ -547,6 +664,7 @@ async function tryRunParallelGopPipeline(
 
             if (finishedGopCount >= totalGopCount) {
               settled = true;
+              stopCancelPoll();
               resolveAll();
             } else {
               void dispatchNextToWorker(w, i);
@@ -703,6 +821,7 @@ export async function renderAnimationJob(
     quality: settings.quality,
     width,
     height,
+    fps: settings.fps,
     hardwareConcurrency: sysCaps.hardwareConcurrency,
     isSoftwareGl: sysCaps.isSoftwareGl,
     pboAsyncSupported: sysCaps.pboAsyncSupported,
@@ -716,9 +835,11 @@ export async function renderAnimationJob(
 
   const adaptiveCtrl = new AdaptivePipelineController(plan);
   let activeWorkerCount =
-    (plan.useAnimationWorker ? 1 : 0) +
-    plan.processorWorkerCount +
-    (plan.useEncoderWorker ? 1 : 0);
+    plan.useParallelGop || plan.useZeroCopyVideoFrame
+      ? plan.renderWorkerCount + (plan.useAnimationWorker ? 1 : 0)
+      : (plan.useAnimationWorker ? 1 : 0) +
+        plan.processorWorkerCount +
+        (plan.useEncoderWorker ? 1 : 0);
 
   let currentPhase: RenderPhase = 'Preparation';
   let activeFrameIndex = 0;
@@ -790,6 +911,7 @@ export async function renderAnimationJob(
   let pboRing: WebGL2PboReadbackRing | null = null;
   let offscreenRenderer: THREE.WebGLRenderer | null = null;
   let offscreenCanvas: OffscreenCanvas | null = null;
+  let onOffscreenContextLost: ((ev: Event) => void) | null = null;
   let sceneRT: THREE.WebGLRenderTarget | null = null;
   let outputRT: THREE.WebGLRenderTarget | null = null;
   let postQuadGeo: THREE.PlaneGeometry | null = null;
@@ -801,6 +923,9 @@ export async function renderAnimationJob(
   let offlineDistricts: ReturnType<typeof createDistricts> | null = null;
   const offlineElements: OfflineMountedElement[] = [];
   let offlineElementsRoot: THREE.Group | null = null;
+  let contactShadowGeo: THREE.PlaneGeometry | null = null;
+  let contactShadowTex: THREE.Texture | null = null;
+  let contactShadowMat: THREE.MeshBasicMaterial | null = null;
   let ownedOfflineEnvTex: THREE.Texture | null = null;
   let pipelineError: Error | null = null;
 
@@ -825,7 +950,8 @@ export async function renderAnimationJob(
       height,
       settings.fps,
       bitrate,
-      perfMode
+      perfMode,
+      settings.quality
     );
     if (!codecCap.supported) {
       throw new RenderPhaseError(
@@ -874,9 +1000,102 @@ export async function renderAnimationJob(
             : profile.msaaSamples;
     const effectiveSamples = Math.min(requestedSamples, sysCaps.maxSamples);
 
-    // 1. Launch AnimationEvalWorker immediately so spline LUT & camera poses bake concurrently
+    const manifests = WorldAPI.listManifests();
+    const manifestExtrasById = extractManifestExtras(manifests);
+
+    // 1. Launch AnimationEvalWorker for standard showcase or CinematicCamera;
+    // for any custom Camera Director plugin, bake poses directly from its ElementInstance without altering protocols.
     let precomputedPosesPromise: Promise<PrecomputedPoseTable | null> = Promise.resolve(null);
-    if (plan.useAnimationWorker) {
+    const isCustomDirector = settings.isCameraDirector && targetSummary.type !== 'cinematic-camera';
+    if (isCustomDirector) {
+      const targetManifest = manifests.find((m) => m.id === settings.targetId);
+      if (targetManifest) {
+        try {
+          const stride = 7;
+          const poses = new Float64Array(totalFrames * stride);
+          let directorPose: CameraPose = {
+            position: { x: -240, y: 205, z: 420 },
+            target: { x: 0, y: 6, z: 25 },
+            fov: 46,
+          };
+          let owner: string | null = null;
+          const dirManifest: ElementManifest = {
+            ...targetManifest,
+            variant: targetSummary.variant,
+            settings: { ...targetSummary.settings },
+          };
+          const dirInst = dirManifest.implementation(dirManifest);
+          const dirCtx: ElementContext = {
+            id: dirManifest.id,
+            type: dirManifest.type,
+            name: dirManifest.name,
+            variant: targetSummary.variant,
+            placement: targetSummary.placement,
+            settings: targetSummary.settings,
+            metadata: targetSummary.metadata,
+            animation: targetSummary.animation,
+            getGroundHeight: (x, z) => Core.geography.getGroundHeightAt(x, z),
+            camera: {
+              acquire: (ownerId) => {
+                owner = ownerId;
+                return true;
+              },
+              release: (ownerId) => {
+                if (owner === ownerId) owner = null;
+              },
+              setPose: (ownerId, pose) => {
+                if (owner !== ownerId && owner !== null) return false;
+                directorPose = {
+                  position: { ...pose.position },
+                  target: { ...pose.target },
+                  fov: pose.fov ?? 46,
+                };
+                return true;
+              },
+              getPose: () => ({
+                position: { ...directorPose.position },
+                target: { ...directorPose.target },
+                fov: directorPose.fov,
+              }),
+              isOwner: (ownerId) => owner === ownerId,
+            },
+            setAnimationActive: () => {},
+            reportError: () => {},
+          };
+          dirInst.build(dirCtx);
+          dirInst.mount?.(dirCtx);
+          const dirState: OfflineMountedElement = {
+            manifest: dirManifest,
+            summary: targetSummary,
+            instance: dirInst,
+            wrapper: new THREE.Group(),
+            isAnimated: true,
+            isDirector: true,
+            legacyStepTime: -1,
+          };
+          const evalEnv = createEnvironmentForTime(
+            settings.lightingMode,
+            offlineCfg.lighting.nightEmissiveFactor
+          );
+          for (let i = 0; i < totalFrames; i++) {
+            const t = getFrameTimestampSeconds(i, settings.fps, settings.startOffsetSeconds);
+            evaluateElementDeterministic(dirState, t, evalEnv);
+            const base = i * stride;
+            poses[base] = directorPose.position.x;
+            poses[base + 1] = directorPose.position.y;
+            poses[base + 2] = directorPose.position.z;
+            poses[base + 3] = directorPose.target.x;
+            poses[base + 4] = directorPose.target.y;
+            poses[base + 5] = directorPose.target.z;
+            poses[base + 6] = directorPose.fov ?? 46;
+          }
+          dirInst.dispose();
+          precomputedPosesPromise = Promise.resolve({ poses, stride });
+        } catch {
+          precomputedPosesPromise = Promise.resolve(null);
+        }
+      }
+    } else if (plan.useAnimationWorker) {
       try {
         animationWorker = new Worker(
           new URL('./workers/animationEval.worker.ts', import.meta.url),
@@ -932,6 +1151,7 @@ export async function renderAnimationJob(
       const usedAnimWorker = Boolean(animationWorker);
       animationWorker?.terminate();
       animationWorker = null;
+      await waitWithPauseAndCancel();
 
       const parallelResult = await tryRunParallelGopPipeline({
         settings,
@@ -949,6 +1169,7 @@ export async function renderAnimationJob(
         offlineCfg,
         codecCap,
         allElementSummaries,
+        manifestExtrasById,
         targetSummary,
         poseTable,
         usedAnimWorker,
@@ -1112,8 +1333,24 @@ export async function renderAnimationJob(
     let activeRenderer = liveRenderer;
     if (useZeroCopy) {
       offscreenCanvas = new OffscreenCanvas(width, height);
+      onOffscreenContextLost = (ev: Event) => {
+        ev.preventDefault();
+        pipelineError = new RenderPhaseError(
+          'Frame Rendering',
+          'OffscreenCanvas WebGL2 context was lost during rendering.',
+          {
+            jobId: controls.jobId,
+            frameIndex: activeFrameIndex,
+            timestampSeconds: activeTimestampSeconds,
+            elementId: settings.targetId,
+            filename: settings.filename,
+          }
+        );
+      };
+      offscreenCanvas.addEventListener('webglcontextlost', onOffscreenContextLost);
       offscreenRenderer = new THREE.WebGLRenderer({
         canvas: offscreenCanvas as unknown as HTMLCanvasElement,
+        alpha: false,
         antialias: effectiveSamples > 0,
         powerPreference: 'high-performance',
         preserveDrawingBuffer: false,
@@ -1268,7 +1505,16 @@ export async function renderAnimationJob(
       isOwner: (ownerId) => directorOwner === ownerId,
     };
 
-    const manifests = WorldAPI.listManifests();
+    contactShadowGeo = new THREE.PlaneGeometry(5.6, 5.6);
+    contactShadowGeo.rotateX(-Math.PI / 2);
+    contactShadowTex = createSoftShadowTexture();
+    contactShadowMat = new THREE.MeshBasicMaterial({
+      map: contactShadowTex,
+      transparent: true,
+      opacity: 0.85,
+      depthWrite: false,
+    });
+
     for (const manifest of manifests) {
       const statusRes = WorldAPI.getElementStatus(manifest.id);
       if (!statusRes.ok || !statusRes.data || !statusRes.data.active) continue;
@@ -1276,7 +1522,13 @@ export async function renderAnimationJob(
       const isTargetDirector =
         manifest.id === settings.targetId && Boolean(summary.interaction?.isCameraDirector);
 
-      const inst = manifest.implementation(manifest);
+      const manifestForFactory: ElementManifest = {
+        ...manifest,
+        variant: summary.variant,
+        settings: { ...summary.settings },
+      };
+
+      const inst = manifestForFactory.implementation(manifestForFactory);
       const ctx: ElementContext = {
         id: manifest.id,
         type: manifest.type,
@@ -1308,19 +1560,28 @@ export async function renderAnimationJob(
         summary.placement.position.z
       );
       wrapper.rotation.y = summary.placement.rotationY;
+      if (!summary.placement.slotId.startsWith('bridge-')) {
+        const shadowDisc = new THREE.Mesh(contactShadowGeo, contactShadowMat);
+        const scaleX = Math.max(summary.placement.footprint.width / 4.8, 0.6);
+        const scaleZ = Math.max(summary.placement.footprint.depth / 4.8, 0.6);
+        shadowDisc.scale.set(scaleX, 1, scaleZ);
+        shadowDisc.position.y = 0.03;
+        wrapper.add(shadowDisc);
+      }
       wrapper.add(renderable);
       offlineElementsRoot.add(wrapper);
       inst.mount?.(ctx);
+      applyElementTextureAnisotropy(renderable, aniso);
 
       const isAnimated = Boolean(summary.animation?.hasAnimation) || isTargetDirector;
       offlineElements.push({
-        manifest,
+        manifest: manifestForFactory,
         summary,
         instance: inst,
         wrapper,
         isAnimated,
         isDirector: isTargetDirector,
-        legacyStepTime: 0,
+        legacyStepTime: -1,
       });
     }
 
@@ -1684,7 +1945,7 @@ export async function renderAnimationJob(
     while (encodedCount < totalFrames) {
       await waitWithPauseAndCancel();
       emitProgress('Encoding');
-      await fastYield();
+      await new Promise<void>((r) => setTimeout(r, 8));
     }
 
     currentPhase = 'Finalization';
@@ -1818,6 +2079,9 @@ export async function renderAnimationJob(
     }
     offlineElements.length = 0;
     offlineElementsRoot?.clear();
+    contactShadowGeo?.dispose();
+    contactShadowTex?.dispose();
+    contactShadowMat?.dispose();
     offlineTerrain?.dispose();
     offlineRiver?.dispose();
     offlineRoads?.dispose();
@@ -1828,6 +2092,15 @@ export async function renderAnimationJob(
     outputRT?.dispose();
     postQuadGeo?.dispose();
     postMat?.dispose();
+
+    if (offscreenCanvas && onOffscreenContextLost) {
+      try {
+        offscreenCanvas.removeEventListener('webglcontextlost', onOffscreenContextLost);
+      } catch {
+        // Ignore listener removal error
+      }
+    }
+    onOffscreenContextLost = null;
 
     if (offscreenRenderer) {
       try {

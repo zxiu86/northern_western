@@ -3,6 +3,7 @@ import { FPS_OPTIONS } from './RenderTimeline';
 import {
   CodecCapabilityResult,
   PerformanceMode,
+  RenderQualityPreset,
   RenderSystemCapabilities,
   VideoFormat,
 } from './RenderTypes';
@@ -72,6 +73,24 @@ const WEBM_MAX_SPEED_CANDIDATES: CodecCandidate[] = [
 ];
 
 const MP4_CANDIDATES: CodecCandidate[] = [
+  {
+    codecString: 'avc1.64003e',
+    muxerCodec: 'avc',
+    mimeType: 'video/mp4;codecs=avc1.64003e',
+    label: 'H.264 High L6.2',
+  },
+  {
+    codecString: 'avc1.64003d',
+    muxerCodec: 'avc',
+    mimeType: 'video/mp4;codecs=avc1.64003d',
+    label: 'H.264 High L6.1',
+  },
+  {
+    codecString: 'avc1.64003c',
+    muxerCodec: 'avc',
+    mimeType: 'video/mp4;codecs=avc1.64003c',
+    label: 'H.264 High L6.0',
+  },
   {
     codecString: 'avc1.640034',
     muxerCodec: 'avc',
@@ -195,59 +214,76 @@ export async function probeCodecSupport(
   height: number,
   fps: number,
   bitrate: number,
-  performanceMode: PerformanceMode = 'performance'
+  performanceMode: PerformanceMode = 'performance',
+  quality: RenderQualityPreset = 'standard'
 ): Promise<CodecCapabilityResult> {
-  const preferRealtime = performanceMode === 'performance' || performanceMode === 'max-throughput';
+  const isHighFidelity = quality === 'high' || quality === 'ultra';
+  const preferRealtime =
+    !isHighFidelity && (performanceMode === 'performance' || performanceMode === 'max-throughput');
   const latencyMode: LatencyMode = preferRealtime ? 'realtime' : 'quality';
   const candidates =
     format === 'mp4'
       ? MP4_CANDIDATES
-      : performanceMode === 'max-throughput'
-        ? WEBM_MAX_SPEED_CANDIDATES
-        : performanceMode === 'performance'
-          ? WEBM_SPEED_CANDIDATES
-          : WEBM_QUALITY_CANDIDATES;
+      : isHighFidelity
+        ? WEBM_QUALITY_CANDIDATES
+        : performanceMode === 'max-throughput' && quality === 'preview'
+          ? WEBM_MAX_SPEED_CANDIDATES
+          : performanceMode === 'max-throughput' || performanceMode === 'performance'
+            ? WEBM_SPEED_CANDIDATES
+            : WEBM_QUALITY_CANDIDATES;
 
   if (typeof VideoEncoder !== 'undefined' && typeof VideoFrame !== 'undefined') {
-    for (const candidate of candidates) {
-      const configsToTry: Array<{
-        accel: HardwareAcceleration;
-        latency: LatencyMode;
-      }> = [
-        { accel: 'prefer-hardware', latency: latencyMode },
-        { accel: 'no-preference', latency: latencyMode },
-        { accel: 'no-preference', latency: 'quality' },
-      ];
+    const configsToTry: Array<{
+      accel: HardwareAcceleration;
+      latency: LatencyMode;
+    }> = [
+      { accel: 'prefer-hardware', latency: latencyMode },
+      { accel: 'no-preference', latency: latencyMode },
+      ...(latencyMode === 'quality'
+        ? [{ accel: 'no-preference' as const, latency: 'realtime' as const }]
+        : [{ accel: 'no-preference' as const, latency: 'quality' as const }]),
+    ];
 
+    const checks: Array<{
+      candidate: CodecCandidate;
+      attempt: { accel: HardwareAcceleration; latency: LatencyMode };
+      promise: Promise<boolean>;
+    }> = [];
+
+    for (const candidate of candidates) {
       for (const attempt of configsToTry) {
-        try {
-          const config: VideoEncoderConfig = {
-            codec: candidate.codecString,
-            width,
-            height,
-            bitrate,
-            framerate: fps,
-            hardwareAcceleration: attempt.accel,
-            latencyMode: attempt.latency,
-            ...(format === 'mp4' ? { avc: { format: 'avc' as const } } : {}),
-          };
-          const support = await VideoEncoder.isConfigSupported(config);
-          if (support.supported) {
-            return {
-              format,
-              supported: true,
-              mimeType: candidate.mimeType,
-              codecString: candidate.codecString,
-              muxerCodec: candidate.muxerCodec,
-              backend: 'webcodecs',
-              hardwareAcceleration: attempt.accel,
-              latencyMode: attempt.latency,
-              note: `WebCodecs · ${candidate.label} (${attempt.latency})`,
-            };
-          }
-        } catch {
-          // Continue trying fallback codec profiles
-        }
+        const config: VideoEncoderConfig = {
+          codec: candidate.codecString,
+          width,
+          height,
+          bitrate,
+          framerate: fps,
+          hardwareAcceleration: attempt.accel,
+          latencyMode: attempt.latency,
+          ...(format === 'mp4' ? { avc: { format: 'avc' as const } } : {}),
+        };
+        const promise = VideoEncoder.isConfigSupported(config)
+          .then((s) => Boolean(s.supported))
+          .catch(() => false);
+        checks.push({ candidate, attempt, promise });
+      }
+    }
+
+    const results = await Promise.all(checks.map((c) => c.promise));
+    for (let i = 0; i < results.length; i++) {
+      if (results[i]) {
+        const { candidate, attempt } = checks[i];
+        return {
+          format,
+          supported: true,
+          mimeType: candidate.mimeType,
+          codecString: candidate.codecString,
+          muxerCodec: candidate.muxerCodec,
+          backend: 'webcodecs',
+          hardwareAcceleration: attempt.accel,
+          latencyMode: attempt.latency,
+          note: `WebCodecs · ${candidate.label} (${attempt.latency})`,
+        };
       }
     }
   }
