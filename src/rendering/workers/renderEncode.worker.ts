@@ -95,6 +95,7 @@ interface WorkerMountedElement {
   wrapper: THREE.Group;
   isAnimated: boolean;
   isDirector: boolean;
+  isInactiveDirector: boolean;
   legacyStepTime: number;
 }
 
@@ -526,13 +527,17 @@ workerSelf.onmessage = async (ev: MessageEvent<RenderEncodeWorkerRequest>) => {
         inst.mount?.(ctx);
         applyElementTextureAnisotropy(renderable, aniso);
 
-        const isAnimated = Boolean(summary.animation?.hasAnimation) || isTargetDirector;
+        const isInactiveDirector =
+          Boolean(summary.interaction?.isCameraDirector) && summary.id !== msg.targetId;
+        const isAnimated =
+          !isInactiveDirector && (Boolean(summary.animation?.hasAnimation) || isTargetDirector);
         mountedElements.push({
           summary,
           instance: inst,
           wrapper,
           isAnimated,
           isDirector: isTargetDirector,
+          isInactiveDirector,
           legacyStepTime: -1,
         });
       }
@@ -665,15 +670,13 @@ workerSelf.onmessage = async (ev: MessageEvent<RenderEncodeWorkerRequest>) => {
           lastStaticNightFactor = env.nightFactor;
           offlineRoads?.updateNight(env.nightFactor);
           for (const el of staticElements) {
+            if (el.isInactiveDirector) continue;
             evaluateElementDeterministic(el, t, env);
           }
         }
         offlineDistricts?.update(t, env.nightFactor);
 
         for (const el of dynamicElements) {
-          if (el.isDirector && cfg.poseTable) {
-            continue;
-          }
           evaluateElementDeterministic(el, t, env);
         }
 

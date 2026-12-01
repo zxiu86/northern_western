@@ -79,6 +79,7 @@ interface OfflineMountedElement {
   wrapper: THREE.Group;
   isAnimated: boolean;
   isDirector: boolean;
+  isInactiveDirector: boolean;
   legacyStepTime: number;
 }
 
@@ -1071,6 +1072,7 @@ export async function renderAnimationJob(
             wrapper: new THREE.Group(),
             isAnimated: true,
             isDirector: true,
+            isInactiveDirector: false,
             legacyStepTime: -1,
           };
           const evalEnv = createEnvironmentForTime(
@@ -1573,7 +1575,10 @@ export async function renderAnimationJob(
       inst.mount?.(ctx);
       applyElementTextureAnisotropy(renderable, aniso);
 
-      const isAnimated = Boolean(summary.animation?.hasAnimation) || isTargetDirector;
+      const isInactiveDirector =
+        Boolean(summary.interaction?.isCameraDirector) && manifest.id !== settings.targetId;
+      const isAnimated =
+        !isInactiveDirector && (Boolean(summary.animation?.hasAnimation) || isTargetDirector);
       offlineElements.push({
         manifest: manifestForFactory,
         summary,
@@ -1581,6 +1586,7 @@ export async function renderAnimationJob(
         wrapper,
         isAnimated,
         isDirector: isTargetDirector,
+        isInactiveDirector,
         legacyStepTime: -1,
       });
     }
@@ -1762,15 +1768,13 @@ export async function renderAnimationJob(
         lastStaticNightFactor = env.nightFactor;
         offlineRoads.updateNight(env.nightFactor);
         for (const el of staticElements) {
+          if (el.isInactiveDirector) continue;
           evaluateElementDeterministic(el, t, env);
         }
       }
       offlineDistricts.update(t, env.nightFactor);
 
       for (const el of dynamicElements) {
-        if (el.isDirector && poseTable) {
-          continue;
-        }
         evaluateElementDeterministic(el, t, env);
       }
 

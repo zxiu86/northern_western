@@ -91,7 +91,9 @@ export const RenderStudioPanel: React.FC<RenderStudioPanelProps> = ({
   const catalog = useMemo(() => buildAnimationCatalog(elements), [elements]);
 
   const [targetId, setTargetId] = useState<string>(() => catalog[0]?.id ?? '');
-  const [durationSeconds, setDurationSeconds] = useState<number>(6);
+  const [durationSeconds, setDurationSeconds] = useState<number>(
+    () => catalog[0]?.defaultDurationSeconds ?? 8
+  );
   const [startOffsetSeconds, setStartOffsetSeconds] = useState<number>(0);
   const [resolutionPreset, setResolutionPreset] = useState<ResolutionPreset>('720p');
   const [aspectRatio, setAspectRatio] = useState<AspectRatioPreset>('16:9');
@@ -124,7 +126,7 @@ export const RenderStudioPanel: React.FC<RenderStudioPanelProps> = ({
       const match = catalog.find((c) => c.id === preselectedTargetId);
       if (match) {
         setTargetId(match.id);
-        setDurationSeconds(match.isCameraDirector ? 12 : match.defaultDurationSeconds);
+        setDurationSeconds(match.defaultDurationSeconds);
         if (!filenameDirty) {
           setFilename(match.id);
         }
@@ -133,10 +135,11 @@ export const RenderStudioPanel: React.FC<RenderStudioPanelProps> = ({
       return;
     }
 
-    if (!targetId && catalog.length > 0) {
+    const activeValid = catalog.some((c) => c.id === targetId);
+    if ((!targetId || !activeValid) && catalog.length > 0) {
       const first = catalog[0];
       setTargetId(first.id);
-      setDurationSeconds(first.isCameraDirector ? 12 : first.defaultDurationSeconds);
+      setDurationSeconds(first.defaultDurationSeconds);
       if (!filenameDirty) {
         setFilename(first.id);
       }
@@ -147,6 +150,7 @@ export const RenderStudioPanel: React.FC<RenderStudioPanelProps> = ({
     () => catalog.find((c) => c.id === targetId) ?? catalog[0] ?? null,
     [catalog, targetId]
   );
+  const maxDurationSeconds = Math.max(180, Math.ceil(selectedEntry?.defaultDurationSeconds ?? 180));
 
   const maxDim = useMemo(() => {
     if (!systemCapabilities) return 4096;
@@ -227,7 +231,7 @@ export const RenderStudioPanel: React.FC<RenderStudioPanelProps> = ({
     setTargetId(nextId);
     const entry = catalog.find((c) => c.id === nextId);
     if (entry) {
-      setDurationSeconds(entry.isCameraDirector ? 12 : entry.defaultDurationSeconds);
+      setDurationSeconds(entry.defaultDurationSeconds);
       if (!filenameDirty) {
         setFilename(entry.id);
       }
@@ -314,10 +318,14 @@ export const RenderStudioPanel: React.FC<RenderStudioPanelProps> = ({
               data-testid="render-duration-input"
               type="number"
               min={0.5}
-              max={180}
+              max={maxDurationSeconds}
               step={0.5}
               value={durationSeconds}
-              onChange={(e) => setDurationSeconds(Math.max(0.5, Math.min(180, Number(e.target.value) || 1)))}
+              onChange={(e) =>
+                setDurationSeconds(
+                  Math.max(0.5, Math.min(maxDurationSeconds, Number(e.target.value) || 1))
+                )
+              }
               className="h-8 px-2 rounded-md bg-slate-900 border border-slate-700 text-xs font-mono-tabular text-slate-100 focus:outline-none focus:border-amber-500"
             />
           </label>

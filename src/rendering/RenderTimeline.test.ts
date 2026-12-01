@@ -182,4 +182,24 @@ test('buildAnimationCatalog prioritizes active camera director and filters inact
   assert.equal(catalog[0].defaultDurationSeconds, 68);
   assert.equal(catalog[1].id, 'cafe-01');
   assert.equal(catalog[1].defaultDurationSeconds, 8);
+
+  const extraCatalog = buildAnimationCatalog([
+    ...fakeElements,
+    {
+      ...fakeElements[2],
+      id: 'night-battle-01',
+      type: 'night-battle-cinematic',
+      name: 'Night Battle',
+      animation: { hasAnimation: true, durationSeconds: 90 },
+      interaction: { isCameraDirector: true },
+    },
+    {
+      ...fakeElements[1],
+      id: 'zero-dur-01',
+      name: 'Zero Duration Prop',
+      animation: { hasAnimation: true, durationSeconds: 0 },
+    },
+  ]);
+  assert.equal(extraCatalog.find((c) => c.id === 'night-battle-01')?.defaultDurationSeconds, 90);
+  assert.equal(extraCatalog.find((c) => c.id === 'zero-dur-01')?.defaultDurationSeconds, 8);
 });

@@ -239,7 +239,13 @@ export function buildAnimationCatalog(elements: ElementSummary[]): AnimationCata
 
   return animated.map((el) => {
     const isDir = Boolean(el.interaction?.isCameraDirector);
-    const defaultDurationSeconds = el.animation?.durationSeconds ?? (isDir ? 68 : 8);
+    const rawDuration = el.animation?.durationSeconds;
+    const defaultDurationSeconds =
+      typeof rawDuration === 'number' && Number.isFinite(rawDuration) && rawDuration > 0
+        ? rawDuration
+        : isDir
+          ? 68
+          : 8;
     return {
       id: el.id,
       elementId: el.id,
@@ -251,7 +257,7 @@ export function buildAnimationCatalog(elements: ElementSummary[]): AnimationCata
       defaultDurationSeconds,
       label: isDir
         ? `${el.name} (Full World Cinematic Tour · ${defaultDurationSeconds}s)`
-        : `${el.name} (${el.type} · ${el.neighborhood})`,
+        : `${el.name} (${el.type} · ${el.neighborhood} · ${defaultDurationSeconds}s)`,
     };
   });
 }
