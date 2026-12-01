@@ -187,11 +187,18 @@ export function createM1a2AbramsElement(manifest) {
     };
 
     if (muzzleOrigin && tracerMesh && flashGroup && shockRing && muzzleLight) {
-      abrams?.updateMatrixWorld(true);
+      root.updateMatrixWorld(true);
+      const invRootQuat = new THREE.Quaternion();
+      root.getWorldQuaternion(invRootQuat).invert();
+
       const mPos = new THREE.Vector3();
       muzzleOrigin.getWorldPosition(mPos);
+      root.worldToLocal(mPos);
+
       const mQuat = new THREE.Quaternion();
       muzzleOrigin.getWorldQuaternion(mQuat);
+      mQuat.premultiply(invRootQuat);
+
       const mDir = new THREE.Vector3(0, 0, 1).applyQuaternion(mQuat).normalize();
 
       fireState.tracerActive = true;
@@ -1554,6 +1561,19 @@ export function createM1a2AbramsElement(manifest) {
 
     evaluateAt(timeSeconds, env) {
       if (tracker.isDisposed()) return;
+      if (timeSeconds < lastEvaluatedTime) {
+        fireState.recoil = 0;
+        fireState.pitch = 0;
+        fireState.pitchVel = 0;
+        fireState.roll = 0;
+        fireState.rollVel = 0;
+        fireState.flashLife = 0;
+        fireState.tracerActive = false;
+        smokePool.forEach((p) => {
+          p.life = 0;
+          p.mesh.visible = false;
+        });
+      }
       const dt = Math.max(0, timeSeconds - lastEvaluatedTime);
       stepSimulation(dt, timeSeconds, env);
     },

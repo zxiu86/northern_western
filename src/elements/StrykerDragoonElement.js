@@ -157,6 +157,7 @@ export function createStrykerDragoonElement(manifest) {
   let tracerMesh = null;
   let smokePool = [];
   let steerablePivots = [];
+  let wheelUnits = [];
   let headlightMeshes = [];
   let taillightMeshes = [];
   let matRef = null;
@@ -219,11 +220,18 @@ export function createStrykerDragoonElement(manifest) {
     }
 
     if (muzzleOrigin && tracerMesh && flashGroup && muzzleLight) {
-      stryker?.updateMatrixWorld(true);
+      root.updateMatrixWorld(true);
+      const invRootQuat = new THREE.Quaternion();
+      root.getWorldQuaternion(invRootQuat).invert();
+
       const mPos = new THREE.Vector3();
       muzzleOrigin.getWorldPosition(mPos);
+      root.worldToLocal(mPos);
+
       const mQuat = new THREE.Quaternion();
       muzzleOrigin.getWorldQuaternion(mQuat);
+      mQuat.premultiply(invRootQuat);
+
       const mDir = new THREE.Vector3(0, 0, 1).applyQuaternion(mQuat).normalize();
 
       fireState.tracerActive = true;
@@ -372,6 +380,13 @@ export function createStrykerDragoonElement(manifest) {
       });
     }
 
+    if (wheelUnits.length > 0 && typeof manifest.settings?.wheelRollRad === 'number') {
+      const wr = manifest.settings.wheelRollRad;
+      for (let i = 0; i < wheelUnits.length; i++) {
+        wheelUnits[i].rotation.x = wr;
+      }
+    }
+
     if (matRef) {
       const effectiveLightsOn =
         lightsOn ||
@@ -392,6 +407,7 @@ export function createStrykerDragoonElement(manifest) {
 
     build(ctx) {
       steerablePivots = [];
+      wheelUnits = [];
       headlightMeshes = [];
       taillightMeshes = [];
       smokePool = [];
@@ -1200,6 +1216,7 @@ export function createStrykerDragoonElement(manifest) {
           const wheel = createWheel(side);
           pivot.add(wheel);
           stryker.add(pivot);
+          wheelUnits.push(wheel);
 
           if (axleIdx < 2) {
             steerablePivots.push({ pivot, axleIdx });
@@ -1505,6 +1522,19 @@ export function createStrykerDragoonElement(manifest) {
 
     evaluateAt(timeSeconds, env) {
       if (tracker.isDisposed()) return;
+      if (timeSeconds < lastEvaluatedTime) {
+        fireState.recoil = 0;
+        fireState.chassisPitch = 0;
+        fireState.chassisPitchVel = 0;
+        fireState.flashLife = 0;
+        fireState.tracerActive = false;
+        fireState.burstQueue = 0;
+        fireState.burstTimer = 0;
+        smokePool.forEach((p) => {
+          p.life = 0;
+          p.mesh.visible = false;
+        });
+      }
       const dt = Math.max(0, timeSeconds - lastEvaluatedTime);
       stepSimulation(dt, timeSeconds, env);
     },
@@ -1533,6 +1563,7 @@ export function createStrykerDragoonElement(manifest) {
       tracerMesh = null;
       smokePool = [];
       steerablePivots = [];
+      wheelUnits = [];
       headlightMeshes = [];
       taillightMeshes = [];
       matRef = null;

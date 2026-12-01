@@ -11,16 +11,17 @@ import {
   enableCastReceiveShadows,
 } from './shared/materialUtils';
 
-const tracker = new ElementResourceTracker();
+export function createDestroyedHumveeElement(manifest) {
+  let tracker = new ElementResourceTracker();
 
-let root = null;
-let humveeGroup = null;
-let fireLights = [];
-let fireParticles = [];
-let smokeParticles = [];
-let emberParticles = [];
-let emberSystem = null;
-let totalElapsed = 0;
+  let root = null;
+  let humveeGroup = null;
+  let fireLights = [];
+  let fireParticles = [];
+  let smokeParticles = [];
+  let emberParticles = [];
+  let emberSystem = null;
+  let totalElapsed = 0;
 
 function trackGeo(geo) {
   return tracker.trackGeo(geo);
@@ -1335,6 +1336,69 @@ function updateParticles(dt, elapsed) {
   }
 }
 
+  return {
+    id: manifest?.id || 'destroyed-humvee-001',
+
+    build(ctx) {
+      if (tracker.isDisposed()) {
+        tracker = new ElementResourceTracker();
+      }
+      fireLights = [];
+      fireParticles = [];
+      smokeParticles = [];
+      emberParticles = [];
+      emberSystem = null;
+      humveeGroup = null;
+      totalElapsed = 0;
+
+      root = new THREE.Group();
+      root.name = `element-${ctx?.id || manifest?.id || 'destroyed-humvee-001'}`;
+
+      buildHumvee(ctx);
+      enableCastReceiveShadows(humveeGroup);
+      initFireAndSmoke();
+
+      return root;
+    },
+
+    update(deltaSeconds, elapsedSeconds) {
+      if (tracker.isDisposed() || !root) return;
+      const dt = Math.min(Math.max(deltaSeconds || 0, 0), 0.1);
+      if (dt <= 0) return;
+
+      totalElapsed =
+        typeof elapsedSeconds === 'number' && elapsedSeconds > 0
+          ? elapsedSeconds
+          : totalElapsed + dt;
+
+      updateParticles(dt, totalElapsed);
+    },
+
+    evaluateAt(timeSeconds) {
+      if (tracker.isDisposed() || !root) return;
+      const dt =
+        timeSeconds > totalElapsed
+          ? Math.min(0.1, Math.max(0.016, timeSeconds - totalElapsed))
+          : 0.033;
+      totalElapsed = Math.max(0, timeSeconds);
+      updateParticles(dt, totalElapsed);
+    },
+
+    dispose() {
+      fireLights = [];
+      fireParticles = [];
+      smokeParticles = [];
+      emberParticles = [];
+      emberSystem = null;
+      humveeGroup = null;
+      totalElapsed = 0;
+      tracker.disposeAll();
+      root?.clear();
+      root = null;
+    },
+  };
+}
+
 export default {
   id: 'destroyed-humvee-001',
   type: 'destroyed-humvee',
@@ -1350,50 +1414,5 @@ export default {
     visibilityPolicy: 'cull-when-offscreen',
     boundingRadius: 4.5,
   },
-
-  build(ctx) {
-    tracker.reset();
-    fireLights = [];
-    fireParticles = [];
-    smokeParticles = [];
-    emberParticles = [];
-    emberSystem = null;
-    humveeGroup = null;
-    totalElapsed = 0;
-
-    root = new THREE.Group();
-    root.name = `element-${ctx?.id || 'destroyed-humvee-001'}`;
-
-    buildHumvee(ctx);
-    enableCastReceiveShadows(humveeGroup);
-    initFireAndSmoke();
-
-    return root;
-  },
-
-  update(deltaSeconds, elapsedSeconds) {
-    if (tracker.isDisposed() || !root) return;
-    const dt = Math.min(Math.max(deltaSeconds || 0, 0), 0.1);
-    if (dt <= 0) return;
-
-    totalElapsed =
-      typeof elapsedSeconds === 'number' && elapsedSeconds > 0
-        ? elapsedSeconds
-        : totalElapsed + dt;
-
-    updateParticles(dt, totalElapsed);
-  },
-
-  dispose() {
-    fireLights = [];
-    fireParticles = [];
-    smokeParticles = [];
-    emberParticles = [];
-    emberSystem = null;
-    humveeGroup = null;
-    totalElapsed = 0;
-    tracker.disposeAll();
-    root?.clear();
-    root = null;
-  },
+  create: createDestroyedHumveeElement,
 };

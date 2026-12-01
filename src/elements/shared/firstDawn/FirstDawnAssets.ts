@@ -1,7 +1,55 @@
 import * as THREE from 'three';
+import { ElementContext } from '../../../api/APIContract';
 import { createCanvas2D, getCanvas2DContext } from '../../../world/canvasUtils';
 import { ElementResourceTracker, enableCastReceiveShadows } from '../materialUtils';
 import { InfantryPoseState, VehicleKind, VehiclePoseState } from './FirstDawnTimeline';
+import { createM1a2AbramsElement } from '../../M1a2AbramsElement.js';
+import { createStrykerDragoonElement } from '../../StrykerDragoonElement.js';
+import { createM1070HetsElement } from '../../M1070HetsElement.js';
+import { createM777HowitzerElement } from '../../M777HowitzerElement.js';
+import { createDestroyedHumveeElement } from '../../DestroyedHumveeElement.js';
+
+interface RealElementManifest {
+  id: string;
+  type: string;
+  settings: Record<string, unknown>;
+  animation: {
+    hasAnimation: boolean;
+    ambientMotion: boolean;
+    speed: number;
+    durationSeconds: number;
+  };
+}
+
+interface RealElementRuntime {
+  id: string;
+  build: (ctx: Record<string, unknown>) => THREE.Group;
+  update?: (deltaSeconds: number, elapsedSeconds: number, env: Record<string, unknown>) => void;
+  evaluateAt?: (timeSeconds: number, env: Record<string, unknown>) => void;
+  onInteract?: (action: unknown) => void;
+  dispose?: () => void;
+}
+
+interface RealElementAdapter {
+  manifest: RealElementManifest;
+  instance: RealElementRuntime;
+  lastTimeSec: number;
+  lastFiredShot: number;
+}
+
+interface MaterialOpacitySnapshot {
+  mat: THREE.Material;
+  baseTransparent: boolean;
+  baseOpacity: number;
+  baseDepthWrite: boolean;
+}
+
+export interface VehiclePoseEvalContext {
+  timeSeconds: number;
+  deltaSeconds: number;
+  isSeeking: boolean;
+  nightFactor: number;
+}
 
 export interface VehicleRig {
   id: string;
@@ -19,7 +67,13 @@ export interface VehicleRig {
   intactGroup?: THREE.Group;
   wreckedGroup?: THREE.Group;
   emberMat?: THREE.MeshStandardMaterial;
+  headlightBeamGroup?: THREE.Group;
+  headlightBeamMats?: THREE.MeshBasicMaterial[];
+  primaryAdapter?: RealElementAdapter;
+  secondaryAdapter?: RealElementAdapter;
+  opacitySnapshots: MaterialOpacitySnapshot[];
   fadeMaterials: THREE.Material[];
+  dispose: () => void;
 }
 
 export interface InfantryRig {
@@ -40,6 +94,8 @@ export interface SharedAssetResources {
   charredTex: THREE.Texture;
   camoUniformNorthTex: THREE.Texture;
   camoUniformSouthTex: THREE.Texture;
+  headlightBeamTex: THREE.Texture;
+  headlightSplashTex: THREE.Texture;
   tireMat: THREE.MeshStandardMaterial;
   steelMat: THREE.MeshStandardMaterial;
   glassMat: THREE.MeshStandardMaterial;
@@ -62,6 +118,8 @@ export interface SharedAssetResources {
     muzzleCone: THREE.BufferGeometry;
     flashSphere: THREE.BufferGeometry;
     flashCone: THREE.BufferGeometry;
+    headlightCone: THREE.BufferGeometry;
+    headlightSplash: THREE.BufferGeometry;
   };
 }
 
@@ -124,6 +182,49 @@ function makeProceduralCamoTex(
   return tracker.trackTex(tex);
 }
 
+function makeHeadlightBeamTex(tracker: ElementResourceTracker): THREE.Texture {
+  const w = 64;
+  const h = 128;
+  const canvas = createCanvas2D(w, h);
+  const ctx = getCanvas2DContext(canvas);
+  if (!canvas || !ctx) {
+    return makeSolidDataTex(255, 242, 198, tracker);
+  }
+  // UV v=1 is cone apex (lens), v=0 is cone base (far end) -> canvas y=0 maps near top (v=1)
+  const grad = ctx.createLinearGradient(0, 0, 0, h);
+  grad.addColorStop(0.0, 'rgba(255, 248, 224, 0.85)');
+  grad.addColorStop(0.35, 'rgba(255, 240, 196, 0.28)');
+  grad.addColorStop(0.8, 'rgba(255, 232, 172, 0.05)');
+  grad.addColorStop(1.0, 'rgba(255, 226, 150, 0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, w, h);
+
+  const tex = new THREE.CanvasTexture(canvas as unknown as HTMLCanvasElement);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tracker.trackTex(tex);
+}
+
+function makeHeadlightSplashTex(tracker: ElementResourceTracker): THREE.Texture {
+  const size = 128;
+  const canvas = createCanvas2D(size, size);
+  const ctx = getCanvas2DContext(canvas);
+  if (!canvas || !ctx) {
+    return makeSolidDataTex(255, 245, 210, tracker);
+  }
+  const grad = ctx.createRadialGradient(size / 2, size / 2, 2, size / 2, size / 2, size / 2);
+  grad.addColorStop(0, 'rgba(255, 246, 214, 0.72)');
+  grad.addColorStop(0.45, 'rgba(255, 236, 180, 0.28)');
+  grad.addColorStop(1, 'rgba(255, 226, 150, 0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, size, size);
+
+  const tex = new THREE.CanvasTexture(canvas as unknown as HTMLCanvasElement);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tracker.trackTex(tex);
+}
+
 export function createSharedAssetResources(tracker: ElementResourceTracker): SharedAssetResources {
   const wheelHeavy = tracker.trackGeo(new THREE.CylinderGeometry(0.72, 0.72, 0.42, 14));
   wheelHeavy.rotateZ(Math.PI / 2);
@@ -146,12 +247,22 @@ export function createSharedAssetResources(tracker: ElementResourceTracker): Sha
   const flashCone = tracker.trackGeo(new THREE.ConeGeometry(0.45, 1.75, 10));
   flashCone.rotateX(Math.PI / 2);
 
+  // Subtle volumetric headlight cone extending forward & downward toward ground along +Z
+  const headlightCone = tracker.trackGeo(new THREE.ConeGeometry(1.55, 11.5, 16, 1, true));
+  headlightCone.translate(0, -5.75, 0);
+  headlightCone.rotateX(-Math.PI / 2);
+
+  const headlightSplash = tracker.trackGeo(new THREE.PlaneGeometry(5.6, 12.5));
+  headlightSplash.rotateX(-Math.PI / 2);
+
   return {
     carcOliveTex: makeProceduralCamoTex('#627350', 'rgba(72,84,56,0.52)', 'rgba(116,130,94,0.42)', tracker),
     carcDesertTex: makeProceduralCamoTex('#a69472', 'rgba(130,112,82,0.48)', 'rgba(186,168,132,0.38)', tracker),
     charredTex: makeProceduralCamoTex('#24201c', 'rgba(65,36,20,0.65)', 'rgba(16,15,14,0.85)', tracker, true),
     camoUniformNorthTex: makeProceduralCamoTex('#55664c', '#35422e', '#718264', tracker),
     camoUniformSouthTex: makeProceduralCamoTex('#968562', '#6c5d42', '#b3a17a', tracker),
+    headlightBeamTex: makeHeadlightBeamTex(tracker),
+    headlightSplashTex: makeHeadlightSplashTex(tracker),
     tireMat: tracker.trackMat(new THREE.MeshStandardMaterial({ color: '#1b1d20', roughness: 0.92, metalness: 0.05 })),
     steelMat: tracker.trackMat(new THREE.MeshStandardMaterial({ color: '#2b323b', roughness: 0.42, metalness: 0.72 })),
     glassMat: tracker.trackMat(new THREE.MeshStandardMaterial({ color: '#15222e', roughness: 0.18, metalness: 0.65 })),
@@ -190,6 +301,8 @@ export function createSharedAssetResources(tracker: ElementResourceTracker): Sha
       muzzleCone,
       flashSphere: tracker.trackGeo(new THREE.SphereGeometry(0.28, 10, 8)),
       flashCone,
+      headlightCone,
+      headlightSplash,
     },
   };
 }
@@ -267,12 +380,161 @@ function createMuzzleFlashRig(shared: SharedAssetResources, scale = 1): THREE.Gr
   return g;
 }
 
+function createHeadlightBeamRig(
+  emitterZ: number,
+  emitterY: number,
+  halfWidthX: number,
+  shared: SharedAssetResources,
+  tracker: ElementResourceTracker
+): { group: THREE.Group; mats: THREE.MeshBasicMaterial[] } {
+  const group = new THREE.Group();
+  const coneMat = tracker.trackMat(
+    new THREE.MeshBasicMaterial({
+      map: shared.headlightBeamTex,
+      color: '#fff2cc',
+      transparent: true,
+      opacity: 0.14,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    })
+  );
+  const splashMat = tracker.trackMat(
+    new THREE.MeshBasicMaterial({
+      map: shared.headlightSplashTex,
+      color: '#fff0c4',
+      transparent: true,
+      opacity: 0.42,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    })
+  );
+
+  for (const side of [-1, 1]) {
+    const beam = new THREE.Mesh(shared.sharedGeos.headlightCone, coneMat);
+    beam.position.set(side * halfWidthX, emitterY, emitterZ);
+    beam.rotation.x = 0.14;
+    beam.castShadow = false;
+    beam.receiveShadow = false;
+    group.add(beam);
+
+    const splash = new THREE.Mesh(shared.sharedGeos.headlightSplash, splashMat);
+    splash.position.set(side * halfWidthX * 1.15, 0.09, emitterZ + 6.0);
+    splash.castShadow = false;
+    splash.receiveShadow = false;
+    group.add(splash);
+  }
+
+  return { group, mats: [coneMat, splashMat] };
+}
+
+function createChildElementContext(
+  elemManifest: RealElementManifest,
+  faction: 'north' | 'south' | 'neutral',
+  parentCtx?: ElementContext
+): Record<string, unknown> {
+  return {
+    id: elemManifest.id,
+    type: elemManifest.type,
+    name: elemManifest.id,
+    variant: 'standard',
+    placement: {
+      slotId: parentCtx?.placement.slotId ?? 'first-dawn-stage',
+      region: faction === 'south' ? 'south' : 'north',
+      neighborhood: parentCtx?.placement.neighborhood ?? 'north-castle',
+      position: { x: 0, y: 0, z: 0 },
+      rotationY: 0,
+      footprint: { width: 4.5, depth: 8.5 },
+    },
+    settings: elemManifest.settings,
+    metadata: { createdBy: 'first-dawn-01' },
+    animation: elemManifest.animation,
+    getGroundHeight: parentCtx?.getGroundHeight ?? (() => 0),
+    reportError: parentCtx?.reportError ?? (() => {}),
+    env: { isNight: true, nightFactor: 1.0 },
+  };
+}
+
+function collectOpacitySnapshots(object: THREE.Object3D): MaterialOpacitySnapshot[] {
+  const seen = new Set<THREE.Material>();
+  const list: MaterialOpacitySnapshot[] = [];
+  object.traverse((obj) => {
+    if (obj instanceof THREE.Sprite || obj instanceof THREE.Points) return;
+    if (obj instanceof THREE.Mesh) {
+      const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+      for (let i = 0; i < mats.length; i++) {
+        const m = mats[i];
+        if (!m || seen.has(m)) continue;
+        seen.add(m);
+        // Keep transparent VFX, lights, sprites, or glass intact at full opacity; only fade structural materials cleanly
+        if (m.blending === THREE.AdditiveBlending) continue;
+        list.push({
+          mat: m,
+          baseTransparent: m.transparent,
+          baseOpacity: m.opacity,
+          baseDepthWrite: m.depthWrite,
+        });
+      }
+    }
+  });
+  return list;
+}
+
+function instantiateRealVehicle(
+  rigId: string,
+  elemType: string,
+  factory: (manifest: unknown) => RealElementRuntime,
+  settings: Record<string, unknown>,
+  faction: 'north' | 'south' | 'neutral',
+  parentCtx?: ElementContext
+): { adapter: RealElementAdapter; group: THREE.Group } {
+  const elemManifest: RealElementManifest = {
+    id: `fd-${rigId}-${elemType}`,
+    type: elemType,
+    settings: { ...settings },
+    animation: {
+      hasAnimation: true,
+      ambientMotion: false,
+      speed: 1,
+      durationSeconds: 4.5,
+    },
+  };
+  const instance = factory(elemManifest);
+  const childCtx = createChildElementContext(elemManifest, faction, parentCtx);
+  const group = instance.build(childCtx);
+  return {
+    adapter: {
+      manifest: elemManifest,
+      instance,
+      lastTimeSec: -1,
+      lastFiredShot: -Infinity,
+    },
+    group,
+  };
+}
+
+function buildHeadlightDimsByKind(kind: VehicleKind): { z: number; y: number; halfX: number } | null {
+  switch (kind) {
+    case 'abrams':
+      return { z: 3.72, y: 1.12, halfX: 0.96 };
+    case 'dragoon':
+      return { z: 3.34, y: 1.38, halfX: 0.88 };
+    case 'm1070':
+      return { z: 4.55, y: 1.24, halfX: 0.94 };
+    case 'himars':
+      return { z: 3.05, y: 1.24, halfX: 0.9 };
+    default:
+      return null;
+  }
+}
+
 export function buildVehicleRig(
   id: string,
   kind: VehicleKind,
   faction: 'north' | 'south' | 'neutral',
   shared: SharedAssetResources,
-  tracker: ElementResourceTracker
+  tracker: ElementResourceTracker,
+  parentCtx?: ElementContext
 ): VehicleRig {
   const root = new THREE.Group();
   root.name = `fd-vehicle-${id}`;
@@ -281,8 +543,8 @@ export function buildVehicleRig(
 
   const allWheels: THREE.Object3D[] = [];
   const steerablePivots: THREE.Group[] = [];
-  const { armorMat, trimMat } = makeBodyMats(faction, shared, tracker);
-  const fadeMaterials: THREE.Material[] = [armorMat, trimMat];
+  const fadeMaterials: THREE.Material[] = [];
+  let opacitySnapshots: MaterialOpacitySnapshot[] = [];
 
   let turretPivot: THREE.Group | undefined;
   let gunPivot: THREE.Group | undefined;
@@ -293,146 +555,105 @@ export function buildVehicleRig(
   let intactGroup: THREE.Group | undefined;
   let wreckedGroup: THREE.Group | undefined;
   let emberMat: THREE.MeshStandardMaterial | undefined;
+  let primaryAdapter: RealElementAdapter | undefined;
+  let secondaryAdapter: RealElementAdapter | undefined;
 
-  if (kind === 'dragoon') {
-    // M1296 Stryker Dragoon (8x8 + MCT-30 turret + 30mm cannon)
-    addAxleWheels(bodyPivot, [2.15, 0.72, -0.72, -2.15], 1.26, 0.56, shared.sharedGeos.wheelMed, shared, trimMat, 2, allWheels, steerablePivots);
-
-    const lowerHull = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(2.26, 0.72, 6.2)), trimMat);
-    lowerHull.position.set(0, 0.96, 0);
-    const upperHull = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(2.48, 0.78, 5.75)), armorMat);
-    upperHull.position.set(0, 1.58, -0.15);
-    const glacis = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(2.36, 0.54, 1.4)), armorMat);
-    glacis.position.set(0, 1.46, 2.75);
-    glacis.rotation.x = 0.45;
-    const visor = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(1.5, 0.22, 0.14)), shared.glassMat);
-    visor.position.set(0, 1.72, 2.65);
-    bodyPivot.add(lowerHull, upperHull, glacis, visor);
-
-    turretPivot = new THREE.Group();
-    turretPivot.position.set(0, 1.98, 0.1);
-    const turret = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(1.36, 0.62, 1.85)), armorMat);
-    turret.position.y = 0.32;
-    const optic = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(0.32, 0.24, 0.32)), shared.glassMat);
-    optic.position.set(0.46, 0.52, 0.55);
-    turretPivot.add(turret, optic);
-
-    gunPivot = new THREE.Group();
-    gunPivot.position.set(0, 0.38, 0.85);
-    barrelRecoilGroup = new THREE.Group();
-    const cannon = new THREE.Mesh(tracker.trackGeo(new THREE.CylinderGeometry(0.055, 0.075, 2.35, 10)), shared.steelMat);
-    cannon.rotation.x = Math.PI / 2;
-    cannon.position.z = 1.15;
-    barrelRecoilGroup.add(cannon);
-    muzzleFlashGroup = createMuzzleFlashRig(shared, 0.62);
-    muzzleFlashGroup.position.z = 2.4;
-    barrelRecoilGroup.add(muzzleFlashGroup);
-    gunPivot.add(barrelRecoilGroup);
-    turretPivot.add(gunPivot);
-    bodyPivot.add(turretPivot);
-  } else if (kind === 'abrams') {
-    // M1A1 Abrams MBT (tracks + road wheels + wedge turret + 120mm gun)
-    for (const side of [-1, 1]) {
-      const track = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(0.66, 0.78, 7.2)), shared.tireMat);
-      track.position.set(side * 1.38, 0.42, 0);
-      const skirt = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(0.16, 0.58, 7.0)), trimMat);
-      skirt.position.set(side * 1.74, 0.85, 0);
-      bodyPivot.add(track, skirt);
-      for (let w = 0; w < 6; w++) {
-        const rw = new THREE.Mesh(shared.sharedGeos.wheelRoad, trimMat);
-        rw.position.set(side * 1.38, 0.38, -2.55 + w * 1.02);
-        bodyPivot.add(rw);
-        allWheels.push(rw);
-      }
-    }
-    const hull = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(2.65, 0.82, 7.1)), armorMat);
-    hull.position.set(0, 1.02, 0);
-    const frontSlope = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(2.58, 0.44, 1.65)), armorMat);
-    frontSlope.position.set(0, 1.18, 3.05);
-    frontSlope.rotation.x = 0.36;
-    const engineDeck = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(2.4, 0.2, 2.2)), trimMat);
-    engineDeck.position.set(0, 1.48, -2.1);
-    bodyPivot.add(hull, frontSlope, engineDeck);
-
-    turretPivot = new THREE.Group();
-    turretPivot.position.set(0, 1.44, 0.25);
-    const turretMain = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(2.52, 0.78, 2.85)), armorMat);
-    turretMain.position.set(0, 0.39, -0.2);
-    const turretCheek = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(2.35, 0.68, 1.35)), armorMat);
-    turretCheek.position.set(0, 0.36, 1.32);
-    turretCheek.rotation.x = -0.24;
-    const bustle = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(2.2, 0.62, 1.1)), trimMat);
-    bustle.position.set(0, 0.45, -1.9);
-    turretPivot.add(turretMain, turretCheek, bustle);
-
-    gunPivot = new THREE.Group();
-    gunPivot.position.set(0, 0.42, 1.65);
-    barrelRecoilGroup = new THREE.Group();
-    const gunTube = new THREE.Mesh(tracker.trackGeo(new THREE.CylinderGeometry(0.085, 0.11, 4.35, 12)), armorMat);
-    gunTube.rotation.x = Math.PI / 2;
-    gunTube.position.z = 2.15;
-    const fumeExtractor = new THREE.Mesh(tracker.trackGeo(new THREE.CylinderGeometry(0.14, 0.14, 0.65, 12)), trimMat);
-    fumeExtractor.rotation.x = Math.PI / 2;
-    fumeExtractor.position.z = 1.65;
-    barrelRecoilGroup.add(gunTube, fumeExtractor);
-    muzzleFlashGroup = createMuzzleFlashRig(shared, 1.15);
-    muzzleFlashGroup.position.z = 4.4;
-    barrelRecoilGroup.add(muzzleFlashGroup);
-    gunPivot.add(barrelRecoilGroup);
-    turretPivot.add(gunPivot);
-    bodyPivot.add(turretPivot);
+  if (kind === 'abrams') {
+    const built = instantiateRealVehicle(
+      id,
+      'm1a2-abrams',
+      createM1a2AbramsElement as unknown as (m: unknown) => RealElementRuntime,
+      { turretDeg: 0, elevDeg: 0, lightsOn: true, autoFire: false },
+      faction,
+      parentCtx
+    );
+    primaryAdapter = built.adapter;
+    bodyPivot.add(built.group);
+    opacitySnapshots = collectOpacitySnapshots(built.group);
+  } else if (kind === 'dragoon') {
+    const built = instantiateRealVehicle(
+      id,
+      'stryker-dragoon',
+      createStrykerDragoonElement as unknown as (m: unknown) => RealElementRuntime,
+      { turretDeg: 0, elevDeg: 0, steerDeg: 0, wheelRollRad: 0, lightsOn: true, autoFire: false, burstMode: true },
+      faction,
+      parentCtx
+    );
+    primaryAdapter = built.adapter;
+    bodyPivot.add(built.group);
+    opacitySnapshots = collectOpacitySnapshots(built.group);
+  } else if (kind === 'm1070') {
+    const built = instantiateRealVehicle(
+      id,
+      'm1070-hets',
+      createM1070HetsElement as unknown as (m: unknown) => RealElementRuntime,
+      { wheelRollRad: 0, steerDeg: 0, rampAngleRad: 0, lightsOn: true },
+      faction,
+      parentCtx
+    );
+    primaryAdapter = built.adapter;
+    bodyPivot.add(built.group);
+    opacitySnapshots = collectOpacitySnapshots(built.group);
   } else if (kind === 'paladin') {
-    // M109 Paladin 155mm Self-Propelled Howitzer
-    for (const side of [-1, 1]) {
-      const track = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(0.62, 0.78, 6.4)), shared.tireMat);
-      track.position.set(side * 1.28, 0.42, 0);
-      bodyPivot.add(track);
-      for (let w = 0; w < 6; w++) {
-        const rw = new THREE.Mesh(shared.sharedGeos.wheelRoad, trimMat);
-        rw.position.set(side * 1.28, 0.38, -2.35 + w * 0.94);
-        bodyPivot.add(rw);
-        allWheels.push(rw);
-      }
-      // Rear recoil spades planted cleanly on ground behind chassis
-      const spade = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(0.45, 0.68, 0.24)), shared.steelMat);
-      spade.position.set(side * 0.95, 0.34, -3.35);
-      spade.rotation.x = -0.35;
-      bodyPivot.add(spade);
-    }
-    const hull = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(2.5, 0.95, 6.2)), armorMat);
-    hull.position.set(0, 1.08, 0);
-    const driverCab = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(1.15, 0.56, 1.45)), trimMat);
-    driverCab.position.set(-0.55, 1.62, 1.95);
-    bodyPivot.add(hull, driverCab);
+    // Artillery Battery Slot -> Real Detailed M777 155mm Howitzer Element
+    const built = instantiateRealVehicle(
+      id,
+      'm777-howitzer',
+      createM777HowitzerElement as unknown as (m: unknown) => RealElementRuntime,
+      { elevationDeg: 22, traverseDeg: 0, autoFire: false, silentAudio: true },
+      faction,
+      parentCtx
+    );
+    primaryAdapter = built.adapter;
+    bodyPivot.add(built.group);
+    opacitySnapshots = collectOpacitySnapshots(built.group);
+  } else if (kind === 'humvee-burned') {
+    const built = instantiateRealVehicle(
+      id,
+      'destroyed-humvee',
+      createDestroyedHumveeElement as unknown as (m: unknown) => RealElementRuntime,
+      {},
+      faction,
+      parentCtx
+    );
+    primaryAdapter = built.adapter;
+    bodyPivot.add(built.group);
+    opacitySnapshots = collectOpacitySnapshots(built.group);
+  } else if (kind === 'target-truck') {
+    // Intact M1070 Transporter -> Swaps to Burned Destroyed Humvee Wreckage on Artillery Hit (t >= 79s)
+    const intactBuilt = instantiateRealVehicle(
+      `${id}-intact`,
+      'm1070-hets',
+      createM1070HetsElement as unknown as (m: unknown) => RealElementRuntime,
+      { wheelRollRad: 0, steerDeg: 0, rampAngleRad: 0, lightsOn: true },
+      faction,
+      parentCtx
+    );
+    intactGroup = intactBuilt.group;
+    primaryAdapter = intactBuilt.adapter;
 
-    turretPivot = new THREE.Group();
-    turretPivot.position.set(0, 1.56, -0.75);
-    const spgTurret = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(2.42, 1.38, 3.05)), armorMat);
-    spgTurret.position.set(0, 0.7, -0.2);
-    const bustleRack = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(2.2, 0.85, 0.7)), trimMat);
-    bustleRack.position.set(0, 0.82, -1.95);
-    turretPivot.add(spgTurret, bustleRack);
+    const wreckedBuilt = instantiateRealVehicle(
+      `${id}-wrecked`,
+      'destroyed-humvee',
+      createDestroyedHumveeElement as unknown as (m: unknown) => RealElementRuntime,
+      {},
+      'neutral',
+      parentCtx
+    );
+    wreckedGroup = wreckedBuilt.group;
+    wreckedGroup.visible = false;
+    secondaryAdapter = wreckedBuilt.adapter;
 
-    gunPivot = new THREE.Group();
-    gunPivot.position.set(0, 0.78, 1.15);
-    barrelRecoilGroup = new THREE.Group();
-    const gunTube = new THREE.Mesh(tracker.trackGeo(new THREE.CylinderGeometry(0.11, 0.14, 5.2, 14)), armorMat);
-    gunTube.rotation.x = Math.PI / 2;
-    gunTube.position.z = 2.6;
-    const evac = new THREE.Mesh(tracker.trackGeo(new THREE.CylinderGeometry(0.18, 0.18, 0.8, 12)), trimMat);
-    evac.rotation.x = Math.PI / 2;
-    evac.position.z = 2.05;
-    const muzzleBrake = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(0.36, 0.24, 0.42)), shared.steelMat);
-    muzzleBrake.position.z = 5.22;
-    barrelRecoilGroup.add(gunTube, evac, muzzleBrake);
-    muzzleFlashGroup = createMuzzleFlashRig(shared, 1.55);
-    muzzleFlashGroup.position.z = 5.48;
-    barrelRecoilGroup.add(muzzleFlashGroup);
-    gunPivot.add(barrelRecoilGroup);
-    turretPivot.add(gunPivot);
-    bodyPivot.add(turretPivot);
-  } else if (kind === 'himars') {
-    // M142 HIMARS 6x6 MLRS
+    bodyPivot.add(intactGroup, wreckedGroup);
+    opacitySnapshots = [
+      ...collectOpacitySnapshots(intactGroup),
+      ...collectOpacitySnapshots(wreckedGroup),
+    ];
+  } else {
+    // 'himars': M142 HIMARS 6x6 MLRS
+    const { armorMat, trimMat } = makeBodyMats(faction, shared, tracker);
+    fadeMaterials.push(armorMat, trimMat);
+
     addAxleWheels(bodyPivot, [2.1, -1.15, -2.45], 1.18, 0.56, shared.sharedGeos.wheelMed, shared, trimMat, 1, allWheels, steerablePivots);
     const frame = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(2.1, 0.42, 6.4)), shared.steelMat);
     frame.position.set(0, 0.82, -0.1);
@@ -474,113 +695,25 @@ export function buildVehicleRig(
 
     turretPivot.add(gunPivot);
     bodyPivot.add(turretPivot);
-  } else if (kind === 'm1070') {
-    // M1070 Heavy Troop Carrier Truck with lowering rear ramp
-    addAxleWheels(bodyPivot, [3.35, 1.65, -1.35, -3.15], 1.36, 0.72, shared.sharedGeos.wheelHeavy, shared, trimMat, 2, allWheels, steerablePivots);
 
-    const chassis = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(2.45, 0.46, 8.8)), shared.steelMat);
-    chassis.position.set(0, 0.96, 0);
-    const cab = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(2.68, 1.68, 2.85)), armorMat);
-    cab.position.set(0, 1.98, 2.75);
-    const hood = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(2.42, 0.98, 1.35)), armorMat);
-    hood.position.set(0, 1.66, 4.35);
-    const windshield = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(2.28, 0.62, 0.14)), shared.glassMat);
-    windshield.position.set(0, 2.18, 4.18);
-    bodyPivot.add(chassis, cab, hood, windshield);
-
-    // Covered Troop Cargo Bay (open rear portal so dismounting soldiers visibly walk inside -> outside)
-    const bedFloor = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(2.76, 0.22, 5.45)), trimMat);
-    bedFloor.position.set(0, 1.24, -1.55);
-    const leftWall = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(0.16, 1.75, 5.45)), trimMat);
-    leftWall.position.set(-1.32, 2.18, -1.55);
-    const rightWall = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(0.16, 1.75, 5.45)), trimMat);
-    rightWall.position.set(1.32, 2.18, -1.55);
-    const frontBulkhead = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(2.76, 1.75, 0.18)), trimMat);
-    frontBulkhead.position.set(0, 2.18, 1.12);
-    const tarpRoof = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(2.84, 0.28, 5.52)), armorMat);
-    tarpRoof.position.set(0, 3.12, -1.55);
-    bodyPivot.add(bedFloor, leftWall, rightWall, frontBulkhead, tarpRoof);
-
-    // Rear Lowering Ramp hinged at rear sill (y = 1.24, z = -4.28)
-    rampPivot = new THREE.Group();
-    rampPivot.position.set(0, 1.24, -4.28);
-    const rampSlab = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(2.42, 1.56, 0.16)), trimMat);
-    rampSlab.position.set(0, 0.78, 0);
-    rampPivot.add(rampSlab);
-    bodyPivot.add(rampPivot);
-  } else if (kind === 'humvee-burned') {
-    // Burned & Destroyed Military Humvee (Scene 12 aftermath highlight)
-    addAxleWheels(bodyPivot, [1.58, -1.52], 1.02, 0.42, shared.sharedGeos.wheelRoad, shared, trimMat, 1, allWheels, steerablePivots);
-    // Tilt front-left wheel outward/collapsed
-    if (steerablePivots[0]) {
-      steerablePivots[0].rotation.z = 0.34;
-      steerablePivots[0].rotation.y = -0.35;
-      steerablePivots[0].position.y = 0.28;
-    }
-
-    const bodyLower = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(2.14, 0.74, 4.55)), armorMat);
-    bodyLower.position.set(0, 0.86, 0);
-    const cab = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(1.98, 0.72, 2.45)), armorMat);
-    cab.position.set(0, 1.56, -0.22);
-    cab.rotation.z = 0.04;
-    const hood = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(1.95, 0.22, 1.55)), trimMat);
-    hood.position.set(0.05, 1.32, 1.52);
-    hood.rotation.x = -0.14;
-    hood.rotation.z = -0.05;
-    const shatteredFrame = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(1.86, 0.46, 0.12)), shared.steelMat);
-    shatteredFrame.position.set(0, 1.52, 0.96);
-    shatteredFrame.rotation.x = 0.35;
-    const turretRing = new THREE.Mesh(tracker.trackGeo(new THREE.TorusGeometry(0.42, 0.08, 6, 12)), shared.steelMat);
-    turretRing.rotation.x = Math.PI / 2;
-    turretRing.position.set(0, 1.94, -0.25);
-
-    emberMat = tracker.trackMat(
-      new THREE.MeshStandardMaterial({
-        color: '#2b1206',
-        emissive: '#ff5200',
-        emissiveIntensity: 1.4,
-        roughness: 0.9,
-      })
-    );
-    fadeMaterials.push(emberMat);
-    const emberCore = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(1.15, 0.16, 1.25)), emberMat);
-    emberCore.position.set(0, 1.26, -0.35);
-
-    bodyPivot.add(bodyLower, cab, hood, shatteredFrame, turretRing, emberCore);
-  } else {
-    // 'target-truck' (Bridge-approach temporary target: intact -> scorched wreck after Scene 09 impact)
-    intactGroup = new THREE.Group();
-    addAxleWheels(intactGroup, [1.9, -1.6], 1.12, 0.52, shared.sharedGeos.wheelMed, shared, trimMat, 1, allWheels, steerablePivots);
-    const cab = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(2.2, 1.45, 1.9)), armorMat);
-    cab.position.set(0, 1.55, 1.7);
-    const cargo = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(2.35, 1.65, 3.8)), trimMat);
-    cargo.position.set(0, 1.72, -1.0);
-    intactGroup.add(cab, cargo);
-
-    wreckedGroup = new THREE.Group();
-    const charredMat = tracker.trackMat(
-      new THREE.MeshStandardMaterial({ color: '#ffffff', map: shared.charredTex, roughness: 0.94, metalness: 0.1 })
-    );
-    fadeMaterials.push(charredMat);
-    const wHull = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(2.32, 0.95, 5.4)), charredMat);
-    wHull.position.set(0, 0.72, 0);
-    const wCab = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(2.15, 0.82, 1.7)), charredMat);
-    wCab.position.set(0, 1.22, 1.65);
-    wCab.rotation.z = 0.12;
-    wreckedGroup.add(wHull, wCab);
-    wreckedGroup.visible = false;
-
-    bodyPivot.add(intactGroup, wreckedGroup);
-  }
-
-  enableCastReceiveShadows(bodyPivot);
-  if (muzzleFlashGroup) {
+    enableCastReceiveShadows(bodyPivot);
     muzzleFlashGroup.traverse((c) => {
       if (c instanceof THREE.Mesh) {
         c.castShadow = false;
         c.receiveShadow = false;
       }
     });
+    opacitySnapshots = collectOpacitySnapshots(bodyPivot);
+  }
+
+  let headlightBeamGroup: THREE.Group | undefined;
+  let headlightBeamMats: THREE.MeshBasicMaterial[] | undefined;
+  const beamSpec = buildHeadlightDimsByKind(kind);
+  if (beamSpec) {
+    const beams = createHeadlightBeamRig(beamSpec.z, beamSpec.y, beamSpec.halfX, shared, tracker);
+    headlightBeamGroup = beams.group;
+    headlightBeamMats = beams.mats;
+    bodyPivot.add(headlightBeamGroup);
   }
 
   return {
@@ -599,11 +732,118 @@ export function buildVehicleRig(
     intactGroup,
     wreckedGroup,
     emberMat,
+    headlightBeamGroup,
+    headlightBeamMats,
+    primaryAdapter,
+    secondaryAdapter,
+    opacitySnapshots,
     fadeMaterials,
+    dispose: () => {
+      primaryAdapter?.instance.dispose?.();
+      secondaryAdapter?.instance.dispose?.();
+      primaryAdapter = undefined;
+      secondaryAdapter = undefined;
+    },
   };
 }
 
-export function applyVehiclePose(rig: VehicleRig, state: VehiclePoseState, emberStrength: number): void {
+function syncAdapterSettings(adapter: RealElementAdapter, kind: VehicleKind, state: VehiclePoseState): void {
+  const s = adapter.manifest.settings;
+  if (kind === 'abrams') {
+    s.turretDeg = THREE.MathUtils.radToDeg(-state.turretYaw);
+    s.elevDeg = THREE.MathUtils.radToDeg(state.barrelElev);
+    s.lightsOn = true;
+    s.autoFire = false;
+  } else if (kind === 'dragoon') {
+    s.turretDeg = THREE.MathUtils.radToDeg(-state.turretYaw);
+    s.elevDeg = THREE.MathUtils.radToDeg(state.barrelElev);
+    s.steerDeg = THREE.MathUtils.radToDeg(-state.steerAngle);
+    s.wheelRollRad = state.wheelRollRad;
+    s.lightsOn = true;
+    s.autoFire = false;
+    s.burstMode = true;
+  } else if (kind === 'm1070' || kind === 'target-truck') {
+    s.wheelRollRad = state.wheelRollRad;
+    s.steerDeg = THREE.MathUtils.radToDeg(-state.steerAngle);
+    s.rampAngleRad = -state.rampAngleRad;
+    s.lightsOn = true;
+  } else if (kind === 'paladin') {
+    s.elevationDeg = THREE.MathUtils.radToDeg(state.barrelElev);
+    s.traverseDeg = THREE.MathUtils.radToDeg(state.turretYaw);
+    s.autoFire = false;
+    s.silentAudio = true;
+  }
+}
+
+function stepAdapter(
+  adapter: RealElementAdapter,
+  kind: VehicleKind,
+  state: VehiclePoseState,
+  evalCtx: VehiclePoseEvalContext
+): void {
+  const t = evalCtx.timeSeconds;
+  const env = { isNight: evalCtx.nightFactor > 0.3, nightFactor: evalCtx.nightFactor };
+  syncAdapterSettings(adapter, kind, state);
+
+  if (t < adapter.lastTimeSec - 0.001) {
+    adapter.lastFiredShot = -Infinity;
+  }
+
+  // Locate most recent scheduled shot inside active recoil/tracer window
+  let activeShotTime = -Infinity;
+  for (let i = 0; i < state.shotTimestamps.length; i++) {
+    const ft = state.shotTimestamps[i];
+    if (t >= ft && t - ft < 0.95 && ft > activeShotTime) {
+      activeShotTime = ft;
+    }
+  }
+
+  const jumpDt = adapter.lastTimeSec < 0 ? 1 : Math.abs(t - adapter.lastTimeSec);
+  const needsSeekSync = evalCtx.isSeeking || jumpDt > 0.16 || t < adapter.lastTimeSec;
+
+  if (activeShotTime > -Infinity && adapter.lastFiredShot !== activeShotTime) {
+    adapter.lastFiredShot = activeShotTime;
+    // Align internal clock cleanly to shot timestamp, fire, then catch up to `t`
+    adapter.instance.evaluateAt?.(activeShotTime, env);
+    if (kind === 'abrams') {
+      adapter.instance.onInteract?.('fire');
+    } else if (kind === 'dragoon') {
+      adapter.instance.onInteract?.('burst');
+    } else if (kind === 'paladin') {
+      adapter.instance.onInteract?.({ type: 'fire', audio: false });
+    }
+    const postShot = Math.min(0.95, Math.max(0, t - activeShotTime));
+    const subStep = 0.035;
+    let simT = activeShotTime;
+    while (simT < activeShotTime + postShot) {
+      simT = Math.min(activeShotTime + postShot, simT + subStep);
+      adapter.instance.evaluateAt?.(simT, env);
+    }
+    adapter.instance.evaluateAt?.(t, env);
+  } else if (needsSeekSync) {
+    if (adapter.instance.evaluateAt) {
+      adapter.instance.evaluateAt(t, env);
+    } else {
+      adapter.instance.update?.(0.033, t, env);
+    }
+  } else {
+    const dt = Math.max(0, Math.min(0.1, evalCtx.deltaSeconds));
+    if (adapter.instance.update) {
+      adapter.instance.update(dt, t, env);
+    } else {
+      adapter.instance.evaluateAt?.(t, env);
+    }
+  }
+
+  adapter.lastTimeSec = t;
+}
+
+export function applyVehiclePose(
+  rig: VehicleRig,
+  state: VehiclePoseState,
+  emberStrength: number,
+  evalCtx: VehiclePoseEvalContext
+): void {
   rig.root.visible = state.visible && state.opacity > 0.01;
   if (!rig.root.visible) return;
 
@@ -612,53 +852,89 @@ export function applyVehiclePose(rig: VehicleRig, state: VehiclePoseState, ember
   rig.bodyPivot.rotation.x = state.pitch;
   rig.bodyPivot.rotation.z = state.roll;
 
-  for (let i = 0; i < rig.allWheels.length; i++) {
-    rig.allWheels[i].rotation.x = state.wheelRollRad;
-  }
-  for (let i = 0; i < rig.steerablePivots.length; i++) {
-    rig.steerablePivots[i].rotation.y = state.steerAngle;
-  }
-
-  if (rig.turretPivot) {
-    rig.turretPivot.rotation.y = state.turretYaw;
-  }
-  if (rig.gunPivot) {
-    rig.gunPivot.rotation.x = -state.barrelElev;
-  }
-  if (rig.barrelRecoilGroup) {
-    rig.barrelRecoilGroup.position.z = -state.barrelRecoil;
-  }
-  if (rig.rampPivot) {
-    rig.rampPivot.rotation.x = -state.rampAngleRad;
-  }
-  if (rig.muzzleFlashGroup) {
-    rig.muzzleFlashGroup.visible = state.muzzleFlash > 0.02;
-    if (rig.muzzleFlashGroup.visible) {
-      rig.muzzleFlashGroup.scale.setScalar(0.65 + state.muzzleFlash * 0.7);
-    }
-  }
-  if (rig.rocketCaps) {
-    for (let i = 0; i < rig.rocketCaps.length; i++) {
-      rig.rocketCaps[i].visible = i >= state.rocketLaunchedCount;
-    }
-  }
-  if (rig.intactGroup && rig.wreckedGroup) {
+  // Real root vehicle instances
+  if (rig.kind === 'target-truck' && rig.intactGroup && rig.wreckedGroup) {
     const isWrecked = state.turretYaw >= 0.5;
     rig.intactGroup.visible = !isWrecked;
     rig.wreckedGroup.visible = isWrecked;
-  }
-  if (rig.emberMat) {
-    rig.emberMat.emissiveIntensity = 0.6 + emberStrength * 1.9;
+    if (!isWrecked && rig.primaryAdapter) {
+      stepAdapter(rig.primaryAdapter, 'm1070', state, evalCtx);
+    } else if (isWrecked && rig.secondaryAdapter) {
+      stepAdapter(rig.secondaryAdapter, 'humvee-burned', state, evalCtx);
+    }
+  } else if (rig.primaryAdapter) {
+    stepAdapter(rig.primaryAdapter, rig.kind, state, evalCtx);
+  } else {
+    // Procedural rig controls (e.g. M142 HIMARS MLRS)
+    for (let i = 0; i < rig.allWheels.length; i++) {
+      rig.allWheels[i].rotation.x = state.wheelRollRad;
+    }
+    for (let i = 0; i < rig.steerablePivots.length; i++) {
+      rig.steerablePivots[i].rotation.y = state.steerAngle;
+    }
+    if (rig.turretPivot) {
+      rig.turretPivot.rotation.y = state.turretYaw;
+    }
+    if (rig.gunPivot) {
+      rig.gunPivot.rotation.x = -state.barrelElev;
+    }
+    if (rig.barrelRecoilGroup) {
+      rig.barrelRecoilGroup.position.z = -state.barrelRecoil;
+    }
+    if (rig.rampPivot) {
+      rig.rampPivot.rotation.x = -state.rampAngleRad;
+    }
+    if (rig.muzzleFlashGroup) {
+      rig.muzzleFlashGroup.visible = state.muzzleFlash > 0.02;
+      if (rig.muzzleFlashGroup.visible) {
+        rig.muzzleFlashGroup.scale.setScalar(0.65 + state.muzzleFlash * 0.7);
+      }
+    }
+    if (rig.rocketCaps) {
+      for (let i = 0; i < rig.rocketCaps.length; i++) {
+        rig.rocketCaps[i].visible = i >= state.rocketLaunchedCount;
+      }
+    }
+    if (rig.emberMat) {
+      rig.emberMat.emissiveIntensity = 0.6 + emberStrength * 1.9;
+    }
   }
 
+  // Night headlight volumetric beams (turned off when target-truck is wrecked)
+  if (rig.headlightBeamGroup && rig.headlightBeamMats) {
+    const targetIntact = rig.kind !== 'target-truck' || state.turretYaw < 0.5;
+    const beamStrength = targetIntact ? evalCtx.nightFactor * state.opacity : 0;
+    rig.headlightBeamGroup.visible = beamStrength > 0.08;
+    if (rig.headlightBeamGroup.visible) {
+      rig.headlightBeamMats[0].opacity = 0.16 * beamStrength;
+      rig.headlightBeamMats[1].opacity = 0.38 * beamStrength;
+    }
+  }
+
+  // Smooth fade-in / fade-out preserving original transparent states for smoke/glass/embers
   const isFading = state.opacity < 0.985;
-  for (let i = 0; i < rig.fadeMaterials.length; i++) {
-    const m = rig.fadeMaterials[i];
-    if (m.transparent !== isFading || Math.abs(m.opacity - state.opacity) > 0.01) {
-      m.transparent = isFading;
-      m.opacity = state.opacity;
-      m.depthWrite = state.opacity > 0.6;
-      m.needsUpdate = true;
+  for (let i = 0; i < rig.opacitySnapshots.length; i++) {
+    const snap = rig.opacitySnapshots[i];
+    const m = snap.mat;
+    if (!isFading) {
+      if (
+        m.transparent !== snap.baseTransparent ||
+        Math.abs(m.opacity - snap.baseOpacity) > 0.01 ||
+        m.depthWrite !== snap.baseDepthWrite
+      ) {
+        m.transparent = snap.baseTransparent;
+        m.opacity = snap.baseOpacity;
+        m.depthWrite = snap.baseDepthWrite;
+        m.needsUpdate = true;
+      }
+    } else {
+      const targetOp = snap.baseOpacity * state.opacity;
+      if (!m.transparent || Math.abs(m.opacity - targetOp) > 0.01) {
+        m.transparent = true;
+        m.opacity = targetOp;
+        m.depthWrite = snap.baseDepthWrite && state.opacity > 0.6;
+        m.needsUpdate = true;
+      }
     }
   }
 }

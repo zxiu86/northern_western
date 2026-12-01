@@ -11,26 +11,29 @@ import {
   enableCastReceiveShadows,
 } from './shared/materialUtils';
 
-const tracker = new ElementResourceTracker();
+export function createM777HowitzerElement(manifest) {
+  let tracker = new ElementResourceTracker();
 
-let root = null;
-let howitzerRoot = null;
-let upperCarriage = null;
-let elevatingGroup = null;
-let recoilingGroup = null;
-let leftWheel = null;
-let rightWheel = null;
-let muzzleLight = null;
-let muzzleFlashGroup = null;
+  let root = null;
+  let howitzerRoot = null;
+  let upperCarriage = null;
+  let elevatingGroup = null;
+  let recoilingGroup = null;
+  let leftWheel = null;
+  let rightWheel = null;
+  let muzzleLight = null;
+  let muzzleFlashGroup = null;
 
-let particles = [];
-let shockwaves = [];
-let debris = [];
+  let particles = [];
+  let shockwaves = [];
+  let debris = [];
 
-const textures = {};
-let audioCtx = null;
-let hasFiredOnce = false;
-let lastNightFactor = 0;
+  const textures = {};
+  let audioCtx = null;
+  let buildCtx = null;
+  let hasFiredOnce = false;
+  let lastNightFactor = 0;
+  let lastEvaluatedTime = 0;
 
 const state = {
   elevation: 22 * (Math.PI / 180),
@@ -990,10 +993,15 @@ function spawnFiringEffects() {
   if (!root || !muzzleFlashGroup || tracker.isDisposed()) return;
   root.updateMatrixWorld(true);
 
+  const invRootQuat = new THREE.Quaternion();
+  root.getWorldQuaternion(invRootQuat).invert();
+
   const muzzleWorldPos = new THREE.Vector3();
   const muzzleDir = new THREE.Vector3(0, 0, 1);
   muzzleFlashGroup.getWorldPosition(muzzleWorldPos);
+  root.worldToLocal(muzzleWorldPos);
   muzzleFlashGroup.getWorldDirection(muzzleDir);
+  muzzleDir.applyQuaternion(invRootQuat).normalize();
 
   const rightVec = new THREE.Vector3()
     .crossVectors(muzzleDir, new THREE.Vector3(0, 1, 0))
@@ -1159,7 +1167,10 @@ function triggerFireSequence(withAudio = true) {
   if (tracker.isDisposed() || !muzzleFlashGroup || !muzzleLight) return;
   state.isFiring = true;
 
-  if (withAudio) {
+  const silentAudio = Boolean(
+    manifest?.settings?.silentAudio ?? buildCtx?.settings?.silentAudio
+  );
+  if (withAudio && !silentAudio) {
     playArtillerySound();
   }
 
@@ -1360,6 +1371,170 @@ function stepPhysics(dt) {
   }
 }
 
+function syncSettingsToOrientation() {
+  let changed = false;
+  if (typeof manifest?.settings?.elevationDeg === 'number') {
+    state.elevation = manifest.settings.elevationDeg * (Math.PI / 180);
+    changed = true;
+  }
+  if (typeof manifest?.settings?.traverseDeg === 'number') {
+    state.traverse = manifest.settings.traverseDeg * (Math.PI / 180);
+    changed = true;
+  }
+  if (changed) {
+    updateArtilleryOrientation();
+  }
+}
+
+  return {
+    id: manifest?.id || 'm777-howitzer-001',
+
+    build(ctx) {
+      if (tracker.isDisposed()) {
+        tracker = new ElementResourceTracker();
+      }
+      buildCtx = ctx || null;
+      clearTransientEffects();
+      hasFiredOnce = false;
+      lastNightFactor = 0;
+      lastEvaluatedTime = 0;
+
+      state.elevation =
+        typeof (manifest?.settings?.elevationDeg ?? ctx?.settings?.elevationDeg) === 'number'
+          ? (manifest?.settings?.elevationDeg ?? ctx.settings.elevationDeg) * (Math.PI / 180)
+          : 22 * (Math.PI / 180);
+      state.traverse =
+        typeof (manifest?.settings?.traverseDeg ?? ctx?.settings?.traverseDeg) === 'number'
+          ? (manifest?.settings?.traverseDeg ?? ctx.settings.traverseDeg) * (Math.PI / 180)
+          : 0;
+      state.isFiring = false;
+      state.recoilOffset = 0;
+      state.recoilVelocity = 0;
+      state.chassisPitch = 0;
+      state.chassisPitchVel = 0;
+      state.chassisRecoil = 0;
+      state.chassisRecoilVel = 0;
+      state.cameraShake = 0;
+      state.flashIntensity = 0;
+
+      root = new THREE.Group();
+      root.name = `element-${ctx?.id || manifest?.id || 'm777-howitzer-001'}`;
+
+      createProceduralTextures();
+      buildM777Howitzer(ctx);
+      enableCastReceiveShadows(root);
+
+      return root;
+    },
+
+    update(deltaSeconds, elapsedSeconds, env) {
+      if (tracker.isDisposed() || !root) return;
+      const dt = Math.min(Math.max(deltaSeconds || 0, 0), 0.05);
+
+      syncSettingsToOrientation();
+
+      if (typeof env?.nightFactor === 'number') {
+        lastNightFactor = env.nightFactor;
+        if (muzzleLight && state.flashIntensity <= 0) {
+          muzzleLight.intensity = env.nightFactor * 0.4;
+        }
+      }
+
+      const autoFire = manifest?.settings?.autoFire ?? buildCtx?.settings?.autoFire ?? true;
+      if (autoFire && !hasFiredOnce && elapsedSeconds >= 0.35) {
+        hasFiredOnce = true;
+        triggerFireSequence(true);
+      }
+
+      if (dt > 0) {
+        stepPhysics(dt);
+      }
+      if (typeof elapsedSeconds === 'number') {
+        lastEvaluatedTime = elapsedSeconds;
+      }
+    },
+
+    evaluateAt(timeSeconds, env) {
+      if (tracker.isDisposed() || !root) return;
+      if (timeSeconds < lastEvaluatedTime) {
+        clearTransientEffects();
+        state.recoilOffset = 0;
+        state.recoilVelocity = 0;
+        state.chassisPitch = 0;
+        state.chassisPitchVel = 0;
+        state.chassisRecoil = 0;
+        state.chassisRecoilVel = 0;
+        state.flashIntensity = 0;
+        if (muzzleFlashGroup) muzzleFlashGroup.visible = false;
+        if (muzzleLight) muzzleLight.intensity = 0;
+        if (recoilingGroup) recoilingGroup.position.z = 0;
+        if (howitzerRoot) {
+          howitzerRoot.rotation.x = 0;
+          howitzerRoot.position.set(0, 0, 0);
+        }
+      }
+
+      syncSettingsToOrientation();
+
+      if (typeof env?.nightFactor === 'number') {
+        lastNightFactor = env.nightFactor;
+        if (muzzleLight && state.flashIntensity <= 0) {
+          muzzleLight.intensity = env.nightFactor * 0.4;
+        }
+      }
+
+      const dt = Math.min(Math.max(timeSeconds - lastEvaluatedTime, 0), 0.05);
+      if (dt > 0) {
+        stepPhysics(dt);
+      }
+      lastEvaluatedTime = timeSeconds;
+    },
+
+    onInteract(action) {
+      if (tracker.isDisposed()) return;
+      if (typeof action === 'object' && action !== null) {
+        if (typeof action.elevationDeg === 'number') {
+          state.elevation = action.elevationDeg * (Math.PI / 180);
+          updateArtilleryOrientation();
+        }
+        if (typeof action.traverseDeg === 'number') {
+          state.traverse = action.traverseDeg * (Math.PI / 180);
+          updateArtilleryOrientation();
+        }
+        if (action.type === 'fire' || action.action === 'fire' || action.fire) {
+          hasFiredOnce = true;
+          triggerFireSequence(action.audio !== false);
+        }
+        return;
+      }
+
+      if (!action || action === 'fire' || action === 'trigger') {
+        hasFiredOnce = true;
+        triggerFireSequence(true);
+      }
+    },
+
+    dispose() {
+      clearTransientEffects();
+      howitzerRoot = null;
+      upperCarriage = null;
+      elevatingGroup = null;
+      recoilingGroup = null;
+      leftWheel = null;
+      rightWheel = null;
+      muzzleLight = null;
+      muzzleFlashGroup = null;
+      buildCtx = null;
+      hasFiredOnce = false;
+      lastNightFactor = 0;
+      lastEvaluatedTime = 0;
+      tracker.disposeAll();
+      root?.clear();
+      root = null;
+    },
+  };
+}
+
 export default {
   id: 'm777-howitzer-001',
   type: 'm777-howitzer',
@@ -1375,100 +1550,5 @@ export default {
     visibilityPolicy: 'cull-when-offscreen',
     boundingRadius: 5.5,
   },
-
-  build(ctx) {
-    tracker.reset();
-    clearTransientEffects();
-    hasFiredOnce = false;
-    lastNightFactor = 0;
-
-    state.elevation =
-      typeof ctx?.settings?.elevationDeg === 'number'
-        ? ctx.settings.elevationDeg * (Math.PI / 180)
-        : 22 * (Math.PI / 180);
-    state.traverse =
-      typeof ctx?.settings?.traverseDeg === 'number'
-        ? ctx.settings.traverseDeg * (Math.PI / 180)
-        : 0;
-    state.isFiring = false;
-    state.recoilOffset = 0;
-    state.recoilVelocity = 0;
-    state.chassisPitch = 0;
-    state.chassisPitchVel = 0;
-    state.chassisRecoil = 0;
-    state.chassisRecoilVel = 0;
-    state.cameraShake = 0;
-    state.flashIntensity = 0;
-
-    root = new THREE.Group();
-    root.name = `element-${ctx?.id || 'm777-howitzer-001'}`;
-
-    createProceduralTextures();
-    buildM777Howitzer(ctx);
-    enableCastReceiveShadows(root);
-
-    return root;
-  },
-
-  update(deltaSeconds, elapsedSeconds, env) {
-    if (tracker.isDisposed() || !root) return;
-    const dt = Math.min(Math.max(deltaSeconds || 0, 0), 0.05);
-
-    if (typeof env?.nightFactor === 'number') {
-      lastNightFactor = env.nightFactor;
-      if (muzzleLight && state.flashIntensity <= 0) {
-        muzzleLight.intensity = env.nightFactor * 0.4;
-      }
-    }
-
-    if (!hasFiredOnce && elapsedSeconds >= 0.35) {
-      hasFiredOnce = true;
-      triggerFireSequence(true);
-    }
-
-    if (dt > 0) {
-      stepPhysics(dt);
-    }
-  },
-
-  onInteract(action) {
-    if (tracker.isDisposed()) return;
-    if (typeof action === 'object' && action !== null) {
-      if (typeof action.elevationDeg === 'number') {
-        state.elevation = action.elevationDeg * (Math.PI / 180);
-        updateArtilleryOrientation();
-      }
-      if (typeof action.traverseDeg === 'number') {
-        state.traverse = action.traverseDeg * (Math.PI / 180);
-        updateArtilleryOrientation();
-      }
-      if (action.type === 'fire' || action.action === 'fire' || action.fire) {
-        hasFiredOnce = true;
-        triggerFireSequence(true);
-      }
-      return;
-    }
-
-    if (!action || action === 'fire' || action === 'trigger') {
-      hasFiredOnce = true;
-      triggerFireSequence(true);
-    }
-  },
-
-  dispose() {
-    clearTransientEffects();
-    howitzerRoot = null;
-    upperCarriage = null;
-    elevatingGroup = null;
-    recoilingGroup = null;
-    leftWheel = null;
-    rightWheel = null;
-    muzzleLight = null;
-    muzzleFlashGroup = null;
-    hasFiredOnce = false;
-    lastNightFactor = 0;
-    tracker.disposeAll();
-    root?.clear();
-    root = null;
-  },
+  create: createM777HowitzerElement,
 };

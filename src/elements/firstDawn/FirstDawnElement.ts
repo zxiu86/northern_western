@@ -103,12 +103,24 @@ export function createFirstDawnElement(manifest: ElementManifest): ElementInstan
     hasOwnedCamera = false;
   };
 
-  const applyFrameState = (state: FirstDawnFrameState, applyCamera: boolean): void => {
+  const applyFrameState = (
+    state: FirstDawnFrameState,
+    applyCamera: boolean,
+    deltaSeconds: number,
+    isSeeking: boolean
+  ): void => {
+    const evalCtx = {
+      timeSeconds: state.timeSeconds,
+      deltaSeconds,
+      isSeeking,
+      nightFactor: state.atmosphere.nightStrength,
+    };
+
     for (let i = 0; i < state.vehicles.length; i++) {
       const vs = state.vehicles[i];
       const rig = vehicleRigs.get(vs.id);
       if (rig) {
-        applyVehiclePose(rig, vs, state.atmosphere.burnedHumveeEmberStrength);
+        applyVehiclePose(rig, vs, state.atmosphere.burnedHumveeEmberStrength, evalCtx);
       }
     }
 
@@ -156,7 +168,7 @@ export function createFirstDawnElement(manifest: ElementManifest): ElementInstan
     elementCtx?.setAnimationActive?.(true);
     ensureCameraControl();
     const state = evaluateFirstDawnTimeline(cinematicTime);
-    applyFrameState(state, hasOwnedCamera);
+    applyFrameState(state, hasOwnedCamera, 0.033, true);
     lastAppliedTime = cinematicTime;
   };
 
@@ -172,6 +184,7 @@ export function createFirstDawnElement(manifest: ElementManifest): ElementInstan
     cinematicTime = 0;
     lastAppliedTime = -1;
     worldStageGroup.visible = false;
+    vfxSystem?.restoreSceneLighting();
     releaseCameraControl();
     elementCtx?.setAnimationActive?.(false);
     root.userData.firstDawnState = {
@@ -191,7 +204,7 @@ export function createFirstDawnElement(manifest: ElementManifest): ElementInstan
     elementCtx?.setAnimationActive?.(false);
     ensureCameraControl();
     const state = evaluateFirstDawnTimeline(clamped);
-    applyFrameState(state, hasOwnedCamera);
+    applyFrameState(state, hasOwnedCamera, 0.033, true);
     lastAppliedTime = clamped;
   };
 
@@ -253,7 +266,7 @@ export function createFirstDawnElement(manifest: ElementManifest): ElementInstan
       for (let i = 0; i < initialFrame.vehicles.length; i++) {
         const vs = initialFrame.vehicles[i];
         if (!vehicleRigs.has(vs.id)) {
-          const rig = buildVehicleRig(vs.id, vs.kind, vs.faction, shared, tracker);
+          const rig = buildVehicleRig(vs.id, vs.kind, vs.faction, shared, tracker, ctx);
           vehicleRigs.set(vs.id, rig);
           worldStageGroup.add(rig.root);
         }
@@ -268,7 +281,7 @@ export function createFirstDawnElement(manifest: ElementManifest): ElementInstan
         }
       }
 
-      vfxSystem = new FirstDawnVFXSystem(tracker);
+      vfxSystem = new FirstDawnVFXSystem(tracker, worldStageGroup);
       worldStageGroup.add(vfxSystem.group);
 
       worldStageGroup.visible = false;
@@ -312,13 +325,14 @@ export function createFirstDawnElement(manifest: ElementManifest): ElementInstan
       if (mode === 'playing') {
         const dt = Math.min(Math.max(deltaSeconds, 0), 0.1);
         const speed = elementCtx.animation.speed ?? 1;
-        cinematicTime += dt * speed;
+        const stepDt = dt * speed;
+        cinematicTime += stepDt;
 
         if (cinematicTime >= FIRST_DAWN_DURATION_SECONDS) {
           cinematicTime = FIRST_DAWN_DURATION_SECONDS;
           mode = 'completed';
           const endFrame = evaluateFirstDawnTimeline(cinematicTime);
-          applyFrameState(endFrame, hasOwnedCamera);
+          applyFrameState(endFrame, hasOwnedCamera, stepDt, false);
           lastAppliedTime = cinematicTime;
           lastNightFactor = env.nightFactor;
           releaseCameraControl();
@@ -327,7 +341,7 @@ export function createFirstDawnElement(manifest: ElementManifest): ElementInstan
         }
 
         const frame = evaluateFirstDawnTimeline(cinematicTime);
-        applyFrameState(frame, hasOwnedCamera);
+        applyFrameState(frame, hasOwnedCamera, stepDt, false);
         lastAppliedTime = cinematicTime;
         lastNightFactor = env.nightFactor;
         return;
@@ -337,7 +351,7 @@ export function createFirstDawnElement(manifest: ElementManifest): ElementInstan
       worldStageGroup.visible = true;
       if (lastAppliedTime !== cinematicTime || Math.abs(lastNightFactor - env.nightFactor) > 0.01) {
         const frame = evaluateFirstDawnTimeline(cinematicTime);
-        applyFrameState(frame, false);
+        applyFrameState(frame, false, 0, true);
         lastAppliedTime = cinematicTime;
         lastNightFactor = env.nightFactor;
       }
@@ -346,11 +360,13 @@ export function createFirstDawnElement(manifest: ElementManifest): ElementInstan
     evaluateAt(timeSeconds: number, env: EnvironmentUpdateState): void {
       if (tracker.isDisposed() || !elementCtx) return;
       const clamped = Math.max(0, Math.min(FIRST_DAWN_DURATION_SECONDS, timeSeconds));
+      const dtSinceLast = clamped - lastAppliedTime;
+      const monotonicStep = lastAppliedTime >= 0 && dtSinceLast >= 0 && dtSinceLast <= 0.12;
       cinematicTime = clamped;
       worldStageGroup.visible = true;
 
       const frame = evaluateFirstDawnTimeline(clamped);
-      applyFrameState(frame, false);
+      applyFrameState(frame, false, monotonicStep ? dtSinceLast : 0.033, !monotonicStep);
       lastAppliedTime = clamped;
       lastNightFactor = env.nightFactor;
 
@@ -406,6 +422,9 @@ export function createFirstDawnElement(manifest: ElementManifest): ElementInstan
 
     dispose(): void {
       stopAndCleanUp();
+      vehicleRigs.forEach((rig) => {
+        rig.dispose();
+      });
       vehicleRigs.clear();
       infantryRigs.clear();
       vfxSystem = null;

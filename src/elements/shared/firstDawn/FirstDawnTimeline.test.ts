@@ -168,3 +168,39 @@ test('Scenes 11-12-13-14 ceasefire fades combat cleanly, burned Humvee appears, 
     }
   }
 });
+
+test('Active combat armor moves across the world, fires staggered salvos, and runs under full night battle lighting', () => {
+  const combatIds = [
+    'combat-north-abrams',
+    'combat-north-dragoon',
+    'combat-south-abrams',
+    'combat-south-dragoon',
+    'combat-east-dragoon',
+  ];
+
+  const tA = evaluateFirstDawnTimeline(40.0);
+  const tB = evaluateFirstDawnTimeline(64.0);
+  const tC = evaluateFirstDawnTimeline(94.0);
+
+  for (const id of combatIds) {
+    const a = tA.vehicles.find((v) => v.id === id);
+    const b = tB.vehicles.find((v) => v.id === id);
+    const c = tC.vehicles.find((v) => v.id === id);
+    assert.ok(a && a.visible && b && b.visible && c && c.visible, `${id} should be visible during battle`);
+    const distAB = Math.hypot(b.position.x - a.position.x, b.position.z - a.position.z);
+    const distBC = Math.hypot(c.position.x - b.position.x, c.position.z - b.position.z);
+    assert.ok(distAB > 8, `${id} must actively drive during conflict (${distAB.toFixed(2)}m)`);
+    assert.ok(distBC > 8, `${id} must keep maneuvering through battle peak (${distBC.toFixed(2)}m)`);
+    assert.ok(b.shotTimestamps.length >= 3, `${id} must declare scheduled firing timestamps`);
+  }
+
+  for (const battleTime of [4, 24, 57.5, 72.5, 93.5, 115]) {
+    const frame = evaluateFirstDawnTimeline(battleTime);
+    assert.equal(frame.atmosphere.nightStrength, 1.0, `Expected full night lighting at t=${battleTime}s`);
+  }
+
+  const dawnEnd = evaluateFirstDawnTimeline(138.0);
+  assert.ok(dawnEnd.atmosphere.nightStrength < 0.75, 'First dawn should begin softening darkness at finale');
+  assert.ok(dawnEnd.atmosphere.sunriseProgress > 0.9, 'Sunrise progress should reach first dawn by 138s');
+});
+

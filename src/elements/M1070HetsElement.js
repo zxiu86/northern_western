@@ -11,13 +11,18 @@ import {
   enableCastReceiveShadows,
 } from './shared/materialUtils';
 
-const tracker = new ElementResourceTracker();
+export function createM1070HetsElement(manifest) {
+  let tracker = new ElementResourceTracker();
 
-let root = null;
-let truckGroup = null;
-let tailgatePivot = null;
-let exhaustSmokeParticles = [];
-let totalElapsed = 0;
+  let root = null;
+  let truckGroup = null;
+  let tailgatePivot = null;
+  let exhaustSmokeParticles = [];
+  let wheelUnits = [];
+  let frontSteerPivots = [];
+  let matHeadlightRef = null;
+  let matRedTailRef = null;
+  let totalElapsed = 0;
 
 function trackGeo(geo) {
   return tracker.trackGeo(geo);
@@ -329,6 +334,7 @@ function buildM1070Truck(textures, ctx) {
       metalness: 0.1,
     })
   );
+  matHeadlightRef = matHeadlightLens;
 
   const matAmberLens = trackMat(
     new THREE.MeshStandardMaterial({
@@ -347,6 +353,7 @@ function buildM1070Truck(textures, ctx) {
       roughness: 0.25,
     })
   );
+  matRedTailRef = matRedTailLens;
 
   const sharedBoltGeo = trackGeo(new THREE.CylinderGeometry(0.013, 0.013, 0.036, 6));
   sharedBoltGeo.rotateZ(Math.PI / 2);
@@ -514,15 +521,25 @@ function buildM1070Truck(textures, ctx) {
   }
 
   axleZPositions.forEach((zPos) => {
+    const isFrontSteer = zPos > 0;
+
     const posL = new THREE.Vector3(1.06, 0.65, zPos);
+    const steerL = new THREE.Group();
+    steerL.position.copy(posL);
     const wLeft = createMilitaryWheel(true, posL);
-    wLeft.position.copy(posL);
-    truckGroup.add(wLeft);
+    steerL.add(wLeft);
+    truckGroup.add(steerL);
+    wheelUnits.push(wLeft);
+    if (isFrontSteer) frontSteerPivots.push(steerL);
 
     const posR = new THREE.Vector3(-1.06, 0.65, zPos);
+    const steerR = new THREE.Group();
+    steerR.position.copy(posR);
     const wRight = createMilitaryWheel(false, posR);
-    wRight.position.copy(posR);
-    truckGroup.add(wRight);
+    steerR.add(wRight);
+    truckGroup.add(steerR);
+    wheelUnits.push(wRight);
+    if (isFrontSteer) frontSteerPivots.push(steerR);
   });
 
   const instancedBolts = new THREE.InstancedMesh(
@@ -1575,10 +1592,130 @@ function updateExhaustParticles(dt) {
 // ----------------------------------------------------------------------------
 function updateTailgateRamp(elapsed) {
   if (!tailgatePivot) return;
+  if (typeof manifest?.settings?.rampAngleRad === 'number') {
+    tailgatePivot.rotation.x = manifest.settings.rampAngleRad;
+    return;
+  }
   // دورة سلسة تنزل رأس الباب للأسفل نحو مستوى الأرض (~2.15 rad) لتشكيل سلم/جسر نزول سريع
   const cycle = 0.5 - 0.5 * Math.cos(elapsed * 1.15);
   const eased = cycle * cycle * (3 - 2 * cycle);
   tailgatePivot.rotation.x = eased * 2.15;
+}
+
+function applyKinematicSettings(env) {
+  if (typeof manifest?.settings?.wheelRollRad === 'number') {
+    const r = manifest.settings.wheelRollRad;
+    for (let i = 0; i < wheelUnits.length; i++) {
+      wheelUnits[i].rotation.x = r;
+    }
+  }
+  if (typeof manifest?.settings?.steerDeg === 'number') {
+    const steerRad = THREE.MathUtils.degToRad(-manifest.settings.steerDeg);
+    for (let i = 0; i < frontSteerPivots.length; i++) {
+      frontSteerPivots[i].rotation.y = steerRad;
+    }
+  }
+  const lightsOn =
+    manifest?.settings?.lightsOn !== false ||
+    (env && typeof env.nightFactor === 'number' && env.nightFactor > 0.5);
+  if (matHeadlightRef) {
+    matHeadlightRef.emissiveIntensity = lightsOn
+      ? env && env.nightFactor > 0.5
+        ? 2.8
+        : 1.9
+      : 0.05;
+  }
+  if (matRedTailRef) {
+    matRedTailRef.emissiveIntensity = lightsOn
+      ? env && env.nightFactor > 0.5
+        ? 2.4
+        : 1.9
+      : 0.05;
+  }
+}
+
+  return {
+    id: manifest?.id || 'm1070-hets-001',
+
+    build(ctx) {
+      if (tracker.isDisposed()) {
+        tracker = new ElementResourceTracker();
+      }
+      exhaustSmokeParticles = [];
+      wheelUnits = [];
+      frontSteerPivots = [];
+      matHeadlightRef = null;
+      matRedTailRef = null;
+      tailgatePivot = null;
+      truckGroup = null;
+      totalElapsed = 0;
+
+      root = new THREE.Group();
+      root.name = `element-${ctx?.id || manifest?.id || 'm1070-hets-001'}`;
+
+      const textures = createProceduralTextures();
+      buildM1070Truck(textures, ctx);
+      enableCastReceiveShadows(truckGroup);
+      initExhaustParticles();
+      applyKinematicSettings(ctx?.env);
+      updateTailgateRamp(0);
+
+      return root;
+    },
+
+    update(deltaSeconds, elapsedSeconds, env) {
+      if (tracker.isDisposed() || !root) return;
+      const dt = Math.min(Math.max(deltaSeconds || 0, 0), 0.1);
+
+      totalElapsed =
+        typeof elapsedSeconds === 'number' && elapsedSeconds > 0
+          ? elapsedSeconds
+          : totalElapsed + dt;
+
+      if (truckGroup) {
+        truckGroup.position.y = Math.sin(totalElapsed * 42) * 0.0035;
+        truckGroup.rotation.z = Math.cos(totalElapsed * 21) * 0.0012;
+      }
+
+      updateTailgateRamp(totalElapsed);
+      applyKinematicSettings(env);
+      if (dt > 0) {
+        updateExhaustParticles(dt);
+      }
+    },
+
+    evaluateAt(timeSeconds, env) {
+      if (tracker.isDisposed() || !root) return;
+      const dt =
+        timeSeconds > totalElapsed
+          ? Math.min(0.1, Math.max(0.016, timeSeconds - totalElapsed))
+          : 0.033;
+      totalElapsed = Math.max(0, timeSeconds);
+
+      if (truckGroup) {
+        truckGroup.position.y = Math.sin(totalElapsed * 42) * 0.0035;
+        truckGroup.rotation.z = Math.cos(totalElapsed * 21) * 0.0012;
+      }
+
+      updateTailgateRamp(totalElapsed);
+      applyKinematicSettings(env);
+      updateExhaustParticles(dt);
+    },
+
+    dispose() {
+      exhaustSmokeParticles = [];
+      wheelUnits = [];
+      frontSteerPivots = [];
+      matHeadlightRef = null;
+      matRedTailRef = null;
+      tailgatePivot = null;
+      truckGroup = null;
+      totalElapsed = 0;
+      tracker.disposeAll();
+      root?.clear();
+      root = null;
+    },
+  };
 }
 
 export default {
@@ -1596,51 +1733,5 @@ export default {
     visibilityPolicy: 'cull-when-offscreen',
     boundingRadius: 6.5,
   },
-
-  build(ctx) {
-    tracker.reset();
-    exhaustSmokeParticles = [];
-    tailgatePivot = null;
-    truckGroup = null;
-    totalElapsed = 0;
-
-    root = new THREE.Group();
-    root.name = `element-${ctx?.id || 'm1070-hets-001'}`;
-
-    const textures = createProceduralTextures();
-    buildM1070Truck(textures, ctx);
-    enableCastReceiveShadows(truckGroup);
-    initExhaustParticles();
-
-    return root;
-  },
-
-  update(deltaSeconds, elapsedSeconds) {
-    if (tracker.isDisposed() || !root) return;
-    const dt = Math.min(Math.max(deltaSeconds || 0, 0), 0.1);
-    if (dt <= 0) return;
-
-    totalElapsed =
-      typeof elapsedSeconds === 'number' && elapsedSeconds > 0
-        ? elapsedSeconds
-        : totalElapsed + dt;
-
-    if (truckGroup) {
-      truckGroup.position.y = Math.sin(totalElapsed * 42) * 0.0035;
-      truckGroup.rotation.z = Math.cos(totalElapsed * 21) * 0.0012;
-    }
-
-    updateTailgateRamp(totalElapsed);
-    updateExhaustParticles(dt);
-  },
-
-  dispose() {
-    exhaustSmokeParticles = [];
-    tailgatePivot = null;
-    truckGroup = null;
-    totalElapsed = 0;
-    tracker.disposeAll();
-    root?.clear();
-    root = null;
-  },
+  create: createM1070HetsElement,
 };

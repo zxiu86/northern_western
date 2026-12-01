@@ -73,6 +73,7 @@ export interface VehiclePoseState {
   muzzleFlash: number;
   rocketLaunchedCount: number;
   speedMps: number;
+  shotTimestamps: number[];
 }
 
 export type InfantryStance = 'inside' | 'dismounting' | 'moving' | 'standing' | 'kneeling' | 'aiming' | 'firing';
@@ -121,7 +122,8 @@ export interface ExplosionState {
 }
 
 export interface AtmosphereState {
-  sunriseProgress: number; // 0 = cool pre-dawn/battle dawn, 1 = golden morning sunrise
+  nightStrength: number;   // 1 = full tactical night battle, eases gently to 0.45 at first dawn
+  sunriseProgress: number; // 0 = full night battle, 1 = pre-dawn horizon break
   battleTension: number;   // 0 = calm, 1 = peak battle
   sunAzimuthDeg: number;
   sunElevationDeg: number;
@@ -292,6 +294,62 @@ export function sampleRoadRouteAtDistance(
   };
 }
 
+interface PolylinePath {
+  waypoints: Array<{ x: number; z: number }>;
+  cumDist: number[];
+  totalLength: number;
+}
+
+function buildPolylinePath(waypoints: Array<{ x: number; z: number }>): PolylinePath {
+  const cumDist: number[] = [0];
+  let totalLength = 0;
+  for (let i = 1; i < waypoints.length; i++) {
+    totalLength += Math.hypot(waypoints[i].x - waypoints[i - 1].x, waypoints[i].z - waypoints[i - 1].z);
+    cumDist.push(totalLength);
+  }
+  return { waypoints, cumDist, totalLength };
+}
+
+function samplePolylineAtProgress(
+  path: PolylinePath,
+  progress01: number
+): { position: WorldPosition; yaw: number; steerAngle: number; dist: number } {
+  const u = clamp01(progress01);
+  const d = u * path.totalLength;
+  let idx = 0;
+  while (idx < path.cumDist.length - 2 && path.cumDist[idx + 1] < d) {
+    idx++;
+  }
+  const d0 = path.cumDist[idx];
+  const d1 = path.cumDist[idx + 1];
+  const segLen = Math.max(0.001, d1 - d0);
+  const alpha = clamp01((d - d0) / segLen);
+  const pA = path.waypoints[idx];
+  const pB = path.waypoints[idx + 1];
+  const yawCurr = Math.atan2(pB.x - pA.x, pB.z - pA.z);
+  const prevA = path.waypoints[Math.max(0, idx - 1)];
+  const yawPrev = idx > 0 ? Math.atan2(pA.x - prevA.x, pA.z - prevA.z) : yawCurr;
+  const nextB = path.waypoints[Math.min(path.waypoints.length - 1, idx + 2)];
+  const yawNext = idx + 2 < path.waypoints.length ? Math.atan2(nextB.x - pB.x, nextB.z - pB.z) : yawCurr;
+
+  const yawEntry = lerpAngle(yawPrev, yawCurr, 0.5);
+  const yawExit = lerpAngle(yawCurr, yawNext, 0.5);
+  const yaw = lerpAngle(yawEntry, yawExit, EASINGS.smoothstep(alpha));
+
+  let steerDiff = ((yawExit - yawEntry + Math.PI) % (Math.PI * 2)) - Math.PI;
+  if (steerDiff < -Math.PI) steerDiff += Math.PI * 2;
+  const steerAngle = Math.max(-0.4, Math.min(0.4, steerDiff * 0.65));
+
+  const x = lerp(pA.x, pB.x, alpha);
+  const z = lerp(pA.z, pB.z, alpha);
+  return {
+    position: { x, y: getTerrainGroundHeight(x, z), z },
+    yaw,
+    steerAngle,
+    dist: d,
+  };
+}
+
 // ---------------------------------------------------------------------------
 // Precomputed Road Routes & World Anchor Coordinates
 // ---------------------------------------------------------------------------
@@ -387,7 +445,38 @@ const HIMARS_POS: WorldPosition = {
 };
 const HIMARS_YAW = Math.atan2(210 - HIMARS_2D.x, 220 - HIMARS_2D.z);
 
-// Combat Sector Centers (North & South multi-sector engagement)
+// Combat Sector Maneuver Paths (North & South multi-sector maneuvering battle)
+const NORTH_ABRAMS_PATH = buildPolylinePath([
+  { x: -222, z: -172 },
+  { x: -182, z: -140 },
+  { x: -142, z: -128 },
+  { x: -96, z: -130 },
+]);
+const NORTH_DRAGOON_PATH = buildPolylinePath([
+  { x: -292, z: -175 },
+  { x: -244, z: -156 },
+  { x: -206, z: -142 },
+  { x: -162, z: -146 },
+]);
+const SOUTH_ABRAMS_PATH = buildPolylinePath([
+  { x: -162, z: 222 },
+  { x: -136, z: 190 },
+  { x: -102, z: 174 },
+  { x: -64, z: 168 },
+]);
+const SOUTH_DRAGOON_PATH = buildPolylinePath([
+  { x: 242, z: 214 },
+  { x: 196, z: 202 },
+  { x: 144, z: 186 },
+  { x: 94, z: 176 },
+]);
+const EAST_DRAGOON_PATH = buildPolylinePath([
+  { x: 220, z: -192 },
+  { x: 178, z: -165 },
+  { x: 136, z: -152 },
+  { x: 96, z: -148 },
+]);
+
 const NORTH_ABRAMS_POS: WorldPosition = {
   x: -175,
   y: getTerrainGroundHeight(-175, -135),
@@ -408,6 +497,27 @@ const SOUTH_DRAGOON_POS: WorldPosition = {
   y: getTerrainGroundHeight(195, 205),
   z: 205,
 };
+
+function getCombatUnitKinematics(unitId: string, t: number) {
+  if (unitId === 'combat-north-abrams') {
+    const u = EASINGS.easeInOutSine(smoothstep(35.5, 97.5, t));
+    return samplePolylineAtProgress(NORTH_ABRAMS_PATH, u);
+  }
+  if (unitId === 'combat-north-dragoon') {
+    const u = EASINGS.easeInOutSine(smoothstep(36.5, 98.0, t));
+    return samplePolylineAtProgress(NORTH_DRAGOON_PATH, u);
+  }
+  if (unitId === 'combat-south-abrams') {
+    const u = EASINGS.easeInOutSine(smoothstep(37.5, 98.5, t));
+    return samplePolylineAtProgress(SOUTH_ABRAMS_PATH, u);
+  }
+  if (unitId === 'combat-south-dragoon') {
+    const u = EASINGS.easeInOutSine(smoothstep(38.0, 99.0, t));
+    return samplePolylineAtProgress(SOUTH_DRAGOON_PATH, u);
+  }
+  const u = EASINGS.easeInOutSine(smoothstep(38.5, 97.5, t));
+  return samplePolylineAtProgress(EAST_DRAGOON_PATH, u);
+}
 
 // M1070 Stops at end of ROUTE_M1070_ARRIVAL
 const M1070_STOP_SAMPLE = sampleRoadRouteAtDistance(
@@ -594,18 +704,18 @@ function buildCameraKeyframes(): CameraKeyframe[] {
       fov: 43,
     },
 
-    // Scene 07: Vehicles in Combat (61 - 69s) - Abrams, Stryker Dragoon, HIMARS
+    // Scene 07: Vehicles in Combat (61 - 69s) - Abrams, Stryker Dragoon, HIMARS in active motion
     {
       t: 61.01,
-      pos: { x: -152, y: 6.2, z: -118 },
-      target: { x: -182, y: 3.1, z: -138 },
+      pos: { x: -138, y: 6.4, z: -112 },
+      target: { x: -165, y: 2.8, z: -136 },
       fov: 39,
       cut: true,
     },
     {
       t: 65,
-      pos: { x: -222, y: 7.2, z: -138 },
-      target: { x: -245, y: 3.2, z: -155 },
+      pos: { x: -195, y: 6.8, z: -124 },
+      target: { x: -226, y: 2.8, z: -149 },
       fov: 39,
     },
     {
@@ -682,18 +792,18 @@ function buildCameraKeyframes(): CameraKeyframe[] {
       fov: 44,
     },
 
-    // Scene 10: Battle Peak (88 - 99s) - layered climax framing active armor, tracers, and secondary blasts
+    // Scene 10: Battle Peak (88 - 99s) - dynamic tracking around moving armor, tracers, and blasts
     {
       t: 93.5,
-      pos: { x: -115, y: 24, z: -48 },
-      target: { x: -182, y: 4.5, z: -135 },
-      fov: 44,
+      pos: { x: -82, y: 19, z: -72 },
+      target: { x: -118, y: 3.6, z: -132 },
+      fov: 43,
     },
     {
       t: 99,
-      pos: { x: -195, y: 26, z: 45 },
-      target: { x: -145, y: 5.0, z: 168 },
-      fov: 44,
+      pos: { x: -132, y: 21, z: 75 },
+      target: { x: -84, y: 3.8, z: 170 },
+      fov: 43,
     },
 
     // Scene 11: Combat Gradually Ends (99 - 110s) - slowing high river drift as smoke lingers
@@ -1066,6 +1176,7 @@ function makeVehicleBase(
     muzzleFlash: 0,
     rocketLaunchedCount: 0,
     speedMps: 0,
+    shotTimestamps: [],
   };
 }
 
@@ -1169,7 +1280,7 @@ function evaluateVehicles(t: number): VehiclePoseState[] {
   }
   out.push(m1070);
 
-  // 8-11: Combat Sector Vehicles (Abrams N/S, Dragoon N/S) active t = 35..108.5
+  // 8-12: Active Maneuvering Combat Sector Vehicles (Abrams N/S, Dragoon N/S/E) active t = 35..108.5
   const combatAppear = smoothstep(35.0, 38.0, t) * combatFadeOut;
   const firePulse = (fireT: number) => {
     const dt = t - fireT;
@@ -1179,102 +1290,145 @@ function evaluateVehicles(t: number): VehiclePoseState[] {
       flash: dt < 0.18 ? 1 - dt / 0.18 : 0,
     };
   };
+  const maxFirePulse = (shots: number[]) => {
+    let recoil = 0;
+    let flash = 0;
+    for (let i = 0; i < shots.length; i++) {
+      const fp = firePulse(shots[i]);
+      if (fp.recoil > recoil) recoil = fp.recoil;
+      if (fp.flash > flash) flash = fp.flash;
+    }
+    return { recoil, flash };
+  };
+  const computeSpeed = (unitId: string) => {
+    const a = getCombatUnitKinematics(unitId, Math.max(35, t - 0.05));
+    const b = getCombatUnitKinematics(unitId, t);
+    return Math.hypot(b.position.x - a.position.x, b.position.z - a.position.z) / 0.05;
+  };
 
-  // North M1A1 Abrams
+  // North M1A2 Abrams (actively driving across North riverbank road & firing 120mm salvos)
   const northAbrams = makeVehicleBase('combat-north-abrams', 'abrams', 'north');
+  const northAbramsShots = [56.5, 62.2, 90.4, 95.8];
   if (combatAppear > 0.01) {
-    const advU = EASINGS.easeInOutCubic(smoothstep(36, 44, t));
-    const pos = {
-      x: lerp(NORTH_ABRAMS_POS.x - 16, NORTH_ABRAMS_POS.x, advU),
-      y: getTerrainGroundHeight(lerp(NORTH_ABRAMS_POS.x - 16, NORTH_ABRAMS_POS.x, advU), NORTH_ABRAMS_POS.z),
-      z: NORTH_ABRAMS_POS.z,
-    };
-    const p1 = firePulse(62.2);
-    const p2 = firePulse(90.4);
-    const recoil = Math.max(p1.recoil, p2.recoil);
-    const flash = Math.max(p1.flash, p2.flash);
+    const k = getCombatUnitKinematics('combat-north-abrams', t);
+    const sTarget = getCombatUnitKinematics('combat-south-abrams', t);
+    const aimWorld = Math.atan2(sTarget.position.x - k.position.x, sTarget.position.z - k.position.z);
+    const { recoil, flash } = maxFirePulse(northAbramsShots);
     const settleFactor = 1 - smoothstep(97.5, 102.0, t);
     northAbrams.visible = true;
     northAbrams.opacity = combatAppear;
-    northAbrams.position = pos;
-    northAbrams.yaw = 0.28;
-    northAbrams.turretYaw = (Math.sin(t * 0.32) * 0.16 - 0.15) * settleFactor;
-    northAbrams.barrelElev = 0.08 * settleFactor;
+    northAbrams.position = k.position;
+    northAbrams.yaw = k.yaw;
+    northAbrams.steerAngle = k.steerAngle;
+    northAbrams.turretYaw = (aimWorld - k.yaw + Math.sin(t * 0.25) * 0.08) * settleFactor;
+    northAbrams.barrelElev = 0.07 * settleFactor;
     northAbrams.barrelRecoil = recoil;
     northAbrams.muzzleFlash = flash;
     northAbrams.pitch = -recoil * 0.035;
-    northAbrams.wheelRollRad = (advU * 16) / 0.42;
+    northAbrams.wheelRollRad = k.dist / 0.42;
+    northAbrams.speedMps = computeSpeed('combat-north-abrams');
+    northAbrams.shotTimestamps = northAbramsShots;
   }
   out.push(northAbrams);
 
-  // North M1296 Stryker Dragoon
+  // North M1296 Stryker Dragoon (rolling 8x8 & firing 30mm bursts)
   const northDragoon = makeVehicleBase('combat-north-dragoon', 'dragoon', 'north');
+  const northDragoonShots = [58.2, 64.1, 92.8, 96.5];
   if (combatAppear > 0.01) {
-    const advU = EASINGS.easeInOutCubic(smoothstep(37, 46, t));
-    const x = lerp(NORTH_DRAGOON_POS.x - 20, NORTH_DRAGOON_POS.x, advU);
-    const p1 = firePulse(64.1);
-    const p2 = firePulse(92.8);
-    const recoil = Math.max(p1.recoil, p2.recoil) * 0.55;
-    const flash = Math.max(p1.flash, p2.flash);
+    const k = getCombatUnitKinematics('combat-north-dragoon', t);
+    const sTarget = getCombatUnitKinematics('combat-south-abrams', t);
+    const aimWorld = Math.atan2(sTarget.position.x - k.position.x, sTarget.position.z - k.position.z);
+    const { recoil, flash } = maxFirePulse(northDragoonShots);
     const settleFactor = 1 - smoothstep(97.5, 102.0, t);
     northDragoon.visible = true;
     northDragoon.opacity = combatAppear;
-    northDragoon.position = { x, y: getTerrainGroundHeight(x, NORTH_DRAGOON_POS.z), z: NORTH_DRAGOON_POS.z };
-    northDragoon.yaw = 0.42;
-    northDragoon.turretYaw = (Math.cos(t * 0.4) * 0.22 - 0.2) * settleFactor;
+    northDragoon.position = k.position;
+    northDragoon.yaw = k.yaw;
+    northDragoon.steerAngle = k.steerAngle;
+    northDragoon.turretYaw = (aimWorld - k.yaw + Math.cos(t * 0.35) * 0.1) * settleFactor;
     northDragoon.barrelElev = 0.06 * settleFactor;
-    northDragoon.barrelRecoil = recoil;
+    northDragoon.barrelRecoil = recoil * 0.55;
     northDragoon.muzzleFlash = flash;
-    northDragoon.wheelRollRad = (advU * 20) / 0.54;
+    northDragoon.wheelRollRad = k.dist / 0.56;
+    northDragoon.speedMps = computeSpeed('combat-north-dragoon');
+    northDragoon.shotTimestamps = northDragoonShots;
   }
   out.push(northDragoon);
 
-  // South M1A1 Abrams
+  // South M1A2 Abrams (counter-advancing along South bank & firing 120mm cannon)
   const southAbrams = makeVehicleBase('combat-south-abrams', 'abrams', 'south');
+  const southAbramsShots = [57.6, 63.4, 91.2, 94.2];
   if (combatAppear > 0.01) {
-    const advU = EASINGS.easeInOutCubic(smoothstep(38, 46, t));
-    const z = lerp(SOUTH_ABRAMS_POS.z + 18, SOUTH_ABRAMS_POS.z, advU);
-    const p1 = firePulse(63.4);
-    const p2 = firePulse(94.2);
-    const recoil = Math.max(p1.recoil, p2.recoil);
-    const flash = Math.max(p1.flash, p2.flash);
+    const k = getCombatUnitKinematics('combat-south-abrams', t);
+    const nTarget = getCombatUnitKinematics('combat-north-abrams', t);
+    const aimWorld = Math.atan2(nTarget.position.x - k.position.x, nTarget.position.z - k.position.z);
+    const { recoil, flash } = maxFirePulse(southAbramsShots);
     const settleFactor = 1 - smoothstep(97.5, 102.0, t);
     southAbrams.visible = true;
     southAbrams.opacity = combatAppear;
-    southAbrams.position = { x: SOUTH_ABRAMS_POS.x, y: getTerrainGroundHeight(SOUTH_ABRAMS_POS.x, z), z };
-    southAbrams.yaw = Math.PI - 0.18;
-    southAbrams.turretYaw = Math.sin(t * 0.28 + 1.2) * 0.18 * settleFactor;
-    southAbrams.barrelElev = 0.08 * settleFactor;
+    southAbrams.position = k.position;
+    southAbrams.yaw = k.yaw;
+    southAbrams.steerAngle = k.steerAngle;
+    southAbrams.turretYaw = (aimWorld - k.yaw + Math.sin(t * 0.28 + 1.2) * 0.09) * settleFactor;
+    southAbrams.barrelElev = 0.07 * settleFactor;
     southAbrams.barrelRecoil = recoil;
     southAbrams.muzzleFlash = flash;
     southAbrams.pitch = -recoil * 0.035;
-    southAbrams.wheelRollRad = (advU * 18) / 0.42;
+    southAbrams.wheelRollRad = k.dist / 0.42;
+    southAbrams.speedMps = computeSpeed('combat-south-abrams');
+    southAbrams.shotTimestamps = southAbramsShots;
   }
   out.push(southAbrams);
 
-  // South M1296 Stryker Dragoon
+  // South M1296 Stryker Dragoon (maneuvering along South Corniche & firing 30mm bursts)
   const southDragoon = makeVehicleBase('combat-south-dragoon', 'dragoon', 'south');
+  const southDragoonShots = [59.4, 65.5, 91.5, 95.0];
   if (combatAppear > 0.01) {
-    const advU = EASINGS.easeInOutCubic(smoothstep(39, 47, t));
-    const z = lerp(SOUTH_DRAGOON_POS.z + 16, SOUTH_DRAGOON_POS.z, advU);
-    const p1 = firePulse(65.5);
-    const p2 = firePulse(91.5);
-    const recoil = Math.max(p1.recoil, p2.recoil) * 0.55;
-    const flash = Math.max(p1.flash, p2.flash);
+    const k = getCombatUnitKinematics('combat-south-dragoon', t);
+    const nTarget = getCombatUnitKinematics('combat-east-dragoon', t);
+    const aimWorld = Math.atan2(nTarget.position.x - k.position.x, nTarget.position.z - k.position.z);
+    const { recoil, flash } = maxFirePulse(southDragoonShots);
     const settleFactor = 1 - smoothstep(97.5, 102.0, t);
     southDragoon.visible = true;
     southDragoon.opacity = combatAppear;
-    southDragoon.position = { x: SOUTH_DRAGOON_POS.x, y: getTerrainGroundHeight(SOUTH_DRAGOON_POS.x, z), z };
-    southDragoon.yaw = Math.PI + 0.22;
-    southDragoon.turretYaw = Math.sin(t * 0.36 + 2.4) * 0.22 * settleFactor;
+    southDragoon.position = k.position;
+    southDragoon.yaw = k.yaw;
+    southDragoon.steerAngle = k.steerAngle;
+    southDragoon.turretYaw = (aimWorld - k.yaw + Math.sin(t * 0.36 + 2.4) * 0.1) * settleFactor;
     southDragoon.barrelElev = 0.07 * settleFactor;
-    southDragoon.barrelRecoil = recoil;
+    southDragoon.barrelRecoil = recoil * 0.55;
     southDragoon.muzzleFlash = flash;
-    southDragoon.wheelRollRad = (advU * 16) / 0.54;
+    southDragoon.wheelRollRad = k.dist / 0.56;
+    southDragoon.speedMps = computeSpeed('combat-south-dragoon');
+    southDragoon.shotTimestamps = southDragoonShots;
   }
   out.push(southDragoon);
 
-  // 12: M142 HIMARS MLRS (Scene 07 & Scene 10 rocket launches, t = 38..108.5)
+  // East Flank M1296 Stryker Dragoon (widening war across East bridge sector)
+  const eastDragoon = makeVehicleBase('combat-east-dragoon', 'dragoon', 'north');
+  const eastDragoonShots = [57.0, 66.2, 93.4];
+  if (combatAppear > 0.01) {
+    const k = getCombatUnitKinematics('combat-east-dragoon', t);
+    const sTarget = getCombatUnitKinematics('combat-south-dragoon', t);
+    const aimWorld = Math.atan2(sTarget.position.x - k.position.x, sTarget.position.z - k.position.z);
+    const { recoil, flash } = maxFirePulse(eastDragoonShots);
+    const settleFactor = 1 - smoothstep(97.5, 102.0, t);
+    eastDragoon.visible = true;
+    eastDragoon.opacity = combatAppear;
+    eastDragoon.position = k.position;
+    eastDragoon.yaw = k.yaw;
+    eastDragoon.steerAngle = k.steerAngle;
+    eastDragoon.turretYaw = (aimWorld - k.yaw) * settleFactor;
+    eastDragoon.barrelElev = 0.06 * settleFactor;
+    eastDragoon.barrelRecoil = recoil * 0.55;
+    eastDragoon.muzzleFlash = flash;
+    eastDragoon.wheelRollRad = k.dist / 0.56;
+    eastDragoon.speedMps = computeSpeed('combat-east-dragoon');
+    eastDragoon.shotTimestamps = eastDragoonShots;
+  }
+  out.push(eastDragoon);
+
+  // 13: M142 HIMARS MLRS (Scene 07 & Scene 10 rocket launches, t = 38..108.5)
   const himars = makeVehicleBase('combat-north-himars', 'himars', 'north');
   const himarsOpacity = smoothstep(38.0, 41.0, t) * combatFadeOut;
   if (himarsOpacity > 0.01) {
@@ -1296,35 +1450,30 @@ function evaluateVehicles(t: number): VehiclePoseState[] {
   }
   out.push(himars);
 
-  // 13: M109 Paladin Artillery (Scene 08 highlight, t = 38..108.5)
+  // 14: M777 155mm Howitzer Battery (combat-m109-paladin slot -> real M777HowitzerElement, Scene 08 & 10)
   const paladin = makeVehicleBase('combat-m109-paladin', 'paladin', 'north');
   const paladinOpacity = smoothstep(38.0, 41.0, t) * combatFadeOut;
+  const paladinShots = [PALADIN_FIRE_TIME, 91.8, 95.2];
   if (paladinOpacity > 0.01) {
     const elevPrep = EASINGS.easeInOutCubic(smoothstep(69.5, 71.8, t));
     const lowerAfter = smoothstep(98.5, 103.5, t);
-    const barrelElev = lerp(0.18, 0.62, elevPrep) * (1 - lowerAfter * 0.65);
+    const barrelElev = lerp(0.28, 0.62, elevPrep) * (1 - lowerAfter * 0.55);
 
+    const { recoil, flash } = maxFirePulse(paladinShots);
     const postFire = t - PALADIN_FIRE_TIME;
-    let recoil = 0;
-    let pitch = 0;
-    let muzzleFlash = 0;
-    if (postFire >= 0 && postFire < 1.8) {
-      if (postFire < 0.14) {
-        recoil = (postFire / 0.14) * 0.72;
-      } else {
-        recoil = Math.max(0, (1 - (postFire - 0.14) / 1.1) * 0.72);
-      }
-      pitch = -Math.sin(clamp01(postFire / 0.75) * Math.PI) * 0.055 * (1 - postFire / 1.8);
-      muzzleFlash = postFire < 0.28 ? Math.pow(1 - postFire / 0.28, 1.3) : 0;
-    }
+    const pitch =
+      postFire >= 0 && postFire < 1.8
+        ? -Math.sin(clamp01(postFire / 0.75) * Math.PI) * 0.055 * (1 - postFire / 1.8)
+        : 0;
     paladin.visible = true;
     paladin.opacity = paladinOpacity;
     paladin.position = PALADIN_POS;
     paladin.yaw = PALADIN_YAW;
     paladin.barrelElev = barrelElev;
-    paladin.barrelRecoil = recoil;
+    paladin.barrelRecoil = recoil * 1.4;
     paladin.pitch = pitch;
-    paladin.muzzleFlash = muzzleFlash;
+    paladin.muzzleFlash = flash;
+    paladin.shotTimestamps = paladinShots;
   }
   out.push(paladin);
 
@@ -1703,27 +1852,28 @@ function evaluateInfantry(t: number): InfantryPoseState[] {
 // ---------------------------------------------------------------------------
 
 function evaluateAtmosphere(t: number): AtmosphereState {
-  // Sunrise ramps smoothly across Scenes 11 -> 13 -> 14
-  const sunriseProgress = EASINGS.easeInOutSine(smoothstep(112.0, 128.0, t));
+  // Full nocturnal combat across Scenes 01-12 (0..120s), easing gently into first-dawn twilight (120..140s)
+  const sunriseProgress = EASINGS.easeInOutSine(smoothstep(120.0, 138.0, t));
+  const nightStrength = lerp(1.0, 0.55, sunriseProgress);
   const battlePeak = smoothstep(40.0, 62.0, t) * (1 - smoothstep(97.0, 110.0, t));
 
-  // Sun moves from cool pale pre-dawn azimuth=78, elev=14 -> golden eastern sunrise azimuth=96, elev=24
+  // Moon / first-dawn rim direction
   const sunAzimuthDeg = lerp(74, 98, sunriseProgress);
-  const sunElevationDeg = lerp(18, 28, sunriseProgress);
-  const sunColorHex = lerpHexColor('#c8daf0', '#ffd091', sunriseProgress);
-  const sunIntensity = lerp(1.15, 2.55, sunriseProgress);
+  const sunElevationDeg = lerp(14, 22, sunriseProgress);
+  const sunColorHex = lerpHexColor('#7ba6eb', '#ffaa4f', sunriseProgress);
+  const sunIntensity = lerp(0.35, 1.55, sunriseProgress);
 
-  const hemiSkyHex = lerpHexColor('#7c98ba', '#ffe3ba', sunriseProgress);
-  const hemiGroundHex = lerpHexColor('#2d3e2f', '#5e5a3e', sunriseProgress);
-  const hemiIntensity = lerp(0.55, 0.95, sunriseProgress);
+  const hemiSkyHex = lerpHexColor('#1c335c', '#c88b52', sunriseProgress);
+  const hemiGroundHex = lerpHexColor('#0d1410', '#2b251c', sunriseProgress);
+  const hemiIntensity = lerp(0.32, 0.78, sunriseProgress);
 
-  const horizonGlowOpacity = lerp(0.18, 0.78, sunriseProgress) * (1 - 0.15 * battlePeak);
-  const horizonGlowColorHex = lerpHexColor('#8ca8cc', '#ffae52', sunriseProgress);
+  const horizonGlowOpacity = lerp(0.04, 0.72, sunriseProgress) * (1 - 0.15 * battlePeak);
+  const horizonGlowColorHex = lerpHexColor('#1f3b68', '#ff9d3b', sunriseProgress);
 
   const burnedHumveePresent = smoothstep(105.0, 110.0, t);
   const emberFlicker = 0.7 + 0.3 * Math.sin(t * 6.4) * Math.cos(t * 11.2);
-  const burnedHumveeEmberStrength = burnedHumveePresent * emberFlicker * lerp(1.0, 0.55, sunriseProgress);
-  const burnedHumveeSmokeStrength = burnedHumveePresent * lerp(1.0, 0.6, sunriseProgress);
+  const burnedHumveeEmberStrength = burnedHumveePresent * emberFlicker * lerp(1.0, 0.65, sunriseProgress);
+  const burnedHumveeSmokeStrength = burnedHumveePresent * lerp(1.0, 0.65, sunriseProgress);
 
   const m109Post = t - PALADIN_FIRE_TIME;
   const m109SmokePlumeStrength = m109Post >= 0 && m109Post < 10 ? (1 - smoothstep(2.0, 10.0, m109Post)) : 0;
@@ -1739,6 +1889,7 @@ function evaluateAtmosphere(t: number): AtmosphereState {
     (t >= 91.1 && t < 93.8 ? 1 - (t - 91.1) / 2.7 : 0);
 
   return {
+    nightStrength,
     sunriseProgress,
     battleTension: battlePeak,
     sunAzimuthDeg,

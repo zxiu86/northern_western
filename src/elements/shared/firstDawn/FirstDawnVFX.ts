@@ -31,6 +31,17 @@ interface PlumeSpritePool {
   sprites: Array<{ mesh: THREE.Mesh; mat: THREE.MeshBasicMaterial; phase: number; driftX: number; driftZ: number; riseSpeed: number }>;
 }
 
+interface SavedSceneLightingBaseline {
+  scene: THREE.Scene;
+  background: THREE.Color | THREE.Texture | null;
+  fogColor: THREE.Color | null;
+  fogDensity: number | null;
+  fogNear: number | null;
+  fogFar: number | null;
+  environmentIntensity: number;
+  externalLights: Array<{ light: THREE.Light; intensity: number }>;
+}
+
 function createRadialGlowTexture(
   r: number,
   g: number,
@@ -85,6 +96,32 @@ function createSunriseGlowTexture(tracker: ElementResourceTracker): THREE.Textur
   return tracker.trackTex(tex);
 }
 
+function createNightSkyGradientTexture(tracker: ElementResourceTracker): THREE.Texture {
+  const width = 64;
+  const height = 256;
+  const canvas = createCanvas2D(width, height);
+  const ctx = getCanvas2DContext(canvas);
+  if (!canvas || !ctx) {
+    const tex = new THREE.DataTexture(new Uint8Array([4, 9, 21, 255]), 1, 1, THREE.RGBAFormat);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.needsUpdate = true;
+    return tracker.trackTex(tex);
+  }
+
+  const grad = ctx.createLinearGradient(0, 0, 0, height);
+  grad.addColorStop(0.0, '#020612');
+  grad.addColorStop(0.45, '#050c1e');
+  grad.addColorStop(0.78, '#0b1830');
+  grad.addColorStop(1.0, '#09111f');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, width, height);
+
+  const tex = new THREE.CanvasTexture(canvas as unknown as HTMLCanvasElement);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tracker.trackTex(tex);
+}
+
 export class FirstDawnVFXSystem {
   public readonly group = new THREE.Group();
 
@@ -99,6 +136,12 @@ export class FirstDawnVFXSystem {
   private readonly humveeSmokePlume: PlumeSpritePool;
   private readonly humveeEmbers: Array<{ mesh: THREE.Mesh; phase: number; dx: number; dz: number }>;
 
+  private readonly nightSkyDome: THREE.Mesh;
+  private readonly nightSkyMat: THREE.MeshBasicMaterial;
+  private readonly nightStarField: THREE.Points;
+  private readonly nightStarMat: THREE.PointsMaterial;
+  private readonly nightMoonLight: THREE.DirectionalLight;
+  private readonly nightHemiLight: THREE.HemisphereLight;
   private readonly sunriseSunLight: THREE.DirectionalLight;
   private readonly sunriseHemiLight: THREE.HemisphereLight;
   private readonly burstPointLight: THREE.PointLight;
@@ -107,27 +150,85 @@ export class FirstDawnVFXSystem {
   private readonly horizonBandPlane: THREE.Mesh;
   private readonly horizonBandMat: THREE.MeshBasicMaterial;
 
+  private savedBaseline: SavedSceneLightingBaseline | null = null;
+  private readonly nightSkyColor = new THREE.Color('#040915');
+  private readonly dawnSkyColor = new THREE.Color('#16233c');
+  private readonly nightFogColor = new THREE.Color('#071022');
+  private readonly dawnFogColor = new THREE.Color('#24324c');
+  private readonly tmpColor = new THREE.Color();
+
   private readonly tmpVecA = new THREE.Vector3();
   private readonly tmpVecB = new THREE.Vector3();
   private readonly tmpDir = new THREE.Vector3();
   private readonly upVec = new THREE.Vector3(0, 1, 0);
 
-  constructor(private readonly tracker: ElementResourceTracker) {
+  constructor(
+    private readonly tracker: ElementResourceTracker,
+    private readonly exclusionRoot?: THREE.Object3D
+  ) {
     this.group.name = 'first-dawn-vfx';
 
     const smokeTex = createRadialGlowTexture(185, 185, 190, true, tracker);
+    const flashGlowTex = createRadialGlowTexture(255, 240, 195, true, tracker);
+    const fireballGlowTex = createRadialGlowTexture(255, 108, 28, true, tracker);
     const sunriseTex = createSunriseGlowTexture(tracker);
+    const nightSkyTex = createNightSkyGradientTexture(tracker);
 
-    // 1. Pooled Tracers (vivid glowing elongated bolts oriented in flight, crisp in daylight & dawn)
-    const tracerGeo = tracker.trackGeo(new THREE.CylinderGeometry(0.34, 0.12, 13.5, 6));
+    // 0. Full Night Battle Sky Dome + Crisp 3D Starfield
+    this.nightSkyMat = tracker.trackMat(
+      new THREE.MeshBasicMaterial({
+        map: nightSkyTex,
+        side: THREE.BackSide,
+        transparent: true,
+        opacity: 1,
+        depthWrite: false,
+        fog: false,
+      })
+    );
+    this.nightSkyDome = new THREE.Mesh(
+      tracker.trackGeo(new THREE.SphereGeometry(1650, 32, 20)),
+      this.nightSkyMat
+    );
+    this.nightSkyDome.visible = false;
+    this.group.add(this.nightSkyDome);
+
+    const starCount = 420;
+    const starPositions = new Float32Array(starCount * 3);
+    for (let i = 0; i < starCount; i++) {
+      const theta = hash01(i * 11.7 + 1.3) * Math.PI * 2;
+      const elevation = 0.08 + hash01(i * 19.1 + 4.7) * 0.42 * Math.PI;
+      const r = 1520;
+      starPositions[i * 3] = r * Math.cos(elevation) * Math.cos(theta);
+      starPositions[i * 3 + 1] = r * Math.sin(elevation);
+      starPositions[i * 3 + 2] = r * Math.cos(elevation) * Math.sin(theta);
+    }
+    const starGeo = tracker.trackGeo(new THREE.BufferGeometry());
+    starGeo.setAttribute('position', new THREE.BufferAttribute(starPositions, 3));
+    this.nightStarMat = tracker.trackMat(
+      new THREE.PointsMaterial({
+        color: '#dce9ff',
+        size: 2.0,
+        sizeAttenuation: false,
+        transparent: true,
+        opacity: 0.78,
+        depthWrite: false,
+        fog: false,
+      })
+    );
+    this.nightStarField = new THREE.Points(starGeo, this.nightStarMat);
+    this.nightStarField.visible = false;
+    this.group.add(this.nightStarField);
+
+    // 1. Pooled Tracers (vivid glowing elongated bolts piercing the night sky)
+    const tracerGeo = tracker.trackGeo(new THREE.CylinderGeometry(0.32, 0.11, 14.0, 6));
     tracerGeo.rotateX(Math.PI / 2);
     for (let i = 0; i < TRACER_POOL_SIZE; i++) {
       const mat = tracker.trackMat(
         new THREE.MeshBasicMaterial({
-          color: '#ff3d1f',
+          color: '#ff4a24',
           transparent: true,
           opacity: 0,
-          blending: THREE.NormalBlending,
+          blending: THREE.AdditiveBlending,
           depthWrite: false,
           fog: false,
         })
@@ -139,8 +240,8 @@ export class FirstDawnVFXSystem {
       this.tracerVisuals.push({ mesh, mat });
     }
 
-    // 2. 155mm Artillery Shell + Vapor Contrail Beads
-    const shellGeo = tracker.trackGeo(new THREE.ConeGeometry(0.24, 1.35, 10));
+    // 2. 155mm Artillery Shell + Soft Contrail Puffs
+    const shellGeo = tracker.trackGeo(new THREE.ConeGeometry(0.22, 1.35, 10));
     shellGeo.rotateX(Math.PI / 2);
     const shellMat = tracker.trackMat(
       new THREE.MeshBasicMaterial({
@@ -150,6 +251,7 @@ export class FirstDawnVFXSystem {
     const shellMesh = new THREE.Mesh(shellGeo, shellMat);
     const shellGlowMat = tracker.trackMat(
       new THREE.MeshBasicMaterial({
+        map: fireballGlowTex,
         color: '#ff9632',
         transparent: true,
         opacity: 0.78,
@@ -157,46 +259,61 @@ export class FirstDawnVFXSystem {
         depthWrite: false,
       })
     );
-    const shellGlow = new THREE.Mesh(tracker.trackGeo(new THREE.SphereGeometry(0.55, 8, 8)), shellGlowMat);
+    const shellGlow = new THREE.Mesh(tracker.trackGeo(new THREE.PlaneGeometry(2.2, 2.2)), shellGlowMat);
     this.shellGroup.add(shellMesh, shellGlow);
     this.shellGroup.visible = false;
     this.group.add(this.shellGroup);
 
-    const trailGeo = tracker.trackGeo(new THREE.SphereGeometry(0.32, 6, 6));
+    const trailGeo = tracker.trackGeo(new THREE.PlaneGeometry(1.1, 1.1));
+    const trailMat = tracker.trackMat(
+      new THREE.MeshBasicMaterial({
+        map: smokeTex,
+        color: '#ffd2a0',
+        transparent: true,
+        opacity: 0.42,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })
+    );
     for (let i = 0; i < 6; i++) {
-      const m = new THREE.Mesh(trailGeo, shellGlowMat);
+      const m = new THREE.Mesh(trailGeo, trailMat);
       m.visible = false;
       this.group.add(m);
       this.shellTrailMeshes.push(m);
     }
 
-    // 3. Explosion Rig Builder
+    // 3. Explosion Rig Builder (soft volumetric radial glow billboards instead of hard geometric domes)
     const makeExplosion = (smokeTint: number): ExplosionVisual => {
       const eg = new THREE.Group();
       eg.visible = false;
 
       const flashMat = tracker.trackMat(
         new THREE.MeshBasicMaterial({
+          map: flashGlowTex,
           color: '#fff7d6',
           transparent: true,
           opacity: 0,
           blending: THREE.AdditiveBlending,
           depthWrite: false,
+          side: THREE.DoubleSide,
           fog: false,
         })
       );
-      const flashMesh = new THREE.Mesh(tracker.trackGeo(new THREE.SphereGeometry(2.6, 12, 10)), flashMat);
+      const flashMesh = new THREE.Mesh(tracker.trackGeo(new THREE.PlaneGeometry(8.5, 8.5)), flashMat);
 
       const fireballMat = tracker.trackMat(
         new THREE.MeshBasicMaterial({
-          color: '#ff5d14',
+          map: fireballGlowTex,
+          color: '#ff701c',
           transparent: true,
           opacity: 0,
+          blending: THREE.AdditiveBlending,
           depthWrite: false,
+          side: THREE.DoubleSide,
           fog: false,
         })
       );
-      const fireballMesh = new THREE.Mesh(tracker.trackGeo(new THREE.SphereGeometry(0.58, 12, 10)), fireballMat);
+      const fireballMesh = new THREE.Mesh(tracker.trackGeo(new THREE.PlaneGeometry(2.6, 2.6)), fireballMat);
 
       const shockMat = tracker.trackMat(
         new THREE.MeshBasicMaterial({
@@ -209,7 +326,7 @@ export class FirstDawnVFXSystem {
           fog: false,
         })
       );
-      const shockRing = new THREE.Mesh(tracker.trackGeo(new THREE.RingGeometry(0.75, 1.0, 24)), shockMat);
+      const shockRing = new THREE.Mesh(tracker.trackGeo(new THREE.RingGeometry(0.84, 1.0, 28)), shockMat);
       shockRing.rotation.x = -Math.PI / 2;
       shockRing.position.y = 0.25;
 
@@ -269,7 +386,7 @@ export class FirstDawnVFXSystem {
     this.bridgeExplosionVis = makeExplosion(0x221f1d);
     this.secondaryExplosionVis.push(makeExplosion(0x2a2623), makeExplosion(0x2a2623));
 
-    // 4. Deterministic Rising Smoke Plumes (Paladin muzzle smoke, Bridge wreck smoke, Burned Humvee smoke)
+    // 4. Deterministic Rising Smoke Plumes (M777 muzzle smoke, Bridge wreck smoke, Burned Humvee smoke)
     const buildPlume = (count: number, colorHex: number): PlumeSpritePool => {
       const geo = tracker.trackGeo(new THREE.PlaneGeometry(1.0, 1.0));
       const sprites: PlumeSpritePool['sprites'] = [];
@@ -327,7 +444,16 @@ export class FirstDawnVFXSystem {
       });
     }
 
-    // 6. Real 3D Sunrise Atmospheric Lighting & Horizon Glow
+    // 6. Tactical Military Night Moonlight + Sunrise Transition Lighting Rig
+    this.nightMoonLight = new THREE.DirectionalLight('#86b0ff', 0);
+    this.nightMoonLight.castShadow = false;
+    this.nightMoonLight.position.set(-320, 260, -240);
+    this.nightMoonLight.target.position.set(0, 0, 0);
+    this.group.add(this.nightMoonLight, this.nightMoonLight.target);
+
+    this.nightHemiLight = new THREE.HemisphereLight('#1e3a6b', '#0b100e', 0);
+    this.group.add(this.nightHemiLight);
+
     this.sunriseSunLight = new THREE.DirectionalLight('#ffd091', 0);
     this.sunriseSunLight.castShadow = false;
     this.sunriseSunLight.target.position.set(0, 0, 0);
@@ -336,7 +462,7 @@ export class FirstDawnVFXSystem {
     this.sunriseHemiLight = new THREE.HemisphereLight('#ffe3ba', '#5e5a3e', 0);
     this.group.add(this.sunriseHemiLight);
 
-    this.burstPointLight = new THREE.PointLight('#ff8426', 0, 55, 1.5);
+    this.burstPointLight = new THREE.PointLight('#ff8426', 0, 85, 1.4);
     this.group.add(this.burstPointLight);
 
     this.horizonGlowMat = tracker.trackMat(
@@ -374,7 +500,144 @@ export class FirstDawnVFXSystem {
     this.group.add(this.horizonBandPlane);
   }
 
-  private updateExplosionVisual(vis: ExplosionVisual, ex: ExplosionState): void {
+  private findAncestorScene(): THREE.Scene | null {
+    let cur: THREE.Object3D | null = this.group.parent;
+    while (cur) {
+      if ((cur as THREE.Scene).isScene) {
+        return cur as THREE.Scene;
+      }
+      cur = cur.parent;
+    }
+    return null;
+  }
+
+  private isInsideExclusionRoot(obj: THREE.Object3D): boolean {
+    let cur: THREE.Object3D | null = obj;
+    while (cur) {
+      if (cur === this.group || (this.exclusionRoot && cur === this.exclusionRoot)) {
+        return true;
+      }
+      cur = cur.parent;
+    }
+    return false;
+  }
+
+  private ensureBaselineCaptured(): SavedSceneLightingBaseline | null {
+    if (this.savedBaseline) return this.savedBaseline;
+    const scene = this.findAncestorScene();
+    if (!scene) return null;
+
+    const externalLights: SavedSceneLightingBaseline['externalLights'] = [];
+    scene.traverse((obj) => {
+      if ((obj as THREE.Light).isLight && !this.isInsideExclusionRoot(obj)) {
+        const light = obj as THREE.Light;
+        externalLights.push({ light, intensity: light.intensity });
+      }
+    });
+
+    const bg =
+      scene.background instanceof THREE.Color
+        ? scene.background.clone()
+        : scene.background ?? null;
+
+    let fogColor: THREE.Color | null = null;
+    let fogDensity: number | null = null;
+    let fogNear: number | null = null;
+    let fogFar: number | null = null;
+    if (scene.fog instanceof THREE.FogExp2) {
+      fogColor = scene.fog.color.clone();
+      fogDensity = scene.fog.density;
+    } else if (scene.fog instanceof THREE.Fog) {
+      fogColor = scene.fog.color.clone();
+      fogNear = scene.fog.near;
+      fogFar = scene.fog.far;
+    }
+
+    this.savedBaseline = {
+      scene,
+      background: bg,
+      fogColor,
+      fogDensity,
+      fogNear,
+      fogFar,
+      environmentIntensity: scene.environmentIntensity ?? 1,
+      externalLights,
+    };
+    return this.savedBaseline;
+  }
+
+  private applySceneNightAtmosphere(nightStrength: number, sunriseProgress: number): void {
+    const baseline = this.ensureBaselineCaptured();
+    if (!baseline) return;
+    const scene = baseline.scene;
+
+    // 1. Dark midnight battle sky & dark tactical mist, warming slightly only at First Dawn
+    this.tmpColor.copy(this.nightSkyColor).lerp(this.dawnSkyColor, sunriseProgress);
+    if (scene.background instanceof THREE.Color) {
+      scene.background.copy(this.tmpColor);
+    } else {
+      scene.background = this.tmpColor.clone();
+    }
+
+    this.tmpColor.copy(this.nightFogColor).lerp(this.dawnFogColor, sunriseProgress);
+    if (scene.fog instanceof THREE.FogExp2) {
+      scene.fog.color.copy(this.tmpColor);
+      scene.fog.density = lerp(0.0020, 0.0016, sunriseProgress);
+    } else if (scene.fog instanceof THREE.Fog) {
+      scene.fog.color.copy(this.tmpColor);
+    }
+
+    // 2. Dim daytime sunlight / IBL down into real night so headlights, muzzle flashes, & firelight dominate
+    const extScale = lerp(lerp(1.0, 0.06, nightStrength), 0.24, sunriseProgress);
+    for (let i = 0; i < baseline.externalLights.length; i++) {
+      const entry = baseline.externalLights[i];
+      entry.light.intensity = entry.intensity * extScale;
+    }
+    scene.environmentIntensity = lerp(baseline.environmentIntensity, lerp(0.06, 0.22, sunriseProgress), nightStrength);
+  }
+
+  public restoreSceneLighting(): void {
+    if (this.savedBaseline) {
+      const b = this.savedBaseline;
+      if (b.background instanceof THREE.Color) {
+        if (b.scene.background instanceof THREE.Color) {
+          b.scene.background.copy(b.background);
+        } else {
+          b.scene.background = b.background.clone();
+        }
+      } else {
+        b.scene.background = b.background;
+      }
+
+      if (b.scene.fog instanceof THREE.FogExp2 && b.fogColor && b.fogDensity !== null) {
+        b.scene.fog.color.copy(b.fogColor);
+        b.scene.fog.density = b.fogDensity;
+      } else if (b.scene.fog instanceof THREE.Fog && b.fogColor && b.fogNear !== null && b.fogFar !== null) {
+        b.scene.fog.color.copy(b.fogColor);
+        b.scene.fog.near = b.fogNear;
+        b.scene.fog.far = b.fogFar;
+      }
+
+      b.scene.environmentIntensity = b.environmentIntensity;
+      for (let i = 0; i < b.externalLights.length; i++) {
+        const entry = b.externalLights[i];
+        entry.light.intensity = entry.intensity;
+      }
+      this.savedBaseline = null;
+    }
+
+    this.nightSkyDome.visible = false;
+    this.nightStarField.visible = false;
+    this.nightMoonLight.intensity = 0;
+    this.nightHemiLight.intensity = 0;
+    this.sunriseSunLight.intensity = 0;
+    this.sunriseHemiLight.intensity = 0;
+    this.burstPointLight.intensity = 0;
+    this.horizonGlowMat.opacity = 0;
+    this.horizonBandMat.opacity = 0;
+  }
+
+  private updateExplosionVisual(vis: ExplosionVisual, ex: ExplosionState, camPos: THREE.Vector3): void {
     vis.group.visible = ex.active;
     if (!ex.active) return;
 
@@ -382,21 +645,23 @@ export class FirstDawnVFXSystem {
 
     vis.flashMesh.visible = ex.flashStrength > 0.02;
     if (vis.flashMesh.visible) {
-      vis.flashMesh.scale.setScalar(0.8 + (1 - ex.flashStrength) * 2.2);
-      vis.flashMat.opacity = ex.flashStrength * 0.98;
+      vis.flashMesh.scale.setScalar(0.9 + (1 - ex.flashStrength) * 2.0);
+      vis.flashMesh.lookAt(camPos);
+      vis.flashMat.opacity = ex.flashStrength * 0.92;
     }
 
     vis.fireballMesh.visible = ex.fireballOpacity > 0.02;
     if (vis.fireballMesh.visible) {
-      vis.fireballMesh.scale.setScalar(ex.fireballScale * 0.85);
-      vis.fireballMesh.position.y = ex.fireballScale * 0.35;
-      vis.fireballMat.opacity = Math.min(0.72, ex.fireballOpacity * 0.78);
+      vis.fireballMesh.scale.setScalar(ex.fireballScale * 0.95);
+      vis.fireballMesh.position.y = ex.fireballScale * 0.42;
+      vis.fireballMesh.lookAt(camPos);
+      vis.fireballMat.opacity = Math.min(0.95, ex.fireballOpacity * 0.92);
     }
 
     vis.shockRing.visible = ex.shockwaveOpacity > 0.02;
     if (vis.shockRing.visible) {
       vis.shockRing.scale.setScalar(ex.shockwaveScale);
-      vis.shockMat.opacity = ex.shockwaveOpacity * 0.55;
+      vis.shockMat.opacity = ex.shockwaveOpacity * 0.34;
     }
 
     for (let i = 0; i < vis.smokePuffs.length; i++) {
@@ -473,9 +738,12 @@ export class FirstDawnVFXSystem {
       worldOffsetToLocal(ts.end.x, ts.end.y, ts.end.z, this.tmpVecB);
       tv.mesh.position.copy(this.tmpVecA);
       tv.mesh.lookAt(this.tmpVecB);
-      tv.mat.color.set(ts.colorType === 'red' ? '#ff4422' : '#ff9c2a');
-      tv.mat.opacity = ts.intensity * 0.95;
+      tv.mat.color.set(ts.colorType === 'red' ? '#ff4a24' : '#ffb83d');
+      tv.mat.opacity = ts.intensity * 0.98;
     }
+
+    // Camera position in local space for billboarded explosions, contrails & smoke plumes
+    worldOffsetToLocal(state.camera.position.x, state.camera.position.y, state.camera.position.z, this.tmpVecB);
 
     // 2. 155mm Artillery Shell + Contrail
     const shell = state.artilleryShell;
@@ -484,19 +752,19 @@ export class FirstDawnVFXSystem {
       worldOffsetToLocal(shell.position.x, shell.position.y, shell.position.z, this.tmpVecA);
       this.shellGroup.position.copy(this.tmpVecA);
       this.tmpDir.set(shell.velocityDir.x, shell.velocityDir.y, shell.velocityDir.z).normalize();
-      this.tmpVecB.copy(this.tmpVecA).add(this.tmpDir);
-      this.shellGroup.lookAt(this.tmpVecB);
+      this.shellGroup.lookAt(this.tmpVecA.clone().add(this.tmpDir));
 
       for (let i = 0; i < this.shellTrailMeshes.length; i++) {
         const tm = this.shellTrailMeshes[i];
         tm.visible = true;
-        const backDist = (i + 1) * 2.1;
+        const backDist = (i + 1) * 1.9;
         tm.position.set(
           this.tmpVecA.x - this.tmpDir.x * backDist,
           this.tmpVecA.y - this.tmpDir.y * backDist,
           this.tmpVecA.z - this.tmpDir.z * backDist
         );
-        tm.scale.setScalar(Math.max(0.25, 1.1 - i * 0.14));
+        tm.lookAt(this.tmpVecB);
+        tm.scale.setScalar(Math.max(0.3, 1.0 - i * 0.12));
       }
     } else {
       for (let i = 0; i < this.shellTrailMeshes.length; i++) {
@@ -505,16 +773,13 @@ export class FirstDawnVFXSystem {
     }
 
     // 3. Explosions (Bridge Impact + Secondary)
-    this.updateExplosionVisual(this.bridgeExplosionVis, state.bridgeExplosion);
+    this.updateExplosionVisual(this.bridgeExplosionVis, state.bridgeExplosion, this.tmpVecB);
     for (let i = 0; i < this.secondaryExplosionVis.length; i++) {
       const ex = state.secondaryImpacts[i];
       if (ex) {
-        this.updateExplosionVisual(this.secondaryExplosionVis[i], ex);
+        this.updateExplosionVisual(this.secondaryExplosionVis[i], ex, this.tmpVecB);
       }
     }
-
-    // Camera position in local space for billboarded smoke plumes
-    worldOffsetToLocal(state.camera.position.x, state.camera.position.y, state.camera.position.z, this.tmpVecB);
 
     // 4. Smoke Plumes
     this.updatePlume(
@@ -570,8 +835,18 @@ export class FirstDawnVFXSystem {
       em.mesh.scale.setScalar(Math.max(0.05, s));
     }
 
-    // 6. Real Sunrise Atmospheric Lighting Rig
+    // 6. Full Night Military Atmosphere & First-Dawn Transition
     const atm = state.atmosphere;
+    this.applySceneNightAtmosphere(atm.nightStrength, atm.sunriseProgress);
+
+    this.nightSkyDome.visible = atm.nightStrength > 0.05;
+    this.nightSkyMat.opacity = clamp01(atm.nightStrength * 1.05);
+    this.nightStarField.visible = atm.nightStrength > 0.15;
+    this.nightStarMat.opacity = clamp01(atm.nightStrength * (1 - atm.sunriseProgress * 0.55) * 0.85);
+
+    this.nightMoonLight.intensity = lerp(1.18, 0.42, atm.sunriseProgress) * atm.nightStrength;
+    this.nightHemiLight.intensity = lerp(0.65, 0.35, atm.sunriseProgress) * atm.nightStrength;
+
     const az = THREE.MathUtils.degToRad(atm.sunAzimuthDeg);
     const el = THREE.MathUtils.degToRad(atm.sunElevationDeg);
     const sunDist = 900;
@@ -581,29 +856,47 @@ export class FirstDawnVFXSystem {
       sunDist * Math.cos(el) * Math.cos(az)
     );
     this.sunriseSunLight.color.set('#ff9e3b');
-    this.sunriseSunLight.intensity = atm.sunriseProgress * 2.15;
+    this.sunriseSunLight.intensity = atm.sunriseProgress * 1.55;
 
     this.sunriseHemiLight.color.set('#ffd08a');
-    this.sunriseHemiLight.groundColor.set('#6e5834');
-    this.sunriseHemiLight.intensity = atm.sunriseProgress * 0.85;
+    this.sunriseHemiLight.groundColor.set('#2c2418');
+    this.sunriseHemiLight.intensity = atm.sunriseProgress * 0.62;
 
-    this.horizonGlowMat.opacity = Math.min(0.92, atm.sunriseProgress * 0.95);
+    this.horizonGlowMat.opacity = Math.min(0.75, atm.sunriseProgress * 0.78);
     this.horizonGlowPlane.position.y = lerp(65, 118, atm.sunriseProgress);
     this.horizonGlowPlane.lookAt(this.tmpVecB);
 
-    this.horizonBandMat.opacity = Math.min(0.68, atm.sunriseProgress * 0.72);
+    this.horizonBandMat.opacity = Math.min(0.55, atm.sunriseProgress * 0.6);
     this.horizonBandPlane.lookAt(this.tmpVecB);
 
-    // 7. Single Pooled Dynamic PointLight for Flash / Explosion / Ember Glow
+    // 7. Single Pooled Dynamic PointLight for Explosion / Fireball / Muzzle / Ember Illumination
+    let activeSecondary: ExplosionState | null = null;
+    for (let i = 0; i < state.secondaryImpacts.length; i++) {
+      const ex = state.secondaryImpacts[i];
+      if (ex.active && (ex.flashStrength > 0.05 || ex.fireballOpacity > 0.15)) {
+        activeSecondary = ex;
+        break;
+      }
+    }
+
     if (state.bridgeExplosion.flashStrength > 0.05 || state.bridgeExplosion.fireballOpacity > 0.15) {
       this.burstPointLight.position.set(
         state.bridgeExplosion.center.x,
-        state.bridgeExplosion.center.y + 4.5,
+        state.bridgeExplosion.center.y + 5.5,
         state.bridgeExplosion.center.z
       );
       this.burstPointLight.color.set('#ff8822');
       this.burstPointLight.intensity =
-        state.bridgeExplosion.flashStrength * 38 + state.bridgeExplosion.fireballOpacity * 16;
+        state.bridgeExplosion.flashStrength * 48 + state.bridgeExplosion.fireballOpacity * 22;
+    } else if (activeSecondary) {
+      this.burstPointLight.position.set(
+        activeSecondary.center.x,
+        activeSecondary.center.y + 5.0,
+        activeSecondary.center.z
+      );
+      this.burstPointLight.color.set('#ff8822');
+      this.burstPointLight.intensity =
+        activeSecondary.flashStrength * 36 + activeSecondary.fireballOpacity * 16;
     } else if (emberStrength > 0.08) {
       this.burstPointLight.position.set(
         locs.burnedHumveePos.x,
@@ -611,12 +904,11 @@ export class FirstDawnVFXSystem {
         locs.burnedHumveePos.z
       );
       this.burstPointLight.color.set('#ff5511');
-      this.burstPointLight.intensity = emberStrength * 3.8;
+      this.burstPointLight.intensity = emberStrength * 4.5;
     } else {
       this.burstPointLight.intensity = 0;
     }
 
-    // Keep reference check clean
     void this.upVec;
   }
 }
