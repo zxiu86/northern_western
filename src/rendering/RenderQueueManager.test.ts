@@ -208,3 +208,110 @@ test('RenderQueueManager maps Frame Processing -> Processing, Finalization -> Fi
 
   queue.dispose();
 });
+
+test('RenderQueueManager hydrates completed outputs and resumes interrupted checkpointed jobs across reload', async () => {
+  const queue = new RenderQueueManager(() => {});
+  let executedJobId: string | undefined;
+  let loadedCheckpointCount = 0;
+
+  queue.setExecutionHooks({
+    loadCheckpoints: async () => [
+      { startFrame: 0, endFrame: 24, encodedBytes: 5000, chunks: [] },
+    ],
+    saveCheckpoint: async () => {},
+    isWakeLockActive: () => true,
+  });
+
+  queue.setExecutor(async (settings, controls) => {
+    executedJobId = controls.jobId;
+    const cps = (await controls.getInitialCheckpoints?.()) ?? [];
+    loadedCheckpointCount = cps.length;
+    return {
+      blobUrl: `blob:resumed/${controls.jobId}`,
+      mimeType: 'video/mp4',
+      filename: settings.filename,
+      format: 'mp4',
+      codec: 'avc1',
+      width: settings.customWidth,
+      height: settings.customHeight,
+      fps: settings.fps,
+      totalFrames: 48,
+      durationSeconds: 2,
+      byteSize: 12000,
+      createdAt: new Date().toISOString(),
+    };
+  });
+
+  queue.hydratePersistedJobs(
+    [
+      {
+        id: 'persisted-completed-1',
+        settings: makeSettings({ filename: 'done.webm' }),
+        status: 'Completed',
+        progress: {
+          phase: 'Finalization',
+          currentFrame: 48,
+          totalFrames: 48,
+          percentage: 100,
+          elapsedSeconds: 1.5,
+          estimatedRemainingSeconds: 0,
+          renderSpeedFps: 32,
+          encodedBytes: 9000,
+        },
+        result: {
+          blobUrl: '',
+          mimeType: 'video/webm',
+          filename: 'done.webm',
+          format: 'webm',
+          codec: 'vp8',
+          width: 854,
+          height: 480,
+          fps: 24,
+          totalFrames: 48,
+          durationSeconds: 2,
+          byteSize: 9000,
+          createdAt: '2026-01-01T00:00:00.000Z',
+        },
+        createdAt: '2026-01-01T00:00:00.000Z',
+      },
+      {
+        id: 'persisted-active-2',
+        settings: makeSettings({ format: 'mp4', filename: 'interrupted.mp4' }),
+        status: 'Rendering',
+        progress: {
+          phase: 'Frame Rendering',
+          currentFrame: 24,
+          totalFrames: 48,
+          percentage: 50,
+          elapsedSeconds: 1,
+          estimatedRemainingSeconds: 1,
+          renderSpeedFps: 24,
+          encodedBytes: 5000,
+          checkpointSavedFrames: 24,
+        },
+        createdAt: '2026-01-02T00:00:00.000Z',
+      },
+    ],
+    {
+      outputsByJobId: new Map([['persisted-completed-1', 'blob:restored/done']]),
+      checkpointInfoByJobId: new Map([['persisted-active-2', { savedFrames: 24, gopCount: 1 }]]),
+    }
+  );
+
+  await new Promise<void>((r) => setTimeout(r, 40));
+
+  const restoredDone = queue.getJob('persisted-completed-1')!;
+  assert.equal(restoredDone.status, 'Completed');
+  assert.equal(restoredDone.result?.blobUrl, 'blob:restored/done');
+
+  const resumedJob = queue.getJob('persisted-active-2')!;
+  assert.equal(executedJobId, 'persisted-active-2');
+  assert.equal(loadedCheckpointCount, 1);
+  assert.equal(resumedJob.resumedFromFrame, 24);
+  assert.equal(resumedJob.savedGopCount, 1);
+  assert.equal(resumedJob.status, 'Completed');
+  assert.equal(resumedJob.result?.blobUrl, 'blob:resumed/persisted-active-2');
+
+  queue.dispose();
+});
+

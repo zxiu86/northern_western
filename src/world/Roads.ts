@@ -29,14 +29,14 @@ export interface RoadsBuildResult {
   dispose: () => void;
 }
 
-function createRoadAsphaltTexture(tier: RoadTier, maxAnisotropy: number): THREE.Texture {
+const cachedRoadAsphaltData = new Map<RoadTier, Uint8Array>();
+
+function getRoadAsphaltData(tier: RoadTier): Uint8Array {
+  const cached = cachedRoadAsphaltData.get(tier);
+  if (cached) return cached;
+
   const canvas = createCanvas2D(256, 256);
   const ctx = getCanvas2DContext(canvas);
-  if (!canvas) {
-    const fallback = new THREE.DataTexture(new Uint8Array([52, 58, 68, 255]), 1, 1);
-    fallback.needsUpdate = true;
-    return fallback;
-  }
   if (ctx) {
     const baseHex = tier === 'arterial' ? '#2c323b' : tier === 'secondary' ? '#383f49' : '#474f59';
     ctx.fillStyle = baseHex;
@@ -51,12 +51,10 @@ function createRoadAsphaltTexture(tier: RoadTier, maxAnisotropy: number): THREE.
       ctx.fillRect(px, py, 2, 2);
     }
 
-    // Edge lines
     ctx.fillStyle = tier === 'local' ? 'rgba(203, 213, 225, 0.55)' : '#d9e2ec';
     ctx.fillRect(9, 0, tier === 'local' ? 3 : 4, 256);
     ctx.fillRect(243, 0, tier === 'local' ? 3 : 4, 256);
 
-    // Center & lane markings matching bridge decks seamlessly
     if (tier === 'arterial') {
       ctx.fillStyle = '#f59e0b';
       ctx.fillRect(123, 0, 3, 256);
@@ -72,11 +70,32 @@ function createRoadAsphaltTexture(tier: RoadTier, maxAnisotropy: number): THREE.
         ctx.fillRect(126, y, 4, 34);
       }
     }
+
+    const img = ctx.getImageData(0, 0, 256, 256);
+    const out = new Uint8Array(img.data.buffer.slice(0));
+    cachedRoadAsphaltData.set(tier, out);
+    return out;
   }
-  const tex = new THREE.CanvasTexture(canvas as unknown as HTMLCanvasElement);
+
+  const fallback = new Uint8Array(256 * 256 * 4);
+  for (let i = 0; i < fallback.length; i += 4) {
+    fallback[i] = 52;
+    fallback[i + 1] = 58;
+    fallback[i + 2] = 68;
+    fallback[i + 3] = 255;
+  }
+  cachedRoadAsphaltData.set(tier, fallback);
+  return fallback;
+}
+
+function createRoadAsphaltTexture(tier: RoadTier, maxAnisotropy: number): THREE.Texture {
+  const tex = new THREE.DataTexture(getRoadAsphaltData(tier), 256, 256, THREE.RGBAFormat);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
+  tex.magFilter = THREE.LinearFilter;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.generateMipmaps = true;
   tex.anisotropy = maxAnisotropy;
   tex.needsUpdate = true;
   return tex;
@@ -317,7 +336,7 @@ export function createRoads(maxAnisotropy: number): RoadsBuildResult {
     roughness: 0.84,
     metalness: 0.03,
     envMapIntensity: 0.22,
-    side: THREE.DoubleSide,
+    side: THREE.FrontSide,
     polygonOffset: true,
     polygonOffsetFactor: -3,
     polygonOffsetUnits: -3,
@@ -328,7 +347,7 @@ export function createRoads(maxAnisotropy: number): RoadsBuildResult {
     roughness: 0.86,
     metalness: 0.03,
     envMapIntensity: 0.22,
-    side: THREE.DoubleSide,
+    side: THREE.FrontSide,
     polygonOffset: true,
     polygonOffsetFactor: -2,
     polygonOffsetUnits: -2,
@@ -339,7 +358,7 @@ export function createRoads(maxAnisotropy: number): RoadsBuildResult {
     roughness: 0.88,
     metalness: 0.02,
     envMapIntensity: 0.2,
-    side: THREE.DoubleSide,
+    side: THREE.FrontSide,
     polygonOffset: true,
     polygonOffsetFactor: -1,
     polygonOffsetUnits: -1,
@@ -349,7 +368,7 @@ export function createRoads(maxAnisotropy: number): RoadsBuildResult {
     roughness: 0.85,
     metalness: 0.03,
     envMapIntensity: 0.22,
-    side: THREE.DoubleSide,
+    side: THREE.FrontSide,
     polygonOffset: true,
     polygonOffsetFactor: -4,
     polygonOffsetUnits: -4,
@@ -394,7 +413,7 @@ export function createRoads(maxAnisotropy: number): RoadsBuildResult {
     roughness: 0.9,
     metalness: 0.02,
     envMapIntensity: 0.18,
-    side: THREE.DoubleSide,
+    side: THREE.FrontSide,
     polygonOffset: true,
     polygonOffsetFactor: 0,
     polygonOffsetUnits: 0,

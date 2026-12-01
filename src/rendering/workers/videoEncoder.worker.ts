@@ -1,7 +1,6 @@
-import { ArrayBufferTarget as Mp4ArrayBufferTarget, Muxer as Mp4Muxer } from 'mp4-muxer';
-import { ArrayBufferTarget as WebmArrayBufferTarget, Muxer as WebmMuxer } from 'webm-muxer';
 import { getFrameDurationMicroseconds, getFramePtsMicroseconds } from '../RenderTimeline';
 import { CodecCapabilityResult } from '../RenderTypes';
+import { StreamingVideoMuxer } from '../StreamMuxer';
 
 interface WorkerScope {
   onmessage: ((ev: MessageEvent<VideoEncoderWorkerRequest>) => void) | null;
@@ -18,6 +17,7 @@ export type VideoEncoderWorkerRequest =
       height: number;
       fps: number;
       bitrate: number;
+      totalFrames?: number;
     }
   | {
       type: 'encode';
@@ -35,8 +35,7 @@ export type VideoEncoderWorkerRequest =
   | { type: 'abort' };
 
 let encoder: VideoEncoder | null = null;
-let muxer: Mp4Muxer<Mp4ArrayBufferTarget> | WebmMuxer<WebmArrayBufferTarget> | null = null;
-let target: Mp4ArrayBufferTarget | WebmArrayBufferTarget | null = null;
+let muxer: StreamingVideoMuxer | null = null;
 let activeCapability: CodecCapabilityResult | null = null;
 let width = 0;
 let height = 0;
@@ -56,8 +55,8 @@ function cleanupSession(): void {
     // Ignore already closed errors
   }
   encoder = null;
+  muxer?.dispose();
   muxer = null;
-  target = null;
 }
 
 workerSelf.onmessage = async (ev: MessageEvent<VideoEncoderWorkerRequest>) => {
@@ -82,50 +81,19 @@ workerSelf.onmessage = async (ev: MessageEvent<VideoEncoderWorkerRequest>) => {
     keyframeInterval = Math.max(1, Math.round(fps * 2));
 
     try {
-      if (msg.capability.format === 'mp4') {
-        const mp4Target = new Mp4ArrayBufferTarget();
-        target = mp4Target;
-        muxer = new Mp4Muxer({
-          target: mp4Target,
-          video: {
-            codec: 'avc',
-            width,
-            height,
-            frameRate: fps,
-          },
-          fastStart: 'in-memory',
-          firstTimestampBehavior: 'strict',
-        });
-      } else {
-        const webmTarget = new WebmArrayBufferTarget();
-        target = webmTarget;
-        const webmCodec =
-          msg.capability.muxerCodec === 'V_VP8'
-            ? 'V_VP8'
-            : msg.capability.muxerCodec === 'V_AV1'
-              ? 'V_AV1'
-              : 'V_VP9';
-        muxer = new WebmMuxer({
-          target: webmTarget,
-          video: {
-            codec: webmCodec,
-            width,
-            height,
-            frameRate: fps,
-          },
-          firstTimestampBehavior: 'strict',
-        });
-      }
+      muxer = new StreamingVideoMuxer({
+        capability: msg.capability,
+        width,
+        height,
+        fps,
+        expectedVideoChunks: msg.totalFrames,
+      });
 
       encoder = new VideoEncoder({
         output: (chunk, meta) => {
           if (aborted || !muxer) return;
           encodedBytes += chunk.byteLength;
-          if (activeCapability?.format === 'mp4') {
-            (muxer as Mp4Muxer<Mp4ArrayBufferTarget>).addVideoChunk(chunk, meta);
-          } else {
-            (muxer as WebmMuxer<WebmArrayBufferTarget>).addVideoChunk(chunk, meta);
-          }
+          muxer.addVideoChunk(chunk, meta);
         },
         error: (err) => {
           fatalError = err instanceof Error ? err : new Error(String(err));
@@ -232,7 +200,6 @@ workerSelf.onmessage = async (ev: MessageEvent<VideoEncoderWorkerRequest>) => {
     }
 
     const encodeMs = performance.now() - t0;
-    // Immediately transfer the ArrayBuffer back to main BufferPool for zero-allocation reuse
     workerSelf.postMessage(
       {
         type: 'recycle',
@@ -320,26 +287,19 @@ workerSelf.onmessage = async (ev: MessageEvent<VideoEncoderWorkerRequest>) => {
       if (encoder && encoder.state !== 'closed') {
         encoder.close();
       }
-      if (!muxer || !target) {
+      if (!muxer || !activeCapability) {
         throw new Error('Muxer not initialized before finalize.');
       }
-      muxer.finalize();
-      const outBuffer = target.buffer;
-      const byteSize = outBuffer.byteLength;
+      const { blob, byteSize } = muxer.finalize(activeCapability.mimeType);
       const finalizeMs = performance.now() - t0;
-      encoder = null;
-      muxer = null;
-      target = null;
+      cleanupSession();
 
-      workerSelf.postMessage(
-        {
-          type: 'finalized',
-          buffer: outBuffer,
-          byteSize,
-          finalizeMs,
-        },
-        [outBuffer]
-      );
+      workerSelf.postMessage({
+        type: 'finalized',
+        blob,
+        byteSize,
+        finalizeMs,
+      });
     } catch (err) {
       cleanupSession();
       workerSelf.postMessage({

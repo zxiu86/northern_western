@@ -1,7 +1,6 @@
-import { ArrayBufferTarget as Mp4ArrayBufferTarget, Muxer as Mp4Muxer } from 'mp4-muxer';
-import { ArrayBufferTarget as WebmArrayBufferTarget, Muxer as WebmMuxer } from 'webm-muxer';
 import { getFrameDurationMicroseconds, getFramePtsMicroseconds } from './RenderTimeline';
 import { CodecCapabilityResult } from './RenderTypes';
+import { StreamingVideoMuxer } from './StreamMuxer';
 
 export interface OfflineVideoEncoderSession {
   readonly capability: CodecCapabilityResult;
@@ -18,12 +17,10 @@ class WebCodecsMuxerEncoder implements OfflineVideoEncoderSession {
   private readonly height: number;
   private readonly fps: number;
   private readonly keyframeInterval: number;
+  private readonly encoderQueueLimit: number;
 
   private readonly encoder: VideoEncoder;
-  private readonly muxer:
-    | Mp4Muxer<Mp4ArrayBufferTarget>
-    | WebmMuxer<WebmArrayBufferTarget>;
-  private readonly target: Mp4ArrayBufferTarget | WebmArrayBufferTarget;
+  private readonly muxer: StreamingVideoMuxer;
 
   private encodedBytes = 0;
   private fatalError: Error | null = null;
@@ -36,57 +33,28 @@ class WebCodecsMuxerEncoder implements OfflineVideoEncoderSession {
     height: number;
     fps: number;
     bitrate: number;
+    totalFrames?: number;
   }) {
     this.capability = options.capability;
     this.width = options.width;
     this.height = options.height;
     this.fps = options.fps;
     this.keyframeInterval = Math.max(1, Math.round(options.fps * 2));
+    this.encoderQueueLimit = options.width * options.height >= 3_500_000 ? 2 : 4;
 
-    if (options.capability.format === 'mp4') {
-      const mp4Target = new Mp4ArrayBufferTarget();
-      this.target = mp4Target;
-      this.muxer = new Mp4Muxer({
-        target: mp4Target,
-        video: {
-          codec: 'avc',
-          width: options.width,
-          height: options.height,
-          frameRate: options.fps,
-        },
-        fastStart: 'in-memory',
-        firstTimestampBehavior: 'strict',
-      });
-    } else {
-      const webmTarget = new WebmArrayBufferTarget();
-      this.target = webmTarget;
-      const webmCodec =
-        options.capability.muxerCodec === 'V_VP8'
-          ? 'V_VP8'
-          : options.capability.muxerCodec === 'V_AV1'
-            ? 'V_AV1'
-            : 'V_VP9';
-      this.muxer = new WebmMuxer({
-        target: webmTarget,
-        video: {
-          codec: webmCodec,
-          width: options.width,
-          height: options.height,
-          frameRate: options.fps,
-        },
-        firstTimestampBehavior: 'strict',
-      });
-    }
+    this.muxer = new StreamingVideoMuxer({
+      capability: options.capability,
+      width: options.width,
+      height: options.height,
+      fps: options.fps,
+      expectedVideoChunks: options.totalFrames,
+    });
 
     this.encoder = new VideoEncoder({
       output: (chunk, meta) => {
         if (this.aborted) return;
         this.encodedBytes += chunk.byteLength;
-        if (options.capability.format === 'mp4') {
-          (this.muxer as Mp4Muxer<Mp4ArrayBufferTarget>).addVideoChunk(chunk, meta);
-        } else {
-          (this.muxer as WebmMuxer<WebmArrayBufferTarget>).addVideoChunk(chunk, meta);
-        }
+        this.muxer.addVideoChunk(chunk, meta);
       },
       error: (err) => {
         this.fatalError = err instanceof Error ? err : new Error(String(err));
@@ -118,6 +86,28 @@ class WebCodecsMuxerEncoder implements OfflineVideoEncoderSession {
     return this.encodedBytes;
   }
 
+  private async waitForEncoderDrain(): Promise<void> {
+    while (
+      this.encoder.encodeQueueSize >= this.encoderQueueLimit &&
+      !this.aborted &&
+      !this.fatalError &&
+      this.encoder.state === 'configured'
+    ) {
+      await new Promise<void>((resolve) => {
+        let settled = false;
+        const finish = () => {
+          if (settled) return;
+          settled = true;
+          this.encoder.removeEventListener('dequeue', finish);
+          clearTimeout(timer);
+          resolve();
+        };
+        const timer = setTimeout(finish, 12);
+        this.encoder.addEventListener('dequeue', finish, { once: true });
+      });
+    }
+  }
+
   public async encodeFrame(rgbaBuffer: Uint8Array, frameIndex: number): Promise<void> {
     if (this.aborted) return;
     if (this.fatalError) throw this.fatalError;
@@ -125,12 +115,7 @@ class WebCodecsMuxerEncoder implements OfflineVideoEncoderSession {
       throw new Error('VideoEncoder closed unexpectedly.');
     }
 
-    // Backpressure: prevent unbounded GPU/RAM VideoFrame queue growth at high resolutions
-    while (this.encoder.encodeQueueSize >= 4 && !this.aborted && !this.fatalError) {
-      await new Promise<void>((resolve) => {
-        setTimeout(resolve, 4);
-      });
-    }
+    await this.waitForEncoderDrain();
 
     if (this.aborted) return;
     if (this.fatalError) throw this.fatalError;
@@ -176,13 +161,9 @@ class WebCodecsMuxerEncoder implements OfflineVideoEncoderSession {
       this.encoder.close();
     }
 
-    this.muxer.finalize();
-    const buffer = this.target.buffer;
-    const blob = new Blob([buffer], { type: this.capability.mimeType });
-    return {
-      blob,
-      byteSize: blob.size,
-    };
+    const res = this.muxer.finalize(this.capability.mimeType);
+    this.muxer.dispose();
+    return res;
   }
 
   public abort(): void {
@@ -194,6 +175,7 @@ class WebCodecsMuxerEncoder implements OfflineVideoEncoderSession {
     } catch {
       // Ignore already-closed encoder errors during cleanup
     }
+    this.muxer.dispose();
   }
 }
 
@@ -302,6 +284,7 @@ export function createOfflineVideoEncoder(options: {
   height: number;
   fps: number;
   bitrate: number;
+  totalFrames?: number;
 }): OfflineVideoEncoderSession {
   if (!options.capability.supported || options.capability.backend === 'none') {
     throw new Error(

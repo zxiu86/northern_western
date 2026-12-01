@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { detectDeviceHardwareProfile } from '../world/DeviceProfile';
 import { FPS_OPTIONS } from './RenderTimeline';
 import {
   CodecCapabilityResult,
@@ -15,12 +16,45 @@ interface CodecCandidate {
   label: string;
 }
 
+const WEBM_HIGH_RES_QUALITY_CANDIDATES: CodecCandidate[] = [
+  {
+    codecString: 'vp09.00.51.08',
+    muxerCodec: 'V_VP9',
+    mimeType: 'video/webm;codecs=vp9',
+    label: 'VP9 L5.1 (4K/1440p)',
+  },
+  {
+    codecString: 'vp09.00.50.08',
+    muxerCodec: 'V_VP9',
+    mimeType: 'video/webm;codecs=vp9',
+    label: 'VP9 L5.0 (4K/1440p)',
+  },
+  {
+    codecString: 'vp09.00.41.08',
+    muxerCodec: 'V_VP9',
+    mimeType: 'video/webm;codecs=vp9',
+    label: 'VP9 L4.1',
+  },
+  {
+    codecString: 'vp8',
+    muxerCodec: 'V_VP8',
+    mimeType: 'video/webm;codecs=vp8',
+    label: 'VP8',
+  },
+];
+
 const WEBM_QUALITY_CANDIDATES: CodecCandidate[] = [
   {
     codecString: 'vp09.00.41.08',
     muxerCodec: 'V_VP9',
     mimeType: 'video/webm;codecs=vp9',
     label: 'VP9 (High Profile)',
+  },
+  {
+    codecString: 'vp09.00.31.08',
+    muxerCodec: 'V_VP9',
+    mimeType: 'video/webm;codecs=vp9',
+    label: 'VP9 L3.1',
   },
   {
     codecString: 'vp09.00.10.08',
@@ -38,22 +72,28 @@ const WEBM_QUALITY_CANDIDATES: CodecCandidate[] = [
 
 const WEBM_SPEED_CANDIDATES: CodecCandidate[] = [
   {
-    codecString: 'vp09.00.10.08',
-    muxerCodec: 'V_VP9',
-    mimeType: 'video/webm;codecs=vp9',
-    label: 'VP9 (Fast Profile)',
-  },
-  {
     codecString: 'vp8',
     muxerCodec: 'V_VP8',
     mimeType: 'video/webm;codecs=vp8',
-    label: 'VP8',
+    label: 'VP8 (Fast Hardware/Low-RAM)',
   },
   {
     codecString: 'vp09.00.41.08',
     muxerCodec: 'V_VP9',
     mimeType: 'video/webm;codecs=vp9',
-    label: 'VP9 (High Profile)',
+    label: 'VP9 L4.1',
+  },
+  {
+    codecString: 'vp09.00.31.08',
+    muxerCodec: 'V_VP9',
+    mimeType: 'video/webm;codecs=vp9',
+    label: 'VP9 L3.1',
+  },
+  {
+    codecString: 'vp09.00.10.08',
+    muxerCodec: 'V_VP9',
+    mimeType: 'video/webm;codecs=vp9',
+    label: 'VP9 (Fast Profile)',
   },
 ];
 
@@ -63,6 +103,12 @@ const WEBM_MAX_SPEED_CANDIDATES: CodecCandidate[] = [
     muxerCodec: 'V_VP8',
     mimeType: 'video/webm;codecs=vp8',
     label: 'VP8 (Max Speed)',
+  },
+  {
+    codecString: 'vp09.00.41.08',
+    muxerCodec: 'V_VP9',
+    mimeType: 'video/webm;codecs=vp9',
+    label: 'VP9 L4.1',
   },
   {
     codecString: 'vp09.00.10.08',
@@ -170,6 +216,7 @@ export function detectSystemCapabilities(
   let maxRenderbufferSize = 4096;
   let maxSamples = 4;
   let pboAsyncSupported = false;
+  let rendererStr = '';
 
   if (renderer) {
     maxTextureSize = renderer.capabilities.maxTextureSize || 4096;
@@ -177,6 +224,14 @@ export function detectSystemCapabilities(
     const gl = renderer.getContext();
     if (gl) {
       maxRenderbufferSize = Number(gl.getParameter(gl.MAX_RENDERBUFFER_SIZE) || 4096);
+      try {
+        const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+        if (dbg) {
+          rendererStr = String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || '');
+        }
+      } catch {
+        // Ignore extension probe error
+      }
       if (
         typeof WebGL2RenderingContext !== 'undefined' &&
         gl instanceof WebGL2RenderingContext &&
@@ -188,6 +243,8 @@ export function detectSystemCapabilities(
       }
     }
   }
+
+  const deviceProfile = detectDeviceHardwareProfile(isSoftwareGl, rendererStr);
 
   return {
     secureContext,
@@ -204,6 +261,8 @@ export function detectSystemCapabilities(
     maxRenderbufferSize,
     maxSamples,
     isSoftwareGl,
+    isMobile: deviceProfile.isMobile,
+    deviceMemoryGB: deviceProfile.deviceMemoryGB,
     supportedFps: [...FPS_OPTIONS],
   };
 }
@@ -218,19 +277,30 @@ export async function probeCodecSupport(
   quality: RenderQualityPreset = 'standard'
 ): Promise<CodecCapabilityResult> {
   const isHighFidelity = quality === 'high' || quality === 'ultra';
+  const pixelCount = Math.max(1, width) * Math.max(1, height);
+  const isHighRes = pixelCount >= 2_000_000; // 1080p+
   const preferRealtime =
     !isHighFidelity && (performanceMode === 'performance' || performanceMode === 'max-throughput');
   const latencyMode: LatencyMode = preferRealtime ? 'realtime' : 'quality';
-  const candidates =
-    format === 'mp4'
-      ? MP4_CANDIDATES
-      : isHighFidelity
-        ? WEBM_QUALITY_CANDIDATES
-        : performanceMode === 'max-throughput' && quality === 'preview'
-          ? WEBM_MAX_SPEED_CANDIDATES
-          : performanceMode === 'max-throughput' || performanceMode === 'performance'
-            ? WEBM_SPEED_CANDIDATES
-            : WEBM_QUALITY_CANDIDATES;
+
+  let candidates: CodecCandidate[];
+  if (format === 'mp4') {
+    candidates = MP4_CANDIDATES;
+  } else if (isHighRes && isHighFidelity) {
+    candidates = WEBM_HIGH_RES_QUALITY_CANDIDATES;
+  } else if (isHighRes || performanceMode === 'max-throughput') {
+    // At 1080p/1440p/4K standard/preview or max-throughput, VP8 / L4.1 avoids software VP9 L1.0 timeouts
+    candidates =
+      performanceMode === 'max-throughput' && quality === 'preview'
+        ? WEBM_MAX_SPEED_CANDIDATES
+        : WEBM_SPEED_CANDIDATES;
+  } else if (isHighFidelity) {
+    candidates = WEBM_QUALITY_CANDIDATES;
+  } else if (performanceMode === 'performance') {
+    candidates = WEBM_SPEED_CANDIDATES;
+  } else {
+    candidates = WEBM_QUALITY_CANDIDATES;
+  }
 
   if (typeof VideoEncoder !== 'undefined' && typeof VideoFrame !== 'undefined') {
     const configsToTry: Array<{
@@ -238,20 +308,25 @@ export async function probeCodecSupport(
       latency: LatencyMode;
     }> = [
       { accel: 'prefer-hardware', latency: latencyMode },
+      ...(latencyMode === 'quality'
+        ? [{ accel: 'prefer-hardware' as const, latency: 'realtime' as const }]
+        : []),
       { accel: 'no-preference', latency: latencyMode },
       ...(latencyMode === 'quality'
         ? [{ accel: 'no-preference' as const, latency: 'realtime' as const }]
         : [{ accel: 'no-preference' as const, latency: 'quality' as const }]),
     ];
 
+    // Evaluate all candidates with prefer-hardware FIRST across the entire list
+    // before falling back to software ('no-preference') on any candidate.
     const checks: Array<{
       candidate: CodecCandidate;
       attempt: { accel: HardwareAcceleration; latency: LatencyMode };
       promise: Promise<boolean>;
     }> = [];
 
-    for (const candidate of candidates) {
-      for (const attempt of configsToTry) {
+    for (const attempt of configsToTry) {
+      for (const candidate of candidates) {
         const config: VideoEncoderConfig = {
           codec: candidate.codecString,
           width,

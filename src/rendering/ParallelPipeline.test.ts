@@ -249,3 +249,70 @@ test('AdaptivePipelineController backs off under heap/encoder pressure and recov
   }
   assert.equal(ctrl.getCurrentInFlightCap(), initialCap);
 });
+
+test('computeAdaptivePipelinePlan disables MSAA above 1080p and caps mobile/1440p+ to 1 worker', () => {
+  // 1440p standard must cap to 1 worker and 0 MSAA samples to prevent VRAM crash
+  const plan1440Standard = computeAdaptivePipelinePlan({
+    mode: 'max-throughput',
+    quality: 'standard',
+    width: 2560,
+    height: 1440,
+    fps: 30,
+    hardwareConcurrency: 12,
+    isSoftwareGl: false,
+    pboAsyncSupported: true,
+    workerSupported: true,
+    workerWebCodecsSupported: true,
+    offscreenWebglSupported: true,
+    totalFrames: 180,
+    workerThreadsOverride: 8,
+  });
+  assert.equal(plan1440Standard.renderWorkerCount, 1);
+  assert.equal(plan1440Standard.vramSafeWorkerCap, 1);
+  assert.equal(plan1440Standard.useParallelGop, false);
+  assert.equal(plan1440Standard.recommendedMsaaSamples, 0);
+  assert.ok(plan1440Standard.gopFrames >= 12 && plan1440Standard.gopFrames <= 36);
+
+  // Android/mobile at 1080p must cap to 1 worker and 0 MSAA
+  const planMobile1080 = computeAdaptivePipelinePlan({
+    mode: 'performance',
+    quality: 'high',
+    width: 1920,
+    height: 1080,
+    fps: 30,
+    hardwareConcurrency: 8,
+    isSoftwareGl: false,
+    pboAsyncSupported: true,
+    workerSupported: true,
+    workerWebCodecsSupported: true,
+    offscreenWebglSupported: true,
+    totalFrames: 120,
+    isMobile: true,
+    deviceMemoryGB: 6,
+  });
+  assert.equal(planMobile1080.renderWorkerCount, 1);
+  assert.equal(planMobile1080.useParallelGop, false);
+  assert.equal(planMobile1080.recommendedMsaaSamples, 0);
+  assert.equal(planMobile1080.encoderQueueLimit, 2);
+
+  // Android/mobile at 720p must also cap to 1 worker
+  const planMobile720 = computeAdaptivePipelinePlan({
+    mode: 'max-throughput',
+    quality: 'standard',
+    width: 1280,
+    height: 720,
+    fps: 30,
+    hardwareConcurrency: 8,
+    isSoftwareGl: false,
+    pboAsyncSupported: true,
+    workerSupported: true,
+    workerWebCodecsSupported: true,
+    offscreenWebglSupported: true,
+    totalFrames: 120,
+    isMobile: true,
+    deviceMemoryGB: 4,
+  });
+  assert.equal(planMobile720.renderWorkerCount, 1);
+  assert.equal(planMobile720.useParallelGop, false);
+});
+

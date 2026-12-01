@@ -121,6 +121,10 @@ export class CameraController {
     return this.cinematicOwnerId === ownerId;
   }
 
+  public isTransitioning(): boolean {
+    return this.transitionActive;
+  }
+
   public getActiveCinematicOwner(): string | null {
     return this.cinematicOwnerId;
   }

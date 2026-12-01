@@ -7,83 +7,82 @@ import {
 } from '../data/worldConfig';
 import { TerrainConfig } from '../config/WorldConfigTypes';
 import { Core } from '../kernel/Core';
-import { createCanvas2D, getCanvas2DContext } from './canvasUtils';
+
+let cachedGrassAlbedoData: Uint8Array | null = null;
+let cachedGroundMicroData: Uint8Array | null = null;
+
+function getGrassAlbedoData(): Uint8Array {
+  if (cachedGrassAlbedoData) return cachedGrassAlbedoData;
+  const size = 256;
+  const data = new Uint8Array(size * size * 4);
+  const tau = Math.PI * 2;
+  for (let y = 0; y < size; y++) {
+    const v = (y / size) * tau;
+    for (let x = 0; x < size; x++) {
+      const u = (x / size) * tau;
+      const patch =
+        Math.sin(u * 2 + Math.cos(v * 2) * 0.8) * 5 +
+        Math.cos(u * 3 - v * 2) * 4 +
+        Math.sin(u * 5 + v * 5) * 2.5;
+      const hash = ((Math.sin(x * 12.9898 + y * 78.233) * 43758.5453) % 1 + 1) % 1;
+      const grain = (hash - 0.5) * 14;
+      const baseLum = Math.max(175, Math.min(242, Math.round(216 + patch + grain * 0.85)));
+
+      const idx = (y * size + x) * 4;
+      data[idx] = baseLum;
+      data[idx + 1] = baseLum;
+      data[idx + 2] = Math.max(170, baseLum - 4);
+      data[idx + 3] = 255;
+    }
+  }
+  cachedGrassAlbedoData = data;
+  return data;
+}
+
+function getGroundMicroData(): Uint8Array {
+  if (cachedGroundMicroData) return cachedGroundMicroData;
+  const size = 256;
+  const totalPixels = size * size;
+  const data = new Uint8Array(totalPixels * 4);
+  for (let p = 0; p < totalPixels; p++) {
+    const i = p * 4;
+    const n = 112 + Math.floor((((Math.sin(p * 12.9898) * 43758.5453) % 1 + 1) % 1) * 44);
+    data[i] = n;
+    data[i + 1] = n;
+    data[i + 2] = n;
+    data[i + 3] = 255;
+  }
+  cachedGroundMicroData = data;
+  return data;
+}
 
 /**
  * Generates a 100% seamlessly tileable meadow grass texture using periodic
  * trigonometric harmonics + deterministic pixel turf grain (zero edge seams).
  */
 function createGrassAlbedoTexture(maxAnisotropy: number): THREE.Texture {
-  const size = 256;
-  const canvas = createCanvas2D(size, size);
-  const ctx = getCanvas2DContext(canvas);
-  if (!canvas) {
-    const tex = new THREE.DataTexture(new Uint8Array([216, 216, 212, 255]), 1, 1);
-    tex.needsUpdate = true;
-    return tex;
-  }
-  if (ctx) {
-    const img = ctx.createImageData(size, size);
-    const tau = Math.PI * 2;
-    for (let y = 0; y < size; y++) {
-      const v = (y / size) * tau;
-      for (let x = 0; x < size; x++) {
-        const u = (x / size) * tau;
-        // Periodic multi-scale botanical variation (wraps cleanly across 0..2pi)
-        const patch =
-          Math.sin(u * 2 + Math.cos(v * 2) * 0.8) * 5 +
-          Math.cos(u * 3 - v * 2) * 4 +
-          Math.sin(u * 5 + v * 5) * 2.5;
-        const hash = ((Math.sin(x * 12.9898 + y * 78.233) * 43758.5453) % 1 + 1) % 1;
-        const grain = (hash - 0.5) * 14;
-
-        const baseLum = Math.max(175, Math.min(242, Math.round(216 + patch + grain * 0.85)));
-
-        const idx = (y * size + x) * 4;
-        img.data[idx] = baseLum;
-        img.data[idx + 1] = baseLum;
-        img.data[idx + 2] = Math.max(170, baseLum - 4);
-        img.data[idx + 3] = 255;
-      }
-    }
-    ctx.putImageData(img, 0, 0);
-  }
-
-  const tex = new THREE.CanvasTexture(canvas as unknown as HTMLCanvasElement);
+  const tex = new THREE.DataTexture(getGrassAlbedoData(), 256, 256, THREE.RGBAFormat);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(64, 54);
+  tex.magFilter = THREE.LinearFilter;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.generateMipmaps = true;
   tex.anisotropy = maxAnisotropy;
   tex.needsUpdate = true;
   return tex;
 }
 
 function createGroundMicroTexture(maxAnisotropy: number): THREE.Texture {
-  const size = 256;
-  const canvas = createCanvas2D(size, size);
-  const ctx = getCanvas2DContext(canvas);
-  if (!canvas) {
-    const tex = new THREE.DataTexture(new Uint8Array([128, 128, 128, 255]), 1, 1);
-    tex.needsUpdate = true;
-    return tex;
-  }
-  if (ctx) {
-    const img = ctx.createImageData(size, size);
-    for (let i = 0; i < img.data.length; i += 4) {
-      const p = i / 4;
-      const n = 112 + Math.floor((((Math.sin(p * 12.9898) * 43758.5453) % 1 + 1) % 1) * 44);
-      img.data[i] = n;
-      img.data[i + 1] = n;
-      img.data[i + 2] = n;
-      img.data[i + 3] = 255;
-    }
-    ctx.putImageData(img, 0, 0);
-  }
-  const tex = new THREE.CanvasTexture(canvas as unknown as HTMLCanvasElement);
+  const tex = new THREE.DataTexture(getGroundMicroData(), 256, 256, THREE.RGBAFormat);
+  tex.colorSpace = THREE.NoColorSpace;
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(120, 100);
+  tex.magFilter = THREE.LinearFilter;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.generateMipmaps = true;
   tex.anisotropy = maxAnisotropy;
   tex.needsUpdate = true;
   return tex;

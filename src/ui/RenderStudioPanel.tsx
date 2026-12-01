@@ -193,6 +193,8 @@ export const RenderStudioPanel: React.FC<RenderStudioPanelProps> = ({
       offscreenWebglSupported: systemCapabilities.offscreenWebgl2Supported,
       totalFrames,
       workerThreadsOverride: workerThreads,
+      isMobile: systemCapabilities.isMobile,
+      deviceMemoryGB: systemCapabilities.deviceMemoryGB,
     });
   }, [
     systemCapabilities,
@@ -792,14 +794,43 @@ export const RenderStudioPanel: React.FC<RenderStudioPanelProps> = ({
                             : `Elapsed ${formatDuration(job.progress.elapsedSeconds)}`}
                         </span>
                       </div>
-                      {(job.progress.activeWorkers != null || job.progress.renderedFrame != null) && (
+                      {(job.progress.activeWorkers != null ||
+                        job.progress.renderedFrame != null ||
+                        (job.progress.checkpointSavedFrames ?? 0) > 0 ||
+                        (job.resumedFromFrame ?? 0) > 0) && (
                         <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono-tabular text-slate-500">
                           <span>
                             R:{job.progress.renderedFrame ?? job.progress.currentFrame} · P:
                             {job.progress.processedFrame ?? job.progress.currentFrame} · E:
                             {job.progress.encodedFrame ?? job.progress.currentFrame}
+                            {(job.progress.checkpointSavedFrames ?? 0) > 0 && (
+                              <span
+                                data-testid="render-checkpoint-status"
+                                className="text-emerald-400/90"
+                              >
+                                {' '}
+                                · Checkpoint {job.progress.checkpointSavedFrames}/{job.progress.totalFrames}
+                              </span>
+                            )}
+                            {(job.resumedFromFrame ?? 0) > 0 && (
+                              <span
+                                data-testid="render-resumed-badge"
+                                className="text-amber-300/90"
+                              >
+                                {' '}
+                                · Resumed from F{job.resumedFromFrame}
+                              </span>
+                            )}
                           </span>
                           <span>
+                            {job.progress.wakeLockActive && (
+                              <span
+                                data-testid="render-wakelock-badge"
+                                className="text-sky-300/90 mr-1.5"
+                              >
+                                Wake Lock Active ·
+                              </span>
+                            )}
                             {job.progress.readbackMode === 'parallel-gop'
                               ? 'Parallel GOP'
                               : job.progress.readbackMode === 'zero-copy-videoframe'
@@ -838,29 +869,37 @@ export const RenderStudioPanel: React.FC<RenderStudioPanelProps> = ({
                   {/* Completed Output Preview + Real Measured Benchmark + Download */}
                   {job.status === 'Completed' && job.result && (
                     <div className="flex flex-col gap-2 pt-1 border-t border-slate-800/80">
-                      <video
-                        data-testid="rendered-video-preview"
-                        controls
-                        playsInline
-                        preload="metadata"
-                        src={job.result.blobUrl}
-                        className="w-full max-h-36 rounded bg-black border border-slate-800 object-contain"
-                      />
+                      {job.result.blobUrl ? (
+                        <video
+                          data-testid="rendered-video-preview"
+                          controls
+                          playsInline
+                          preload="metadata"
+                          src={job.result.blobUrl}
+                          className="w-full max-h-36 rounded bg-black border border-slate-800 object-contain"
+                        />
+                      ) : (
+                        <div className="p-2 rounded bg-slate-950 border border-slate-800 text-[11px] text-slate-400">
+                          Video file is no longer cached in browser storage. Use Retry or render again.
+                        </div>
+                      )}
                       <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono-tabular text-slate-300">
                         <span>
                           {job.result.width}×{job.result.height} · {job.result.fps} FPS ·{' '}
                           {job.result.durationSeconds.toFixed(2)}s · {formatBytes(job.result.byteSize)} ·{' '}
                           {job.result.codec}
                         </span>
-                        <a
-                          data-testid="rendered-video-download"
-                          href={job.result.blobUrl}
-                          download={job.result.filename}
-                          className="h-7 px-2.5 rounded bg-emerald-600 hover:bg-emerald-500 text-slate-950 font-semibold inline-flex items-center gap-1 whitespace-nowrap transition-colors"
-                        >
-                          <Download className="w-3.5 h-3.5" />
-                          Download .{job.result.format}
-                        </a>
+                        {job.result.blobUrl && (
+                          <a
+                            data-testid="rendered-video-download"
+                            href={job.result.blobUrl}
+                            download={job.result.filename}
+                            className="h-7 px-2.5 rounded bg-emerald-600 hover:bg-emerald-500 text-slate-950 font-semibold inline-flex items-center gap-1 whitespace-nowrap transition-colors"
+                          >
+                            <Download className="w-3.5 h-3.5" />
+                            Download .{job.result.format}
+                          </a>
+                        )}
                       </div>
                       {job.result.telemetry && (
                         <div

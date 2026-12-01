@@ -1,6 +1,4 @@
-import { ArrayBufferTarget as Mp4ArrayBufferTarget, Muxer as Mp4Muxer } from 'mp4-muxer';
 import * as THREE from 'three';
-import { ArrayBufferTarget as WebmArrayBufferTarget, Muxer as WebmMuxer } from 'webm-muxer';
 import {
   CameraPose,
   ElementCameraBridge,
@@ -39,7 +37,13 @@ import {
 import { ArrayBufferPool, FrameOrderingGate } from './BufferPool';
 import { detectSystemCapabilities, probeCodecSupport } from './RenderCapabilities';
 import {
+  GopFrameRange,
+  buildCheckpointGopRanges,
+  computeRemainingGopPlan,
+} from './RenderCheckpointPlanner';
+import {
   RenderCancelledError,
+  RenderCheckpointSegment,
   RenderExecutionControls,
   RenderPhaseError,
 } from './RenderQueueManager';
@@ -65,6 +69,7 @@ import {
   RenderPhase,
   RenderSettings,
 } from './RenderTypes';
+import { StreamingVideoMuxer } from './StreamMuxer';
 import {
   OfflineVideoEncoderSession,
   createOfflineVideoEncoder,
@@ -259,6 +264,30 @@ function extractManifestExtras(manifests: ElementManifest[]): Record<string, Rec
   return out;
 }
 
+async function waitUntilTabVisible(isCancelled: () => boolean): Promise<void> {
+  if (typeof document === 'undefined' || document.visibilityState !== 'hidden') return;
+  await new Promise<void>((resolve) => {
+    let timer: ReturnType<typeof setInterval> | null = null;
+    const cleanup = () => {
+      document.removeEventListener('visibilitychange', onVis);
+      if (timer !== null) clearInterval(timer);
+    };
+    const onVis = () => {
+      if (document.visibilityState !== 'hidden' || isCancelled()) {
+        cleanup();
+        resolve();
+      }
+    };
+    document.addEventListener('visibilitychange', onVis);
+    timer = setInterval(() => {
+      if (document.visibilityState !== 'hidden' || isCancelled()) {
+        cleanup();
+        resolve();
+      }
+    }, 250);
+  });
+}
+
 interface ParallelGopParams {
   settings: RenderSettings;
   controls: RenderExecutionControls;
@@ -272,6 +301,8 @@ interface ParallelGopParams {
   msaaEnabled: boolean;
   shadowMapSize: number;
   anisotropy: number;
+  isMobile: boolean;
+  isSoftwareGl: boolean;
   offlineCfg: WorldConfig;
   codecCap: CodecCapabilityResult;
   allElementSummaries: ElementSummary[];
@@ -302,6 +333,8 @@ async function tryRunParallelGopPipeline(
     msaaEnabled,
     shadowMapSize,
     anisotropy,
+    isMobile,
+    isSoftwareGl,
     offlineCfg,
     codecCap,
     allElementSummaries,
@@ -316,48 +349,49 @@ async function tryRunParallelGopPipeline(
     onProgress,
   } = params;
 
-  const workers: Worker[] = [];
-  const gopRanges: Array<{ startFrame: number; endFrame: number }> = [];
-  const singleWorkerChunk = Math.max(30, Math.min(120, Math.round(settings.fps * 2)));
-  const effectiveGopSize = plan.useParallelGop
-    ? plan.gopFrames
-    : totalFrames > 90 || width * height >= 3_500_000
-      ? Math.min(totalFrames, singleWorkerChunk)
-      : totalFrames;
-  for (let start = 0; start < totalFrames; start += effectiveGopSize) {
-    gopRanges.push({
-      startFrame: start,
-      endFrame: Math.min(totalFrames, start + effectiveGopSize),
-    });
-  }
-
-  const workerCount = Math.min(plan.renderWorkerCount, gopRanges.length);
-  if (workerCount < 1) return null;
-
-  const activeWorkerCount = workerCount + (usedAnimWorker ? 1 : 0);
+  const effectiveGopSize = plan.gopFrames;
+  const gopRanges = buildCheckpointGopRanges(totalFrames, effectiveGopSize);
   const gopKeyframeInterval = Math.max(1, Math.round(settings.fps * 2));
 
-  let renderedCount = 0;
+  // Hydrate any persisted GOP segments from IndexedDB if resuming after reload
+  const initialCheckpoints = controls.getInitialCheckpoints
+    ? await controls.getInitialCheckpoints().catch(() => [] as RenderCheckpointSegment[])
+    : [];
+  const gopPlan = computeRemainingGopPlan(gopRanges, initialCheckpoints);
+
+  const checkpointByStart = new Map<number, RenderCheckpointSegment>();
+  for (const seg of initialCheckpoints) {
+    if (gopPlan.completedMap.has(seg.startFrame)) {
+      checkpointByStart.set(seg.startFrame, seg);
+    }
+  }
+  const completedStarts = new Set<number>(checkpointByStart.keys());
+
+  let checkpointSavedFrames = gopPlan.savedFrames;
+  let renderedCount = gopPlan.savedFrames;
   let encodedCount = 0;
-  let encodedBytes = 0;
+  let encodedBytes = gopPlan.savedBytes;
   let workerEvalMs = 0;
   let workerRenderMs = 0;
   let workerEncodeMs = 0;
   let lastProgressEmitMs = 0;
-  let pipelineError: Error | null = null;
+  let recoveredFromReset = initialCheckpoints.length > 0;
+  let activeMsaa = msaaEnabled;
+  let maxWorkerCountUsed = Math.max(1, Math.min(plan.renderWorkerCount, Math.max(1, gopPlan.remainingRanges.length)));
+  let activeWorkerCount = maxWorkerCountUsed + (usedAnimWorker ? 1 : 0);
 
   const emitParallelProgress = (phase: RenderPhase, force = false): void => {
     const now = performance.now();
     if (!force && now - lastProgressEmitMs < 65) return;
     lastProgressEmitMs = now;
-    const completed = Math.min(totalFrames, Math.max(encodedCount, renderedCount));
+    const completed = Math.min(totalFrames, Math.max(encodedCount, renderedCount, checkpointSavedFrames));
     const elapsedMs = now - startWallMs;
     const metrics = computeProgressMetrics(completed, totalFrames, elapsedMs);
     onProgress({
       phase,
       currentFrame: completed,
-      renderedFrame: renderedCount,
-      processedFrame: renderedCount,
+      renderedFrame: Math.max(renderedCount, checkpointSavedFrames),
+      processedFrame: Math.max(renderedCount, checkpointSavedFrames),
       encodedFrame: encodedCount,
       totalFrames,
       percentage: metrics.percentage,
@@ -370,367 +404,410 @@ async function tryRunParallelGopPipeline(
       pipelineDepth: effectiveGopSize,
       inFlightFrames: Math.max(0, renderedCount - encodedCount),
       performanceMode: perfMode,
-      readbackMode: workerCount >= 2 ? 'parallel-gop' : 'zero-copy-videoframe',
+      readbackMode: maxWorkerCountUsed >= 2 ? 'parallel-gop' : 'zero-copy-videoframe',
+      checkpointSavedFrames,
+      wakeLockActive: controls.isWakeLockActive?.(),
+      recoveredFromReset,
     });
   };
 
-  try {
-    // 1. Spawn and initialize render+encode workers (staggered on high resolutions to avoid GPU/shader memory spikes)
-    const initBatchSize = width * height >= 4_000_000 ? 1 : 2;
-    for (let batchStart = 0; batchStart < workerCount; batchStart += initBatchSize) {
-      if (controls.isCancelled()) {
-        throw new RenderCancelledError();
-      }
-      const batchPromises: Array<Promise<void>> = [];
-      const batchEnd = Math.min(workerCount, batchStart + initBatchSize);
-      for (let i = batchStart; i < batchEnd; i++) {
-        const w = new Worker(new URL('./workers/renderEncode.worker.ts', import.meta.url), {
-          type: 'module',
-        });
-        workers.push(w);
+  // Streaming paged muxer avoids huge contiguous ArrayBuffer reallocations at 1080p/1440p/4K
+  const muxer = new StreamingVideoMuxer({
+    capability: codecCap,
+    width,
+    height,
+    fps: settings.fps,
+    expectedVideoChunks: totalFrames,
+  });
 
-        batchPromises.push(
-          new Promise<void>((resolve, reject) => {
-            const onInitMessage = (ev: MessageEvent) => {
-              const msg = ev.data as { type: string; message?: string };
-              if (msg.type === 'ready') {
-                w.removeEventListener('message', onInitMessage);
-                resolve();
-              } else if (msg.type === 'error') {
-                w.removeEventListener('message', onInitMessage);
-                reject(new Error(msg.message || `RenderEncodeWorker-${i + 1} failed initialization.`));
-              }
-            };
-            w.addEventListener('message', onInitMessage);
-            w.onerror = (ev) => {
-              reject(new Error(ev.message || `RenderEncodeWorker-${i + 1} crashed during init.`));
-            };
+  const completedGops = new Map<number, RenderCheckpointSegment>(checkpointByStart);
+  checkpointByStart.clear();
+  let nextMuxStartFrame = 0;
+  let firstMuxedChunkEmitted = false;
 
-            const clonedPoseBuf = poseTable ? poseTable.poses.buffer.slice(0) : null;
-            w.postMessage(
-              {
-                type: 'init',
-                workerIndex: i,
-                width,
-                height,
-                fps: settings.fps,
-                bitrate,
-                shadowsEnabled: offlineShadows,
-                msaaEnabled,
-                shadowMapSize,
-                anisotropy,
-                shadowRefreshInterval: plan.shadowRefreshInterval,
-                offlineCfg,
-                codecCap,
-                elementsSnapshot: allElementSummaries,
-                manifestExtrasById,
-                targetSummary,
-                poseTableBuffer: clonedPoseBuf,
-                poseStride: poseTable?.stride ?? 7,
-                targetId: settings.targetId,
-                isCameraDirector: settings.isCameraDirector,
-                durationSeconds: settings.durationSeconds,
-                startOffsetSeconds: settings.startOffsetSeconds,
-                lightingMode: settings.lightingMode,
-                gopKeyframeInterval,
-                encoderQueueLimit: plan.encoderQueueLimit,
-              },
-              clonedPoseBuf ? [clonedPoseBuf] : []
-            );
-          })
-        );
+  const flushSequentialGops = () => {
+    while (completedGops.has(nextMuxStartFrame)) {
+      const gop = completedGops.get(nextMuxStartFrame)!;
+      completedGops.delete(nextMuxStartFrame);
+
+      for (const ch of gop.chunks) {
+        const payload = new Uint8Array(ch.data);
+        const meta: EncodedVideoChunkMetadata | undefined =
+          ch.decoderConfig && !firstMuxedChunkEmitted
+            ? { decoderConfig: ch.decoderConfig }
+            : ch.decoderConfig && codecCap.format === 'mp4' && ch.frameType === 'key'
+              ? { decoderConfig: ch.decoderConfig }
+              : undefined;
+        muxer.addVideoChunkRaw(payload, ch.frameType, ch.timestamp, ch.duration, meta);
+        firstMuxedChunkEmitted = true;
       }
-      let cancelTimer: ReturnType<typeof setInterval> | null = null;
-      try {
-        await Promise.race([
-          Promise.all(batchPromises),
-          new Promise<never>((_, rejectRace) => {
-            cancelTimer = setInterval(() => {
-              if (controls.isCancelled()) {
-                rejectRace(new RenderCancelledError());
-              }
-            }, 40);
-          }),
-        ]);
-      } finally {
-        if (cancelTimer !== null) {
-          clearInterval(cancelTimer);
-        }
-      }
+
+      encodedCount += gop.endFrame - nextMuxStartFrame;
+      nextMuxStartFrame = gop.endFrame;
     }
-  } catch (initErr) {
-    // Always terminate partially spawned workers immediately
-    for (const w of workers) {
+  };
+
+  // Flush any restored contiguous GOP prefix immediately so its memory can be reclaimed
+  flushSequentialGops();
+
+  const activeWorkers: Worker[] = [];
+  const terminateWorkers = (list: Worker[]) => {
+    for (const w of list) {
       try {
         w.postMessage({ type: 'abort' });
         w.postMessage({ type: 'dispose' });
         w.terminate();
       } catch {
-        // Ignore cleanup error
+        // Ignore worker termination error
       }
     }
-    if (initErr instanceof RenderCancelledError || controls.isCancelled()) {
-      throw new RenderCancelledError();
-    }
-    console.warn('[OfflineRender] Parallel GOP initialization fell back to single-context pipeline:', initErr);
-    return null;
-  }
+    list.length = 0;
+  };
 
   try {
-    await waitWithPauseAndCancel();
-    const prepMs = performance.now() - prepStartMs;
-    emitParallelProgress('Frame Rendering', true);
+    let pendingRanges: GopFrameRange[] = gopRanges.filter((r) => !completedStarts.has(r.startFrame));
+    const maxRecoveryAttempts = 3;
+    let prepMs = performance.now() - prepStartMs;
 
-    // Prepare container muxer for progressive in-order GOP assembly
-    let mp4Target: Mp4ArrayBufferTarget | null = null;
-    let mp4Muxer: Mp4Muxer<Mp4ArrayBufferTarget> | null = null;
-    let webmTarget: WebmArrayBufferTarget | null = null;
-    let webmMuxer: WebmMuxer<WebmArrayBufferTarget> | null = null;
+    if (pendingRanges.length > 0) {
+      let attempt = 0;
+      while (pendingRanges.length > 0) {
+        await waitWithPauseAndCancel();
+        await waitUntilTabVisible(controls.isCancelled);
+        await waitWithPauseAndCancel();
 
-    if (codecCap.format === 'mp4') {
-      mp4Target = new Mp4ArrayBufferTarget();
-      mp4Muxer = new Mp4Muxer({
-        target: mp4Target,
-        video: {
-          codec: 'avc',
-          width,
-          height,
-          frameRate: settings.fps,
-        },
-        fastStart: 'in-memory',
-        firstTimestampBehavior: 'strict',
-      });
-    } else {
-      webmTarget = new WebmArrayBufferTarget();
-      webmMuxer = new WebmMuxer({
-        target: webmTarget,
-        video: {
-          codec:
-            codecCap.muxerCodec === 'V_VP8'
-              ? 'V_VP8'
-              : codecCap.muxerCodec === 'V_AV1'
-                ? 'V_AV1'
-                : 'V_VP9',
-          width,
-          height,
-          frameRate: settings.fps,
-        },
-        firstTimestampBehavior: 'strict',
-      });
-    }
+        const desiredWorkers =
+          attempt === 0
+            ? Math.min(plan.renderWorkerCount, pendingRanges.length)
+            : 1;
+        maxWorkerCountUsed = Math.max(1, desiredWorkers);
+        activeWorkerCount = maxWorkerCountUsed + (usedAnimWorker ? 1 : 0);
 
-    // 2. Dynamic work-stealing GOP execution & progressive in-order muxing
-    const completedGops = new Map<
-      number,
-      { endFrame: number; chunks: SerializedEncodedChunk[] }
-    >();
-    let nextGopQueueIdx = 0;
-    let nextMuxStartFrame = 0;
-    let finishedGopCount = 0;
-    const totalGopCount = gopRanges.length;
-    let firstMuxedChunkEmitted = false;
-
-    const flushSequentialGops = () => {
-      while (completedGops.has(nextMuxStartFrame)) {
-        const gop = completedGops.get(nextMuxStartFrame)!;
-        completedGops.delete(nextMuxStartFrame);
-
-        for (const ch of gop.chunks) {
-          const payload = new Uint8Array(ch.data);
-          // Only pass decoderConfig on the very first chunk or if missing prior config
-          const meta: EncodedVideoChunkMetadata | undefined =
-            ch.decoderConfig && !firstMuxedChunkEmitted
-              ? { decoderConfig: ch.decoderConfig }
-              : ch.decoderConfig && codecCap.format === 'mp4' && ch.frameType === 'key'
-                ? { decoderConfig: ch.decoderConfig }
-                : undefined;
-
-          if (mp4Muxer) {
-            mp4Muxer.addVideoChunkRaw(payload, ch.frameType, ch.timestamp, ch.duration, meta);
-          } else if (webmMuxer) {
-            webmMuxer.addVideoChunkRaw(payload, ch.frameType, ch.timestamp, meta);
-          }
-          firstMuxedChunkEmitted = true;
-        }
-
-        encodedCount += gop.endFrame - nextMuxStartFrame;
-        nextMuxStartFrame = gop.endFrame;
-      }
-    };
-
-    await new Promise<void>((resolveAll, rejectAll) => {
-      let settled = false;
-      let cancelPollTimer: ReturnType<typeof setInterval> | null = null;
-
-      const stopCancelPoll = () => {
-        if (cancelPollTimer !== null) {
-          clearInterval(cancelPollTimer);
-          cancelPollTimer = null;
-        }
-      };
-
-      const failAll = (err: Error) => {
-        if (settled) return;
-        settled = true;
-        stopCancelPoll();
-        pipelineError = err;
-        for (const w of workers) {
-          try {
-            w.postMessage({ type: 'abort' });
-          } catch {
-            // Ignore abort error
-          }
-        }
-        rejectAll(err);
-      };
-
-      cancelPollTimer = setInterval(() => {
-        if (!settled && controls.isCancelled()) {
-          failAll(new RenderCancelledError());
-        }
-      }, 40);
-
-      const dispatchNextToWorker = async (w: Worker, wIdx: number) => {
+        const spawned: Worker[] = [];
+        let initFailedWithRecoverable = false;
         try {
-          await waitWithPauseAndCancel();
-        } catch (err) {
-          failAll(err instanceof Error ? err : new Error(String(err)));
-          return;
+          const initBatchSize = width * height >= 4_000_000 || isMobile ? 1 : 2;
+          for (let batchStart = 0; batchStart < desiredWorkers; batchStart += initBatchSize) {
+            if (controls.isCancelled()) {
+              throw new RenderCancelledError();
+            }
+            const batchPromises: Array<Promise<void>> = [];
+            const batchEnd = Math.min(desiredWorkers, batchStart + initBatchSize);
+            for (let i = batchStart; i < batchEnd; i++) {
+              const w = new Worker(new URL('./workers/renderEncode.worker.ts', import.meta.url), {
+                type: 'module',
+              });
+              spawned.push(w);
+              activeWorkers.push(w);
+
+              batchPromises.push(
+                new Promise<void>((resolve, reject) => {
+                  const onInitMessage = (ev: MessageEvent) => {
+                    const msg = ev.data as { type: string; message?: string };
+                    if (msg.type === 'ready') {
+                      w.removeEventListener('message', onInitMessage);
+                      resolve();
+                    } else if (msg.type === 'error') {
+                      w.removeEventListener('message', onInitMessage);
+                      reject(new Error(msg.message || `RenderEncodeWorker-${i + 1} failed initialization.`));
+                    }
+                  };
+                  w.addEventListener('message', onInitMessage);
+                  w.onerror = (ev) => {
+                    reject(new Error(ev.message || `RenderEncodeWorker-${i + 1} crashed during init.`));
+                  };
+
+                  const clonedPoseBuf = poseTable ? poseTable.poses.buffer.slice(0) : null;
+                  w.postMessage(
+                    {
+                      type: 'init',
+                      workerIndex: i,
+                      width,
+                      height,
+                      fps: settings.fps,
+                      bitrate,
+                      shadowsEnabled: offlineShadows,
+                      msaaEnabled: activeMsaa,
+                      shadowMapSize,
+                      anisotropy,
+                      shadowRefreshInterval: plan.shadowRefreshInterval,
+                      offlineCfg,
+                      codecCap,
+                      elementsSnapshot: allElementSummaries,
+                      manifestExtrasById,
+                      targetSummary,
+                      poseTableBuffer: clonedPoseBuf,
+                      poseStride: poseTable?.stride ?? 7,
+                      targetId: settings.targetId,
+                      isCameraDirector: settings.isCameraDirector,
+                      durationSeconds: settings.durationSeconds,
+                      startOffsetSeconds: settings.startOffsetSeconds,
+                      lightingMode: settings.lightingMode,
+                      gopKeyframeInterval,
+                      encoderQueueLimit: plan.encoderQueueLimit,
+                      isMobile,
+                      isSoftwareGl,
+                    },
+                    clonedPoseBuf ? [clonedPoseBuf] : []
+                  );
+                })
+              );
+            }
+
+            let cancelTimer: ReturnType<typeof setInterval> | null = null;
+            try {
+              await Promise.race([
+                Promise.all(batchPromises),
+                new Promise<never>((_, rejectRace) => {
+                  cancelTimer = setInterval(() => {
+                    if (controls.isCancelled()) {
+                      rejectRace(new RenderCancelledError());
+                    }
+                  }, 40);
+                }),
+              ]);
+            } finally {
+              if (cancelTimer !== null) {
+                clearInterval(cancelTimer);
+              }
+            }
+          }
+        } catch (initErr) {
+          terminateWorkers(spawned);
+          if (initErr instanceof RenderCancelledError || controls.isCancelled()) {
+            throw new RenderCancelledError();
+          }
+          if (attempt === 0 && initialCheckpoints.length === 0) {
+            console.warn(
+              '[OfflineRender] Worker GOP initialization fell back to single-context pipeline:',
+              initErr
+            );
+            muxer.dispose();
+            return null;
+          }
+          initFailedWithRecoverable = attempt < maxRecoveryAttempts;
+          if (!initFailedWithRecoverable) {
+            throw initErr;
+          }
         }
 
-        if (settled) return;
-        if (nextGopQueueIdx >= totalGopCount) return;
+        if (initFailedWithRecoverable) {
+          attempt += 1;
+          recoveredFromReset = true;
+          activeMsaa = false;
+          continue;
+        }
 
-        const gop = gopRanges[nextGopQueueIdx];
-        const taskId = nextGopQueueIdx;
-        nextGopQueueIdx += 1;
-        w.postMessage({
-          type: 'renderGop',
-          taskId,
-          startFrame: gop.startFrame,
-          endFrame: gop.endFrame,
-        });
-        void wIdx;
-      };
+        prepMs = performance.now() - prepStartMs;
+        emitParallelProgress('Frame Rendering', true);
 
-      for (let i = 0; i < workers.length; i++) {
-        const w = workers[i];
-        w.onmessage = (ev) => {
-          if (settled) return;
-          const msg = ev.data as
-            | {
-                type: 'progress';
-                workerIndex: number;
-                deltaFrames: number;
-              }
-            | {
-                type: 'gopComplete';
-                workerIndex: number;
-                taskId: number;
-                startFrame: number;
-                endFrame: number;
-                chunks: SerializedEncodedChunk[];
-                evalMs: number;
-                renderMs: number;
-                encodeMs: number;
-                encodedBytes: number;
-              }
-            | {
-                type: 'error';
-                phase?: RenderPhase;
-                workerName?: string;
-                frameIndex?: number;
-                message: string;
-                stack?: string;
-              };
+        const attemptOutcome: { error: { err: Error; recoverable: boolean } | null } = {
+          error: null,
+        };
+        let nextRangeIdx = 0;
+        let finishedInAttempt = 0;
+        const targetGopsInAttempt = pendingRanges.length;
 
-          if (msg.type === 'progress') {
-            renderedCount = Math.min(totalFrames, renderedCount + msg.deltaFrames);
-            emitParallelProgress('Frame Rendering');
-          } else if (msg.type === 'gopComplete') {
-            workerEvalMs += msg.evalMs;
-            workerRenderMs += msg.renderMs;
-            workerEncodeMs += msg.encodeMs;
-            encodedBytes += msg.encodedBytes;
-            updatePeakHeap();
+        await new Promise<void>((resolveAttempt) => {
+          let settled = false;
+          let cancelPollTimer: ReturnType<typeof setInterval> | null = null;
 
-            completedGops.set(msg.startFrame, {
-              endFrame: msg.endFrame,
-              chunks: msg.chunks,
-            });
-            flushSequentialGops();
-
-            finishedGopCount += 1;
-            emitParallelProgress('Encoding', true);
-
-            if (finishedGopCount >= totalGopCount) {
-              settled = true;
-              stopCancelPoll();
-              resolveAll();
-            } else {
-              void dispatchNextToWorker(w, i);
+          const stopCancelPoll = () => {
+            if (cancelPollTimer !== null) {
+              clearInterval(cancelPollTimer);
+              cancelPollTimer = null;
             }
-          } else if (msg.type === 'error') {
-            failAll(
-              new RenderPhaseError(msg.phase ?? 'Frame Rendering', msg.message, {
-                jobId: controls.jobId,
-                workerName: msg.workerName ?? `RenderEncodeWorker-${i + 1}`,
-                frameIndex: msg.frameIndex,
-                elementId: settings.targetId,
-                filename: settings.filename,
-                stack: msg.stack,
-              })
-            );
-          }
-        };
+          };
 
-        w.onerror = (ev) => {
-          failAll(
-            new RenderPhaseError(
-              'Frame Rendering',
-              ev.message || `RenderEncodeWorker-${i + 1} crashed.`,
-              {
-                jobId: controls.jobId,
-                workerName: `RenderEncodeWorker-${i + 1}`,
-                elementId: settings.targetId,
-                filename: settings.filename,
+          const finishAttempt = (err: Error | null, recoverable = false) => {
+            if (settled) return;
+            settled = true;
+            stopCancelPoll();
+            if (err) {
+              attemptOutcome.error = { err, recoverable };
+              for (const w of spawned) {
+                try {
+                  w.postMessage({ type: 'abort' });
+                } catch {
+                  // Ignore abort error
+                }
               }
-            )
-          );
-        };
+            }
+            resolveAttempt();
+          };
 
-        void dispatchNextToWorker(w, i);
+          cancelPollTimer = setInterval(() => {
+            if (!settled && controls.isCancelled()) {
+              finishAttempt(new RenderCancelledError(), false);
+            }
+          }, 40);
+
+          const dispatchNext = async (w: Worker) => {
+            try {
+              await waitWithPauseAndCancel();
+              await waitUntilTabVisible(controls.isCancelled);
+              await waitWithPauseAndCancel();
+            } catch (err) {
+              finishAttempt(err instanceof Error ? err : new Error(String(err)), false);
+              return;
+            }
+
+            if (settled || nextRangeIdx >= targetGopsInAttempt) return;
+            const gop = pendingRanges[nextRangeIdx];
+            const taskId = nextRangeIdx;
+            nextRangeIdx += 1;
+            w.postMessage({
+              type: 'renderGop',
+              taskId,
+              startFrame: gop.startFrame,
+              endFrame: gop.endFrame,
+            });
+          };
+
+          for (let i = 0; i < spawned.length; i++) {
+            const w = spawned[i];
+            w.onmessage = (ev) => {
+              if (settled) return;
+              const msg = ev.data as
+                | {
+                    type: 'progress';
+                    workerIndex: number;
+                    deltaFrames: number;
+                  }
+                | {
+                    type: 'gopComplete';
+                    workerIndex: number;
+                    taskId: number;
+                    startFrame: number;
+                    endFrame: number;
+                    chunks: SerializedEncodedChunk[];
+                    evalMs: number;
+                    renderMs: number;
+                    encodeMs: number;
+                    encodedBytes: number;
+                  }
+                | {
+                    type: 'error';
+                    contextLost?: boolean;
+                    phase?: RenderPhase;
+                    workerName?: string;
+                    frameIndex?: number;
+                    message: string;
+                    stack?: string;
+                  };
+
+              if (msg.type === 'progress') {
+                renderedCount = Math.min(totalFrames, renderedCount + msg.deltaFrames);
+                emitParallelProgress('Frame Rendering');
+              } else if (msg.type === 'gopComplete') {
+                workerEvalMs += msg.evalMs;
+                workerRenderMs += msg.renderMs;
+                workerEncodeMs += msg.encodeMs;
+                encodedBytes += msg.encodedBytes;
+                updatePeakHeap();
+
+                const segment: RenderCheckpointSegment = {
+                  startFrame: msg.startFrame,
+                  endFrame: msg.endFrame,
+                  encodedBytes: msg.encodedBytes,
+                  chunks: msg.chunks,
+                };
+
+                completedStarts.add(msg.startFrame);
+                checkpointSavedFrames += msg.endFrame - msg.startFrame;
+                completedGops.set(msg.startFrame, segment);
+
+                // Persist checkpoint before flushing/evicting from map
+                if (controls.onGopCheckpoint) {
+                  void Promise.resolve(controls.onGopCheckpoint(segment)).catch(() => {});
+                }
+
+                flushSequentialGops();
+                finishedInAttempt += 1;
+                emitParallelProgress('Encoding', true);
+
+                if (finishedInAttempt >= targetGopsInAttempt) {
+                  finishAttempt(null, false);
+                } else {
+                  void dispatchNext(w);
+                }
+              } else if (msg.type === 'error') {
+                const isHidden =
+                  typeof document !== 'undefined' && document.visibilityState === 'hidden';
+                const recoverable = Boolean(msg.contextLost || isHidden);
+                finishAttempt(
+                  new RenderPhaseError(msg.phase ?? 'Frame Rendering', msg.message, {
+                    jobId: controls.jobId,
+                    workerName: msg.workerName ?? `RenderEncodeWorker-${i + 1}`,
+                    frameIndex: msg.frameIndex,
+                    elementId: settings.targetId,
+                    filename: settings.filename,
+                    stack: msg.stack,
+                  }),
+                  recoverable
+                );
+              }
+            };
+
+            w.onerror = (ev) => {
+              const isHidden =
+                typeof document !== 'undefined' && document.visibilityState === 'hidden';
+              finishAttempt(
+                new RenderPhaseError(
+                  'Frame Rendering',
+                  ev.message || `RenderEncodeWorker-${i + 1} crashed.`,
+                  {
+                    jobId: controls.jobId,
+                    workerName: `RenderEncodeWorker-${i + 1}`,
+                    elementId: settings.targetId,
+                    filename: settings.filename,
+                  }
+                ),
+                Boolean(isHidden || attempt < maxRecoveryAttempts)
+              );
+            };
+
+            void dispatchNext(w);
+          }
+        });
+
+        terminateWorkers(spawned);
+
+        if (!attemptOutcome.error) {
+          pendingRanges = [];
+          break;
+        }
+
+        const { err, recoverable } = attemptOutcome.error;
+        if (err instanceof RenderCancelledError || controls.isCancelled()) {
+          throw new RenderCancelledError();
+        }
+        if (recoverable && attempt < maxRecoveryAttempts) {
+          attempt += 1;
+          recoveredFromReset = true;
+          activeMsaa = false;
+          renderedCount = checkpointSavedFrames;
+          pendingRanges = gopRanges.filter((r) => !completedStarts.has(r.startFrame));
+          emitParallelProgress('Preparation', true);
+          continue;
+        }
+        throw err;
       }
-    });
-    if (pipelineError) {
-      throw pipelineError;
     }
 
     await waitWithPauseAndCancel();
+    flushSequentialGops();
     emitParallelProgress('Finalization', true);
 
     const finStart = performance.now();
-    let outBuffer: ArrayBuffer;
-    if (mp4Muxer && mp4Target) {
-      mp4Muxer.finalize();
-      outBuffer = mp4Target.buffer;
-    } else if (webmMuxer && webmTarget) {
-      webmMuxer.finalize();
-      outBuffer = webmTarget.buffer;
-    } else {
-      throw new RenderPhaseError('Finalization', 'No active container muxer.', {
-        jobId: controls.jobId,
-        filename: settings.filename,
-      });
-    }
+    const { blob, byteSize } = muxer.finalize(codecCap.mimeType);
     const finalizeMs = performance.now() - finStart;
+    muxer.dispose();
 
-    const blob = new Blob([outBuffer], { type: codecCap.mimeType });
     const blobUrl = URL.createObjectURL(blob);
     const filename = sanitizeFilename(settings.filename, settings.format);
     const totalMs = performance.now() - startWallMs;
-    const peakHeapRatio = updatePeakHeap();
-    void peakHeapRatio;
+    updatePeakHeap();
     const peakHeapMB = (() => {
       const h = getHeapSnapshot();
       return h.usedBytes > 0 ? +(h.usedBytes / (1024 * 1024)).toFixed(2) : null;
@@ -738,18 +815,18 @@ async function tryRunParallelGopPipeline(
 
     const telemetry: RenderJobTelemetry = {
       prepMs: Math.round(prepMs),
-      evalMs: Math.round(workerEvalMs / workerCount),
-      renderMs: Math.round(workerRenderMs / workerCount),
+      evalMs: Math.round(workerEvalMs / Math.max(1, maxWorkerCountUsed)),
+      renderMs: Math.round(workerRenderMs / Math.max(1, maxWorkerCountUsed)),
       readbackMs: 0,
       processingMs: 0,
-      encodeMs: Math.round(workerEncodeMs / workerCount),
+      encodeMs: Math.round(workerEncodeMs / Math.max(1, maxWorkerCountUsed)),
       finalizeMs: Math.round(finalizeMs),
       totalMs: Math.round(totalMs),
       avgFrameMs: +(totalMs / Math.max(1, totalFrames)).toFixed(2),
       effectiveFps: +(totalFrames / Math.max(0.001, totalMs / 1000)).toFixed(2),
       peakHeapMB,
-      readbackMode: workerCount >= 2 ? 'parallel-gop' : 'zero-copy-videoframe',
-      encoderMode: workerCount >= 2 ? 'parallel-workers-webcodecs' : 'worker-webcodecs',
+      readbackMode: maxWorkerCountUsed >= 2 ? 'parallel-gop' : 'zero-copy-videoframe',
+      encoderMode: maxWorkerCountUsed >= 2 ? 'parallel-workers-webcodecs' : 'worker-webcodecs',
       workerCount: activeWorkerCount,
       pipelineDepth: effectiveGopSize,
       performanceMode: perfMode,
@@ -767,19 +844,15 @@ async function tryRunParallelGopPipeline(
       fps: settings.fps,
       totalFrames,
       durationSeconds: totalFrames / settings.fps,
-      byteSize: blob.size,
+      byteSize,
       createdAt: new Date().toISOString(),
       telemetry,
     };
+  } catch (err) {
+    muxer.dispose();
+    throw err;
   } finally {
-    for (const w of workers) {
-      try {
-        w.postMessage({ type: 'dispose' });
-        w.terminate();
-      } catch {
-        // Ignore worker termination error
-      }
-    }
+    terminateWorkers(activeWorkers);
   }
 }
 
@@ -832,6 +905,8 @@ export async function renderAnimationJob(
     totalFrames,
     workerThreadsOverride: settings.workerThreads,
     heapUsedRatio: initHeap.ratio,
+    isMobile: sysCaps.isMobile,
+    deviceMemoryGB: sysCaps.deviceMemoryGB,
   });
 
   const adaptiveCtrl = new AdaptivePipelineController(plan);
@@ -898,6 +973,7 @@ export async function renderAnimationJob(
       inFlightFrames,
       performanceMode: perfMode,
       readbackMode: currentReadbackMode,
+      wakeLockActive: controls.isWakeLockActive?.(),
     });
   };
 
@@ -998,16 +1074,19 @@ export async function renderAnimationJob(
           ? Math.max(2, profile.msaaSamples)
           : sysCaps.isSoftwareGl
             ? 0
-            : profile.msaaSamples;
+            : Math.min(profile.msaaSamples, plan.recommendedMsaaSamples);
     const effectiveSamples = Math.min(requestedSamples, sysCaps.maxSamples);
 
     const manifests = WorldAPI.listManifests();
     const manifestExtrasById = extractManifestExtras(manifests);
 
-    // 1. Launch AnimationEvalWorker for standard showcase or CinematicCamera;
+    // 1. Launch AnimationEvalWorker for standard showcase, CinematicCamera, or NightBattle;
     // for any custom Camera Director plugin, bake poses directly from its ElementInstance without altering protocols.
     let precomputedPosesPromise: Promise<PrecomputedPoseTable | null> = Promise.resolve(null);
-    const isCustomDirector = settings.isCameraDirector && targetSummary.type !== 'cinematic-camera';
+    const isCustomDirector =
+      settings.isCameraDirector &&
+      targetSummary.type !== 'cinematic-camera' &&
+      targetSummary.type !== 'night-battle-cinematic';
     if (isCustomDirector) {
       const targetManifest = manifests.find((m) => m.id === settings.targetId);
       if (targetManifest) {
@@ -1119,6 +1198,7 @@ export async function renderAnimationJob(
           w.postMessage({
             type: 'init',
             isCameraDirector: settings.isCameraDirector,
+            directorType: targetSummary.type,
             elements: allElementSummaries,
             targetPlacement: targetSummary.placement,
             targetBoundingRadius: targetSummary.animation.boundingRadius ?? 10,
@@ -1168,6 +1248,8 @@ export async function renderAnimationJob(
         msaaEnabled: effectiveSamples > 0,
         shadowMapSize: profile.shadowMapSize,
         anisotropy: profile.anisotropy,
+        isMobile: Boolean(sysCaps.isMobile),
+        isSoftwareGl: sysCaps.isSoftwareGl,
         offlineCfg,
         codecCap,
         allElementSummaries,
@@ -1214,7 +1296,7 @@ export async function renderAnimationJob(
 
     // Launch VideoEncoderWorker concurrently while building scene
     let encoderReadyPromise: Promise<void> = Promise.resolve();
-    let encoderFinalizeResolve: ((res: { buffer: ArrayBuffer; byteSize: number; finalizeMs: number }) => void) | null = null;
+    let encoderFinalizeResolve: ((res: { blob: Blob; byteSize: number; finalizeMs: number }) => void) | null = null;
     let encoderFinalizeReject: ((err: Error) => void) | null = null;
 
     if (useEncoderWorker) {
@@ -1245,7 +1327,7 @@ export async function renderAnimationJob(
                   encodeQueueSize: number;
                   encodeMs: number;
                 }
-              | { type: 'finalized'; buffer: ArrayBuffer; byteSize: number; finalizeMs: number }
+              | { type: 'finalized'; blob: Blob; byteSize: number; finalizeMs: number }
               | {
                   type: 'error';
                   phase?: RenderPhase;
@@ -1275,7 +1357,7 @@ export async function renderAnimationJob(
               });
             } else if (msg.type === 'finalized') {
               encoderFinalizeResolve?.({
-                buffer: msg.buffer,
+                blob: msg.blob,
                 byteSize: msg.byteSize,
                 finalizeMs: msg.finalizeMs,
               });
@@ -1314,6 +1396,7 @@ export async function renderAnimationJob(
             height,
             fps: settings.fps,
             bitrate,
+            totalFrames,
           });
         });
       } catch (err) {
@@ -1328,6 +1411,7 @@ export async function renderAnimationJob(
         height,
         fps: settings.fps,
         bitrate,
+        totalFrames,
       });
     }
 
@@ -1446,7 +1530,9 @@ export async function renderAnimationJob(
       bankTintColor: offlineCfg.terrain.bankTintColor,
       terrainRoughness: offlineCfg.terrain.terrainRoughness,
     });
-    offlineRiver = createRiver(aniso);
+    offlineRiver = createRiver(aniso, {
+      lightweightWater: Boolean(sysCaps.isMobile),
+    });
     offlineRiver.applyConfig({
       waterColor: offlineCfg.atmosphere.waterColor,
       waterOpacity: offlineCfg.atmosphere.waterOpacity,
@@ -1457,7 +1543,9 @@ export async function renderAnimationJob(
       offlineCfg.terrain.roadAsphaltShade,
       offlineCfg.terrain.grassBaseColor
     );
-    offlineDistricts = createDistricts(aniso);
+    offlineDistricts = createDistricts(aniso, {
+      castTreeShadows: !sysCaps.isMobile && offlineShadows,
+    });
     offlineDistricts.applyNatureConfig({
       foliageColor: offlineCfg.terrain.foliageColor,
       treeDensity: offlineCfg.terrain.treeDensity,
@@ -1818,8 +1906,12 @@ export async function renderAnimationJob(
       currentPhase = 'Frame Rendering';
       const renderStart = performance.now();
 
+      const activeTierShadows =
+        offlineShadows && (!sunLight || sunLight.intensity >= 0.05);
+
       if (useZeroCopy && offscreenRenderer && offscreenCanvas && encoderWorker) {
-        if (offlineShadows) {
+        offscreenRenderer.shadowMap.enabled = activeTierShadows;
+        if (activeTierShadows) {
           if (
             frameIdx === 0 ||
             (hasDynamicNonDirector &&
@@ -1861,10 +1953,10 @@ export async function renderAnimationJob(
 
         try {
           liveRenderer.setPixelRatio(1);
-          liveRenderer.shadowMap.enabled = offlineShadows;
+          liveRenderer.shadowMap.enabled = activeTierShadows;
           liveRenderer.shadowMap.autoUpdate = false;
           if (
-            offlineShadows &&
+            activeTierShadows &&
             (frameIdx === 0 ||
               (hasDynamicNonDirector &&
                 plan.shadowRefreshInterval > 0 &&
@@ -1959,7 +2051,7 @@ export async function renderAnimationJob(
     let byteSize: number;
 
     if (encoderWorker) {
-      const fin = await new Promise<{ buffer: ArrayBuffer; byteSize: number; finalizeMs: number }>(
+      const fin = await new Promise<{ blob: Blob; byteSize: number; finalizeMs: number }>(
         (resolve, reject) => {
           encoderFinalizeResolve = resolve;
           encoderFinalizeReject = reject;
@@ -1968,7 +2060,7 @@ export async function renderAnimationJob(
       );
       finalizeMs = fin.finalizeMs;
       byteSize = fin.byteSize;
-      blob = new Blob([fin.buffer], { type: codecCap.mimeType });
+      blob = fin.blob;
     } else if (fallbackEncoder) {
       const finStart = performance.now();
       const fin = await fallbackEncoder.finalize();

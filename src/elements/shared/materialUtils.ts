@@ -247,27 +247,37 @@ export function createPlasterBumpTexture(): THREE.Texture {
   return tex;
 }
 
-export function createSoftShadowTexture(): THREE.Texture {
+let cachedSoftShadowData: Uint8Array | null = null;
+
+function getSoftShadowPixelData(): Uint8Array {
+  if (cachedSoftShadowData) return cachedSoftShadowData;
   const size = 128;
-  const canvas = createCanvas2D(size, size);
-  const ctx = getCanvas2DContext(canvas);
-  if (!canvas) {
-    const data = new Uint8Array([10, 15, 28, 120]);
-    const fallback = new THREE.DataTexture(data, 1, 1);
-    fallback.colorSpace = THREE.SRGBColorSpace;
-    fallback.needsUpdate = true;
-    return fallback;
+  const data = new Uint8Array(size * size * 4);
+  const half = size * 0.5;
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const dist = Math.hypot(x + 0.5 - half, y + 0.5 - half) / half;
+      let alpha = 0;
+      if (dist <= 1) {
+        alpha = dist < 0.55 ? 0.48 - (dist / 0.55) * 0.28 : 0.2 * (1 - (dist - 0.55) / 0.45);
+      }
+      const i = (y * size + x) * 4;
+      data[i] = 10;
+      data[i + 1] = 15;
+      data[i + 2] = 28;
+      data[i + 3] = Math.max(0, Math.min(255, Math.round(alpha * 255)));
+    }
   }
-  if (ctx) {
-    const grad = ctx.createRadialGradient(size / 2, size / 2, 4, size / 2, size / 2, size / 2);
-    grad.addColorStop(0, 'rgba(10, 15, 28, 0.48)');
-    grad.addColorStop(0.55, 'rgba(10, 15, 28, 0.2)');
-    grad.addColorStop(1, 'rgba(10, 15, 28, 0)');
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, size, size);
-  }
-  const tex = new THREE.CanvasTexture(canvas as unknown as HTMLCanvasElement);
+  cachedSoftShadowData = data;
+  return data;
+}
+
+export function createSoftShadowTexture(): THREE.Texture {
+  const tex = new THREE.DataTexture(getSoftShadowPixelData(), 128, 128, THREE.RGBAFormat);
   tex.colorSpace = THREE.SRGBColorSpace;
+  tex.magFilter = THREE.LinearFilter;
+  tex.minFilter = THREE.LinearFilter;
+  tex.generateMipmaps = false;
   tex.needsUpdate = true;
   return tex;
 }

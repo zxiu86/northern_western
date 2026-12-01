@@ -9,6 +9,11 @@ import {
 } from '../config/WorldConfigDefaults';
 import { EnvironmentConfig, WorldConfig } from '../config/WorldConfigTypes';
 import { Core } from '../kernel/Core';
+import {
+  DeviceHardwareProfile,
+  DynamicResolutionGovernor,
+  detectDeviceHardwareProfile,
+} from './DeviceProfile';
 import { DistrictsBuildResult, createDistricts } from './Districts';
 import { RiverBuildResult, createRiver } from './River';
 import { RoadsBuildResult, createRoads } from './Roads';
@@ -156,6 +161,7 @@ export class WorldScene {
   public readonly camera: THREE.PerspectiveCamera;
   public readonly cameraController: CameraController;
   public readonly isSoftwareGl: boolean;
+  public readonly deviceProfile: DeviceHardwareProfile;
   public readonly maxTextureSize: number;
   public readonly antialiasActive: boolean;
 
@@ -198,11 +204,14 @@ export class WorldScene {
   private disposed = false;
   private offlineRenderBusy = false;
   private userCameraDirty = false;
+  private userInteracting = false;
+  private lastUserInteractionMs = performance.now();
   private lastTickMs = performance.now();
   private elapsed = 0;
   private fpsFrames = 0;
   private fpsTimer = 0;
   private currentFps = 60;
+  private readonly drsGovernor: DynamicResolutionGovernor;
 
   private pointerDownPos = { x: 0, y: 0 };
   private onSelectElement?: (elementId: string | null) => void;
@@ -224,7 +233,6 @@ export class WorldScene {
     this.onMetrics = options?.onMetrics;
     this.isSoftwareGl = detectSoftwareWebGL();
     this.activeConfig = sanitizeWorldConfig(options?.initialConfig, DEFAULT_WORLD_CONFIG);
-    this.shadowsEnabled = !this.isSoftwareGl && this.activeConfig.lighting.shadowsEnabled;
 
     const width = Math.max(mountContainer.clientWidth, 320);
     const height = Math.max(mountContainer.clientHeight, 240);
@@ -234,13 +242,41 @@ export class WorldScene {
       powerPreference: 'high-performance',
     });
     this.maxTextureSize = this.renderer.capabilities.maxTextureSize || 2048;
-    const ctxAttrs = this.renderer.getContext().getContextAttributes();
+    const gl = this.renderer.getContext();
+    const ctxAttrs = gl.getContextAttributes();
     this.antialiasActive = Boolean(ctxAttrs?.antialias);
 
+    let rendererStr = '';
+    try {
+      const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+      if (dbg) {
+        rendererStr = String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || '');
+      }
+    } catch {
+      // Ignore debug renderer query error
+    }
+    this.deviceProfile = detectDeviceHardwareProfile(this.isSoftwareGl, rendererStr);
+    this.shadowsEnabled =
+      !this.isSoftwareGl &&
+      this.deviceProfile.maxLiveShadowSize > 0 &&
+      this.activeConfig.lighting.shadowsEnabled;
+
+    const nativeDpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
+    const effectiveCap = Math.min(
+      this.activeConfig.rendering.pixelRatioCap,
+      this.deviceProfile.maxLivePixelRatio
+    );
     const initRatio = this.isSoftwareGl
       ? 1
-      : Math.min(window.devicePixelRatio || 1, this.activeConfig.rendering.pixelRatioCap);
+      : Math.max(this.deviceProfile.minLivePixelRatio, Math.min(nativeDpr, effectiveCap));
     this.lastPixelRatioCap = this.activeConfig.rendering.pixelRatioCap;
+    this.drsGovernor = new DynamicResolutionGovernor(
+      this.deviceProfile.minLivePixelRatio,
+      Math.max(this.deviceProfile.minLivePixelRatio, Math.min(nativeDpr, effectiveCap)),
+      initRatio,
+      this.deviceProfile.isMobile ? 24 : 20
+    );
+
     this.renderer.setSize(width, height);
     this.renderer.setPixelRatio(initRatio);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -272,6 +308,15 @@ export class WorldScene {
     this.cameraController = new CameraController(this.camera, this.renderer.domElement, this.isSoftwareGl);
     this.cameraController.controls.addEventListener('change', () => {
       this.userCameraDirty = true;
+      this.lastUserInteractionMs = performance.now();
+    });
+    this.cameraController.controls.addEventListener('start', () => {
+      this.userInteracting = true;
+      this.lastUserInteractionMs = performance.now();
+    });
+    this.cameraController.controls.addEventListener('end', () => {
+      this.userInteracting = false;
+      this.lastUserInteractionMs = performance.now();
     });
 
     // Coherent Global Sun + Sky Hemisphere + Soft Fill Rig covering full 2 km² world evenly
@@ -287,7 +332,14 @@ export class WorldScene {
       this.activeConfig.lighting.sunIntensity
     );
     this.sunLight.castShadow = this.shadowsEnabled;
-    const initShadowSize = Math.min(this.activeConfig.lighting.shadowQuality, this.maxTextureSize);
+    const initShadowSize = Math.max(
+      256,
+      Math.min(
+        this.activeConfig.lighting.shadowQuality,
+        this.deviceProfile.maxLiveShadowSize || this.maxTextureSize,
+        this.maxTextureSize
+      )
+    );
     this.lastShadowSize = initShadowSize;
     this.sunLight.shadow.mapSize.set(initShadowSize, initShadowSize);
     this.sunLight.shadow.camera.near = 60;
@@ -309,11 +361,18 @@ export class WorldScene {
     this.scene.add(this.fillLight);
 
     // Build World Environment (bridges are independent plugins managed via Assist/WorldAPI/Core)
-    const maxAniso = this.renderer.capabilities.getMaxAnisotropy();
+    const maxAniso = Math.min(
+      this.deviceProfile.maxLiveAnisotropy,
+      this.renderer.capabilities.getMaxAnisotropy()
+    );
     this.terrain = createTerrain(maxAniso);
-    this.river = createRiver(maxAniso);
+    this.river = createRiver(maxAniso, {
+      lightweightWater: this.deviceProfile.preferLightweightWater,
+    });
     this.roads = createRoads(maxAniso);
-    this.districts = createDistricts(maxAniso);
+    this.districts = createDistricts(maxAniso, {
+      castTreeShadows: this.deviceProfile.castTreeShadows,
+    });
 
     this.scene.add(
       this.terrain.group,
@@ -467,14 +526,24 @@ export class WorldScene {
       -sunPos.z * 0.72 + bal * 520
     );
 
-    // 2. Shadows (safely guarded for Software WebGL & GPU maxTextureSize)
-    this.shadowsEnabled = this.isSoftwareGl ? false : clean.lighting.shadowsEnabled;
+    // 2. Shadows (safely guarded for Software WebGL, Mobile caps & GPU maxTextureSize)
+    this.shadowsEnabled =
+      this.isSoftwareGl || this.deviceProfile.maxLiveShadowSize <= 0
+        ? false
+        : clean.lighting.shadowsEnabled;
     this.renderer.shadowMap.enabled = this.shadowsEnabled;
     this.sunLight.castShadow = this.shadowsEnabled;
     this.sunLight.shadow.bias = clean.lighting.shadowBias;
     this.shadowMapDirty = true;
 
-    const safeShadowSize = Math.min(clean.lighting.shadowQuality, this.maxTextureSize);
+    const safeShadowSize = Math.max(
+      256,
+      Math.min(
+        clean.lighting.shadowQuality,
+        this.deviceProfile.maxLiveShadowSize || this.maxTextureSize,
+        this.maxTextureSize
+      )
+    );
     if (safeShadowSize !== this.lastShadowSize) {
       this.lastShadowSize = safeShadowSize;
       this.sunLight.shadow.map?.dispose();
@@ -538,9 +607,14 @@ export class WorldScene {
     this.renderer.toneMappingExposure = clean.rendering.toneMappingExposure;
     if (Math.abs(clean.rendering.pixelRatioCap - this.lastPixelRatioCap) > 0.001) {
       this.lastPixelRatioCap = clean.rendering.pixelRatioCap;
+      const nativeDpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
+      const effectiveCap = Math.min(clean.rendering.pixelRatioCap, this.deviceProfile.maxLivePixelRatio);
       const nextRatio = this.isSoftwareGl
         ? 1
-        : Math.min(window.devicePixelRatio || 1, clean.rendering.pixelRatioCap);
+        : this.drsGovernor.updateBounds(
+            this.deviceProfile.minLivePixelRatio,
+            Math.max(this.deviceProfile.minLivePixelRatio, Math.min(nativeDpr, effectiveCap))
+          );
       this.renderer.setPixelRatio(nextRatio);
       this.handleResize();
     }
@@ -668,7 +742,7 @@ export class WorldScene {
     });
     applyElementTextureAnisotropy(
       renderable,
-      Math.min(8, this.renderer.capabilities.getMaxAnisotropy())
+      Math.min(this.deviceProfile.maxLiveAnisotropy, this.renderer.capabilities.getMaxAnisotropy())
     );
     wrapper.add(renderable);
 
@@ -813,17 +887,28 @@ export class WorldScene {
     }
 
     if (this.shadowsEnabled) {
-      this.shadowFrameCounter = (this.shadowFrameCounter + 1) % 3;
-      if (this.shadowMapDirty || this.shadowFrameCounter === 0) {
-        this.renderer.shadowMap.needsUpdate = true;
+      if (this.sunLight.intensity < 0.05) {
+        // Night scene has virtually zero directional sun — skip costly shadow-map pass completely
+        this.renderer.shadowMap.needsUpdate = false;
         this.shadowMapDirty = false;
+      } else {
+        const animStats = Core.getAnimationStats();
+        const stride = this.deviceProfile.isMobile ? 5 : 3;
+        this.shadowFrameCounter = (this.shadowFrameCounter + 1) % stride;
+        const hasMovingCasters = animStats.updatedLastTick > 0;
+        if (this.shadowMapDirty || (hasMovingCasters && this.shadowFrameCounter === 0)) {
+          this.renderer.shadowMap.needsUpdate = true;
+          this.shadowMapDirty = false;
+        }
       }
     }
   }
 
-  private renderScene(): void {
+  private renderScene(): number {
     this.updateVisibilityAndShadows();
+    const t0 = performance.now();
     this.renderer.render(this.scene, this.camera);
+    return performance.now() - t0;
   }
 
   private startLoop(): void {
@@ -831,9 +916,11 @@ export class WorldScene {
     const tick = () => {
       if (this.disposed) return;
 
-      const scheduleNext = () => {
+      const scheduleNext = (idleOnMobile: boolean) => {
         if (this.isSoftwareGl) {
           this.afterDraw(tick);
+        } else if (idleOnMobile) {
+          this.frameId = window.setTimeout(tick, 34);
         } else {
           this.frameId = requestAnimationFrame(tick);
         }
@@ -862,8 +949,10 @@ export class WorldScene {
       this.updateNightTransition(transitionDelta);
       this.cameraController.update(transitionDelta);
 
+      let anyRising = false;
       for (const entry of this.mounted.values()) {
         if (!entry.animatingRise) continue;
+        anyRising = true;
         entry.riseProgress = Math.min(entry.riseProgress + delta * 1.45, 1);
         const eased = 1 - Math.pow(1 - entry.riseProgress, 3);
         entry.wrapper.position.y = THREE.MathUtils.lerp(entry.targetY - 3.6, entry.targetY, eased);
@@ -903,7 +992,23 @@ export class WorldScene {
         this.camera.position
       );
 
-      this.renderScene();
+      const renderDurationMs = this.renderScene();
+
+      // Adaptive Dynamic Resolution Scaling on hardware GPUs (especially Android/mobile)
+      const isCameraMotion =
+        this.userInteracting ||
+        this.cameraController.isTransitioning() ||
+        Boolean(this.cameraController.getActiveCinematicOwner()) ||
+        now - this.lastUserInteractionMs < 850;
+      if (!this.isSoftwareGl && !this.offlineRenderBusy) {
+        const adjustedScale = this.drsGovernor.recordFrame(renderDurationMs, now, isCameraMotion);
+        if (adjustedScale !== null && Math.abs(this.renderer.getPixelRatio() - adjustedScale) > 0.02) {
+          this.renderer.setPixelRatio(adjustedScale);
+          const cw = Math.max(this.mountContainer.clientWidth, 320);
+          const ch = Math.max(this.mountContainer.clientHeight, 240);
+          this.renderer.setSize(cw, ch, false);
+        }
+      }
 
       this.fpsFrames += 1;
       this.fpsTimer += rawDelta;
@@ -921,7 +1026,16 @@ export class WorldScene {
         });
       }
 
-      scheduleNext();
+      const animStats = Core.getAnimationStats();
+      const nightTransitioning = Math.abs(this.nightFactor - this.targetNightFactor) > 0.002;
+      const idleOnMobile =
+        this.deviceProfile.isMobile &&
+        !isCameraMotion &&
+        !anyRising &&
+        !nightTransitioning &&
+        animStats.updatedLastTick === 0;
+
+      scheduleNext(idleOnMobile);
     };
 
     if (this.isSoftwareGl) {

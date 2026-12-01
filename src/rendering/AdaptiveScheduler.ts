@@ -15,6 +15,8 @@ export interface AdaptiveHardwareInput {
   totalFrames?: number;
   workerThreadsOverride?: number | 'auto';
   heapUsedRatio?: number | null;
+  isMobile?: boolean;
+  deviceMemoryGB?: number | null;
 }
 
 export interface AdaptivePipelinePlan {
@@ -33,6 +35,7 @@ export interface AdaptivePipelinePlan {
   bufferPoolSize: number;
   encoderQueueLimit: number;
   singlePassUnsignedTarget: boolean;
+  recommendedMsaaSamples: number;
   estimatedFrameBytes: number;
   estimatedWorkerMemoryMB: number;
   vramSafeWorkerCap: number;
@@ -51,7 +54,15 @@ export function estimateWorkerMemoryMB(
   fps = 30
 ): number {
   const frameMB = Math.max(1, (width * height * 4) / (1024 * 1024));
-  const msaaSamples = quality === 'ultra' || quality === 'high' ? 4 : quality === 'standard' ? 2 : 0;
+  const pixelCount = Math.max(1, width) * Math.max(1, height);
+  const msaaSamples =
+    pixelCount >= 3_500_000
+      ? 0
+      : quality === 'ultra' || quality === 'high'
+        ? 4
+        : quality === 'standard'
+          ? 2
+          : 0;
   const framebufferMB = frameMB * (1 + Math.max(1, msaaSamples) * 1.4);
   const shadowSize =
     quality === 'ultra' ? 4096 : quality === 'high' ? 2048 : quality === 'standard' ? 1024 : 0;
@@ -67,6 +78,10 @@ export function computeAdaptivePipelinePlan(input: AdaptiveHardwareInput): Adapt
   const frameBytes = Math.max(1, input.width * input.height * 4);
   const frameMB = frameBytes / (1024 * 1024);
   const totalFrames = Math.max(1, Math.floor(input.totalFrames ?? 120));
+  const pixelCount = Math.max(1, input.width) * Math.max(1, input.height);
+  const isMobile = Boolean(input.isMobile);
+  const lowMem = input.deviceMemoryGB != null && input.deviceMemoryGB <= 4;
+
   const estimatedWorkerMemoryMB = estimateWorkerMemoryMB(
     input.width,
     input.height,
@@ -74,13 +89,18 @@ export function computeAdaptivePipelinePlan(input: AdaptiveHardwareInput): Adapt
     fps
   );
 
-  // Memory safety cap so high resolutions (1440p / 4K) never blow JS heap
-  const ramBudgetMB =
-    input.mode === 'max-throughput' ? 256 : input.mode === 'performance' ? 192 : 128;
+  // Memory safety cap so high resolutions (1440p / 4K) & Android never blow JS heap
+  const ramBudgetMB = isMobile || lowMem
+    ? 96
+    : input.mode === 'max-throughput'
+      ? 256
+      : input.mode === 'performance'
+        ? 192
+        : 128;
   const maxFramesByRam = Math.max(2, Math.floor(ramBudgetMB / Math.max(0.5, frameMB)));
 
   let desiredRing =
-    input.mode === 'max-throughput' ? 4 : input.mode === 'performance' ? 3 : 2;
+    isMobile ? 2 : input.mode === 'max-throughput' ? 4 : input.mode === 'performance' ? 3 : 2;
   if (input.heapUsedRatio != null && input.heapUsedRatio > 0.78) {
     desiredRing = 2;
   }
@@ -92,7 +112,7 @@ export function computeAdaptivePipelinePlan(input: AdaptiveHardwareInput): Adapt
   const maxInFlightFrames = Math.max(
     2,
     Math.min(
-      input.mode === 'max-throughput' ? 6 : input.mode === 'performance' ? 4 : 3,
+      isMobile ? 3 : input.mode === 'max-throughput' ? 6 : input.mode === 'performance' ? 4 : 3,
       maxFramesByRam
     )
   );
@@ -102,7 +122,6 @@ export function computeAdaptivePipelinePlan(input: AdaptiveHardwareInput): Adapt
 
   // Scale parallel render+encode workers strictly within safe GPU VRAM + system RAM headroom.
   // Each worker holds a full WebGL2 context, offscreen framebuffer, shadow map, world scene, and VideoEncoder.
-  const pixelCount = Math.max(1, input.width) * Math.max(1, input.height);
   const canParallelGop = Boolean(
     input.workerSupported &&
       input.workerWebCodecsSupported &&
@@ -111,34 +130,31 @@ export function computeAdaptivePipelinePlan(input: AdaptiveHardwareInput): Adapt
   );
 
   // Strict OOM protection:
-  // - 4K+ (>=6M px, e.g. 2160p): ALWAYS cap to 1 render+encode worker regardless of mode or override.
-  // - 1440p+ (>=3.5M px) at Ultra quality or >=100 FPS: ALWAYS cap to 1 render+encode worker.
+  // - 1440p+ (>=3.5M px, including 1440p and 2160p): ALWAYS cap to 1 render+encode worker to avoid GPU/RAM crash.
+  // - Android / Mobile at >=720p (>=900K px) or low-RAM devices (<=4GB): ALWAYS cap to 1 worker.
   // - Software WebGL >1080p: ALWAYS cap to 1 worker.
   const forceSingleWorker =
-    pixelCount >= 6_000_000 ||
-    (pixelCount >= 3_500_000 && (input.quality === 'ultra' || fps >= 100)) ||
+    pixelCount >= 3_500_000 ||
+    (isMobile && pixelCount >= 900_000) ||
+    (lowMem && pixelCount >= 900_000) ||
     (input.isSoftwareGl && frameMB >= 10);
 
   const gpuWorkerBudgetMB = forceSingleWorker
     ? estimatedWorkerMemoryMB
     : input.isSoftwareGl
       ? 420
-      : pixelCount >= 3_500_000
-        ? 560
-        : input.mode === 'max-throughput'
-          ? 1100
-          : input.mode === 'performance'
-            ? 950
-            : 700;
+      : input.mode === 'max-throughput'
+        ? 1100
+        : input.mode === 'performance'
+          ? 950
+          : 700;
 
   // Hard safety ceiling prevents browser tab/GPU process OOM even if user overrides to 8 workers
   const hardVramCeilingMB = forceSingleWorker
     ? estimatedWorkerMemoryMB
     : input.isSoftwareGl
       ? 480
-      : pixelCount >= 3_500_000
-        ? 680
-        : 1200;
+      : 1200;
 
   const autoMaxByVram = forceSingleWorker
     ? 1
@@ -154,6 +170,8 @@ export function computeAdaptivePipelinePlan(input: AdaptiveHardwareInput): Adapt
       targetWorkers = Math.min(vramSafeWorkerCap, Math.floor(input.workerThreadsOverride));
     } else if (input.isSoftwareGl) {
       targetWorkers = cores >= 4 && input.mode !== 'balanced' ? 2 : 1;
+    } else if (isMobile) {
+      targetWorkers = Math.min(2, cores, autoMaxByVram);
     } else if (input.mode === 'max-throughput') {
       targetWorkers = Math.min(8, cores, autoMaxByVram);
     } else if (input.mode === 'performance') {
@@ -176,43 +194,59 @@ export function computeAdaptivePipelinePlan(input: AdaptiveHardwareInput): Adapt
 
   const useParallelGop = canParallelGop && !forceSingleWorker && renderWorkerCount >= 2;
   const targetGops = Math.max(renderWorkerCount * 2, renderWorkerCount);
-  const gopFrames = Math.max(10, Math.min(45, Math.ceil(totalFrames / Math.max(1, targetGops))));
+  const gopFrames = useParallelGop
+    ? Math.max(10, Math.min(45, Math.ceil(totalFrames / Math.max(1, targetGops))))
+    : Math.max(12, Math.min(36, Math.round(fps * 1.25)));
 
   let processorWorkerCount = 0;
   if (input.workerSupported && !useParallelGop) {
     if (typeof input.workerThreadsOverride === 'number' && input.workerThreadsOverride > 0) {
       processorWorkerCount = Math.max(1, Math.min(vramSafeWorkerCap, Math.floor(input.workerThreadsOverride)));
-    } else if (input.mode === 'max-throughput') {
+    } else if (!isMobile && input.mode === 'max-throughput') {
       processorWorkerCount = Math.max(1, Math.min(4, Math.floor(cores / 2), vramSafeWorkerCap));
     } else {
       processorWorkerCount = 1;
     }
   }
 
-  // Scale VideoEncoder in-flight queue inversely with frame pixel area to prevent GPU surface exhaustion at 1440p/4K
+  // Scale VideoEncoder in-flight queue inversely with frame pixel area to prevent GPU surface exhaustion at 1080p/1440p/4K
   const encoderQueueLimit =
-    frameMB >= 24
+    isMobile && frameMB >= 6
       ? 2
-      : frameMB >= 12
-        ? 3
-        : frameMB >= 6
-          ? fps >= 100
-            ? 3
-            : 4
-          : input.mode === 'max-throughput'
-            ? 6
-            : input.mode === 'performance'
-              ? 5
-              : 4;
+      : frameMB >= 24
+        ? 2
+        : frameMB >= 12
+          ? 2
+          : frameMB >= 6
+            ? fps >= 100
+              ? 3
+              : 4
+            : input.mode === 'max-throughput'
+              ? 6
+              : input.mode === 'performance'
+                ? 5
+                : 4;
 
   // Single-pass UnsignedByte target only for draft preview (preserves linear HDR highlight rolloff before ACES in quality modes)
   const singlePassUnsignedTarget = input.quality === 'preview';
+
+  // Disable MSAA above 1080p (>= 3.5M px) or on 1080p+ mobile to avoid WebGL2 renderbuffer OOM crashes
+  const recommendedMsaaSamples =
+    input.isSoftwareGl || pixelCount >= 3_500_000 || (isMobile && pixelCount >= 2_000_000)
+      ? 0
+      : input.quality === 'ultra' || input.quality === 'high'
+        ? isMobile
+          ? 2
+          : 4
+        : input.quality === 'standard'
+          ? 2
+          : 0;
 
   // Shadow map caching: 0 = bake once per worker (static world/tour shadows), >0 = periodic refresh
   const shadowRefreshInterval =
     input.mode === 'max-throughput' || input.quality === 'preview'
       ? 0
-      : input.mode === 'performance'
+      : isMobile || input.mode === 'performance'
         ? 6
         : 3;
 
@@ -232,6 +266,7 @@ export function computeAdaptivePipelinePlan(input: AdaptiveHardwareInput): Adapt
     bufferPoolSize,
     encoderQueueLimit,
     singlePassUnsignedTarget,
+    recommendedMsaaSamples,
     estimatedFrameBytes: frameBytes,
     estimatedWorkerMemoryMB,
     vramSafeWorkerCap,

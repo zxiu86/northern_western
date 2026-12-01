@@ -93,6 +93,9 @@ export interface RenderJobProgress {
   inFlightFrames?: number;
   performanceMode?: PerformanceMode;
   readbackMode?: 'parallel-gop' | 'zero-copy-videoframe' | 'pbo-async' | 'sync-fallback';
+  checkpointSavedFrames?: number;
+  wakeLockActive?: boolean;
+  recoveredFromReset?: boolean;
 }
 
 export interface RenderJobTelemetry {
@@ -157,6 +160,8 @@ export interface RenderJob {
   createdAt: string;
   startedAt?: string;
   completedAt?: string;
+  resumedFromFrame?: number;
+  savedGopCount?: number;
 }
 
 export interface CodecCapabilityResult {
@@ -186,5 +191,7 @@ export interface RenderSystemCapabilities {
   maxRenderbufferSize: number;
   maxSamples: number;
   isSoftwareGl: boolean;
+  isMobile?: boolean;
+  deviceMemoryGB?: number | null;
   supportedFps: RenderFpsOption[];
 }

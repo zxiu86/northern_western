@@ -1,5 +1,6 @@
 import { ElementSummary, PlacementAssignment } from '../../api/APIContract';
 import { CinematicTourSpline } from '../../elements/shared/CinematicTourPlanner';
+import { evaluateNightBattleTimeline } from '../../elements/shared/nightBattle/NightBattleTimeline';
 import { computeElementShowcaseCamera, getFrameTimestampSeconds } from '../RenderTimeline';
 
 interface WorkerScope {
@@ -12,6 +13,7 @@ const workerSelf = self as unknown as WorkerScope;
 export interface AnimationEvalInitMessage {
   type: 'init';
   isCameraDirector: boolean;
+  directorType?: string;
   elements: ElementSummary[];
   targetPlacement: PlacementAssignment;
   targetBoundingRadius: number;
@@ -37,7 +39,20 @@ workerSelf.onmessage = (ev: MessageEvent<AnimationEvalRequest>) => {
     const startMs = performance.now();
     const poses = new Float64Array(msg.totalFrames * STRIDE);
 
-    if (msg.isCameraDirector) {
+    if (msg.isCameraDirector && msg.directorType === 'night-battle-cinematic') {
+      for (let i = 0; i < msg.totalFrames; i++) {
+        const t = getFrameTimestampSeconds(i, msg.fps, msg.startOffsetSeconds);
+        const state = evaluateNightBattleTimeline(t);
+        const base = i * STRIDE;
+        poses[base] = state.camera.position.x;
+        poses[base + 1] = state.camera.position.y;
+        poses[base + 2] = state.camera.position.z;
+        poses[base + 3] = state.camera.target.x;
+        poses[base + 4] = state.camera.target.y;
+        poses[base + 5] = state.camera.target.z;
+        poses[base + 6] = state.camera.fov ?? 46;
+      }
+    } else if (msg.isCameraDirector) {
       const spline = new CinematicTourSpline(msg.elements);
       const speed = msg.directorSpeed || 1;
       const tourDur = Math.max(0.1, msg.tourDurationSeconds || 68);

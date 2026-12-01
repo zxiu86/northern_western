@@ -65,6 +65,8 @@ export interface RenderEncodeInitMessage {
   lightingMode: LightingMode;
   gopKeyframeInterval: number;
   encoderQueueLimit: number;
+  isMobile?: boolean;
+  isSoftwareGl?: boolean;
   manifestExtrasById?: Record<string, Record<string, unknown>>;
 }
 
@@ -147,6 +149,40 @@ function cloneDecoderConfig(
     ...cfg,
     ...(description ? { description } : {}),
   };
+}
+
+async function waitForEncoderDrain(
+  enc: VideoEncoder,
+  limit: number,
+  shouldStop: () => boolean
+): Promise<void> {
+  if (enc.encodeQueueSize < limit || shouldStop()) return;
+  await new Promise<void>((resolve) => {
+    let settled = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      if (timer !== null) clearTimeout(timer);
+      try {
+        enc.removeEventListener('dequeue', onDequeue);
+      } catch {
+        // Ignore listener removal errors in older workers
+      }
+      resolve();
+    };
+    const onDequeue = () => {
+      if (enc.encodeQueueSize < limit || shouldStop()) {
+        finish();
+      }
+    };
+    try {
+      enc.addEventListener('dequeue', onDequeue);
+    } catch {
+      // Fallback relies on bounded timeout
+    }
+    timer = setTimeout(finish, 10);
+  });
 }
 
 let workerIndex = 0;
@@ -407,7 +443,9 @@ workerSelf.onmessage = async (ev: MessageEvent<RenderEncodeWorkerRequest>) => {
         bankTintColor: offlineCfg.terrain.bankTintColor,
         terrainRoughness: offlineCfg.terrain.terrainRoughness,
       });
-      offlineRiver = createRiver(aniso);
+      offlineRiver = createRiver(aniso, {
+        lightweightWater: Boolean(msg.isMobile),
+      });
       offlineRiver.applyConfig({
         waterColor: offlineCfg.atmosphere.waterColor,
         waterOpacity: offlineCfg.atmosphere.waterOpacity,
@@ -418,7 +456,9 @@ workerSelf.onmessage = async (ev: MessageEvent<RenderEncodeWorkerRequest>) => {
         offlineCfg.terrain.roadAsphaltShade,
         offlineCfg.terrain.grassBaseColor
       );
-      offlineDistricts = createDistricts(aniso);
+      offlineDistricts = createDistricts(aniso, {
+        castTreeShadows: !msg.isMobile && msg.shadowsEnabled,
+      });
       offlineDistricts.applyNatureConfig({
         foliageColor: offlineCfg.terrain.foliageColor,
         treeDensity: offlineCfg.terrain.treeDensity,
@@ -553,6 +593,9 @@ workerSelf.onmessage = async (ev: MessageEvent<RenderEncodeWorkerRequest>) => {
       for (const el of staticElements) {
         freezeObjectMatrices(el.wrapper);
       }
+      if (!msg.isSoftwareGl) {
+        renderer.compile(offlineScene, offlineCamera);
+      }
 
       // Initialize worker-local VideoEncoder outputting into activeGopChunks
       let videoEncoderConfig: VideoEncoderConfig = {
@@ -620,6 +663,17 @@ workerSelf.onmessage = async (ev: MessageEvent<RenderEncodeWorkerRequest>) => {
   }
 
   if (msg.type === 'renderGop') {
+    if (contextLost) {
+      workerSelf.postMessage({
+        type: 'error',
+        contextLost: true,
+        phase: 'Frame Rendering',
+        workerName: `RenderEncodeWorker-${workerIndex + 1}`,
+        frameIndex: msg.startFrame,
+        message: 'OffscreenCanvas WebGL2 context was lost due to GPU reset or screen lock.',
+      });
+      return;
+    }
     if (aborted) return;
     if (!configSnapshot || !renderer || !offscreenCanvas || !offlineScene || !offlineCamera || !encoder) {
       workerSelf.postMessage({
@@ -649,7 +703,10 @@ workerSelf.onmessage = async (ev: MessageEvent<RenderEncodeWorkerRequest>) => {
     try {
       for (let frameIdx = msg.startFrame; frameIdx < msg.endFrame; frameIdx++) {
         if (contextLost) {
-          throw new Error('OffscreenCanvas WebGL2 context was lost due to GPU memory pressure.');
+          throw Object.assign(
+            new Error('OffscreenCanvas WebGL2 context was lost due to GPU memory pressure or screen sleep.'),
+            { contextLost: true }
+          );
         }
         if (aborted) return;
         if (encoderError) throw encoderError;
@@ -718,9 +775,12 @@ workerSelf.onmessage = async (ev: MessageEvent<RenderEncodeWorkerRequest>) => {
         offlineCamera.updateMatrixWorld();
         gopEvalMs += performance.now() - evalStart;
 
-        // Shadow caching: always bake worker's first frame, then refresh only if non-director elements animate
+        // Shadow caching: skip shadow pass at night when sun intensity < 0.05; otherwise refresh selectively
         const localIdx = frameIdx - msg.startFrame;
-        if (cfg.shadowsEnabled) {
+        const activeShadows =
+          cfg.shadowsEnabled && (!sunLight || sunLight.intensity >= 0.05);
+        renderer.shadowMap.enabled = activeShadows;
+        if (activeShadows) {
           if (
             !hasRenderedFirstFrame ||
             (hasDynamicNonDirector &&
@@ -735,6 +795,13 @@ workerSelf.onmessage = async (ev: MessageEvent<RenderEncodeWorkerRequest>) => {
         const renderStart = performance.now();
         renderer.render(offlineScene, offlineCamera);
         gopRenderMs += performance.now() - renderStart;
+
+        if (contextLost) {
+          throw Object.assign(
+            new Error('OffscreenCanvas WebGL2 context was lost during frame render.'),
+            { contextLost: true }
+          );
+        }
 
         const encodeStart = performance.now();
         const ptsUs = getFramePtsMicroseconds(frameIdx, cfg.fps);
@@ -764,11 +831,20 @@ workerSelf.onmessage = async (ev: MessageEvent<RenderEncodeWorkerRequest>) => {
           lastProgressReportMs = now;
         }
 
-        // Apply backpressure dynamically based on resolution queue limit & yield periodically so abort/encoder drain
+        // Event-driven encoder queue drain backpressure & periodic event-loop yield
         if (encoder.encodeQueueSize >= cfg.encoderQueueLimit) {
           const waitStart = performance.now();
-          while (encoder.encodeQueueSize >= cfg.encoderQueueLimit && !aborted && !contextLost && !encoderError) {
-            await new Promise<void>((r) => setTimeout(r, 2));
+          while (
+            encoder.encodeQueueSize >= cfg.encoderQueueLimit &&
+            !aborted &&
+            !contextLost &&
+            !encoderError
+          ) {
+            await waitForEncoderDrain(
+              encoder,
+              cfg.encoderQueueLimit,
+              () => aborted || contextLost || Boolean(encoderError)
+            );
           }
           gopEncodeMs += performance.now() - waitStart;
         } else if ((localIdx & 7) === 7 || now - lastYieldMs >= 32) {
@@ -786,6 +862,12 @@ workerSelf.onmessage = async (ev: MessageEvent<RenderEncodeWorkerRequest>) => {
         });
       }
 
+      if (contextLost) {
+        throw Object.assign(
+          new Error('OffscreenCanvas WebGL2 context was lost prior to GOP flush.'),
+          { contextLost: true }
+        );
+      }
       if (aborted) return;
 
       const flushStart = performance.now();
@@ -820,8 +902,10 @@ workerSelf.onmessage = async (ev: MessageEvent<RenderEncodeWorkerRequest>) => {
       );
     } catch (err) {
       activeGopChunks = [];
+      const isCtxLost = contextLost || Boolean((err as { contextLost?: boolean })?.contextLost);
       workerSelf.postMessage({
         type: 'error',
+        contextLost: isCtxLost,
         phase: 'Frame Rendering',
         workerName: `RenderEncodeWorker-${workerIndex + 1}`,
         frameIndex: msg.startFrame,

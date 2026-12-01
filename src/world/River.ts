@@ -20,52 +20,51 @@ export interface RiverBuildResult {
   dispose: () => void;
 }
 
-function createWaterRippleTexture(): THREE.Texture {
+let cachedWaterRippleData: Uint8Array | null = null;
+let cachedStoneEsplanadeData: Uint8Array | null = null;
+
+function getWaterRippleData(): Uint8Array {
+  if (cachedWaterRippleData) return cachedWaterRippleData;
   const size = 256;
-  const canvas = createCanvas2D(size, size);
-  const ctx = getCanvas2DContext(canvas);
-  if (!canvas) {
-    const tex = new THREE.DataTexture(new Uint8Array([128, 128, 128, 255]), 1, 1);
-    tex.needsUpdate = true;
-    return tex;
-  }
-  if (ctx) {
-    const img = ctx.createImageData(size, size);
-    for (let y = 0; y < size; y++) {
-      for (let x = 0; x < size; x++) {
-        const u = (x / size) * Math.PI * 2;
-        const v = (y / size) * Math.PI * 2;
-        const wave =
-          Math.sin(u * 4 + Math.cos(v * 3) * 1.5) * 0.35 +
-          Math.cos(v * 6 - Math.sin(u * 2) * 1.2) * 0.3 +
-          Math.sin((u + v) * 8) * 0.15;
-        const val = Math.max(0, Math.min(255, Math.round(128 + wave * 64)));
-        const idx = (y * size + x) * 4;
-        img.data[idx] = val;
-        img.data[idx + 1] = val;
-        img.data[idx + 2] = val;
-        img.data[idx + 3] = 255;
-      }
+  const data = new Uint8Array(size * size * 4);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const u = (x / size) * Math.PI * 2;
+      const v = (y / size) * Math.PI * 2;
+      const wave =
+        Math.sin(u * 4 + Math.cos(v * 3) * 1.5) * 0.35 +
+        Math.cos(v * 6 - Math.sin(u * 2) * 1.2) * 0.3 +
+        Math.sin((u + v) * 8) * 0.15;
+      const val = Math.max(0, Math.min(255, Math.round(128 + wave * 64)));
+      const idx = (y * size + x) * 4;
+      data[idx] = val;
+      data[idx + 1] = val;
+      data[idx + 2] = val;
+      data[idx + 3] = 255;
     }
-    ctx.putImageData(img, 0, 0);
   }
-  const tex = new THREE.CanvasTexture(canvas as unknown as HTMLCanvasElement);
+  cachedWaterRippleData = data;
+  return data;
+}
+
+function createWaterRippleTexture(): THREE.Texture {
+  const tex = new THREE.DataTexture(getWaterRippleData(), 256, 256, THREE.RGBAFormat);
+  tex.colorSpace = THREE.NoColorSpace;
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(22, 4);
+  tex.magFilter = THREE.LinearFilter;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.generateMipmaps = true;
   tex.needsUpdate = true;
   return tex;
 }
 
-function createStoneEsplanadeTexture(maxAnisotropy: number): THREE.Texture {
+function getStoneEsplanadeData(): Uint8Array {
+  if (cachedStoneEsplanadeData) return cachedStoneEsplanadeData;
   const size = 256;
   const canvas = createCanvas2D(size, size);
   const ctx = getCanvas2DContext(canvas);
-  if (!canvas) {
-    const tex = new THREE.DataTexture(new Uint8Array([123, 131, 122, 255]), 1, 1);
-    tex.needsUpdate = true;
-    return tex;
-  }
   if (ctx) {
     ctx.fillStyle = '#7b837a';
     ctx.fillRect(0, 0, size, size);
@@ -90,12 +89,30 @@ function createStoneEsplanadeTexture(maxAnisotropy: number): THREE.Texture {
       ctx.fillStyle = `rgb(${v},${v + 5},${v + 2})`;
       ctx.fillRect(px, py, 2, 2);
     }
+    const img = ctx.getImageData(0, 0, size, size);
+    cachedStoneEsplanadeData = new Uint8Array(img.data.buffer.slice(0));
+    return cachedStoneEsplanadeData;
   }
-  const tex = new THREE.CanvasTexture(canvas as unknown as HTMLCanvasElement);
+  const fallback = new Uint8Array(size * size * 4);
+  for (let i = 0; i < fallback.length; i += 4) {
+    fallback[i] = 123;
+    fallback[i + 1] = 131;
+    fallback[i + 2] = 122;
+    fallback[i + 3] = 255;
+  }
+  cachedStoneEsplanadeData = fallback;
+  return fallback;
+}
+
+function createStoneEsplanadeTexture(maxAnisotropy: number): THREE.Texture {
+  const tex = new THREE.DataTexture(getStoneEsplanadeData(), 256, 256, THREE.RGBAFormat);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(90, 2);
+  tex.magFilter = THREE.LinearFilter;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.generateMipmaps = true;
   tex.anisotropy = maxAnisotropy;
   tex.needsUpdate = true;
   return tex;
@@ -205,7 +222,10 @@ function buildEmbankmentStripGeometry(
   return geo;
 }
 
-export function createRiver(maxAnisotropy = 4): RiverBuildResult {
+export function createRiver(
+  maxAnisotropy = 4,
+  options?: { lightweightWater?: boolean }
+): RiverBuildResult {
   const group = new THREE.Group();
   group.name = 'world-river';
 
@@ -223,18 +243,29 @@ export function createRiver(maxAnisotropy = 4): RiverBuildResult {
   texs.push(rippleTex);
 
   const timeUniform = { value: 0 };
-  const waterMat = new THREE.MeshPhysicalMaterial({
-    color: '#175b6f',
-    roughness: 0.4,
-    metalness: 0.04,
-    clearcoat: 0.08,
-    clearcoatRoughness: 0.55,
-    envMapIntensity: 0.32,
-    bumpMap: rippleTex,
-    bumpScale: 0.08,
-    transparent: true,
-    opacity: 0.91,
-  });
+  const waterMat = options?.lightweightWater
+    ? new THREE.MeshStandardMaterial({
+        color: '#175b6f',
+        roughness: 0.4,
+        metalness: 0.04,
+        envMapIntensity: 0.32,
+        bumpMap: rippleTex,
+        bumpScale: 0.08,
+        transparent: true,
+        opacity: 0.91,
+      })
+    : new THREE.MeshPhysicalMaterial({
+        color: '#175b6f',
+        roughness: 0.4,
+        metalness: 0.04,
+        clearcoat: 0.08,
+        clearcoatRoughness: 0.55,
+        envMapIntensity: 0.32,
+        bumpMap: rippleTex,
+        bumpScale: 0.08,
+        transparent: true,
+        opacity: 0.91,
+      });
 
   waterMat.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = timeUniform;

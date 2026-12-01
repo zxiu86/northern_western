@@ -22,12 +22,15 @@ import { WorldTemplatesManager } from './config/WorldTemplates';
 import { Core } from './kernel/Core';
 import { renderAnimationJob } from './rendering/OfflineWorldRenderer';
 import { detectSystemCapabilities } from './rendering/RenderCapabilities';
-import { RenderQueueManager } from './rendering/RenderQueueManager';
+import { RenderPersistenceStore } from './rendering/RenderPersistenceStore';
+import { RenderCheckpointSegment, RenderQueueManager } from './rendering/RenderQueueManager';
 import {
   RenderJob,
   RenderSettings,
   RenderSystemCapabilities,
 } from './rendering/RenderTypes';
+import { ScreenWakeLockManager } from './rendering/WakeLockManager';
+import type { SerializedEncodedChunk } from './rendering/workers/renderEncode.worker';
 import { WorldUI } from './ui/WorldUI';
 import { WorldPerformanceMetrics, WorldScene } from './world/WorldScene';
 
@@ -35,6 +38,8 @@ export default function App() {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const sceneRef = useRef<WorldScene | null>(null);
   const renderQueueRef = useRef<RenderQueueManager | null>(null);
+  const persistenceRef = useRef<RenderPersistenceStore | null>(null);
+  const wakeLockRef = useRef<ScreenWakeLockManager | null>(null);
   const configStoreRef = useRef<WorldConfigStore | null>(null);
   const templatesManagerRef = useRef<WorldTemplatesManager | null>(null);
   const previewBackupRef = useRef<{
@@ -104,10 +109,91 @@ export default function App() {
     setSnapshot(WorldAPI.getSnapshot());
     setReceipts(Assist.getReceipts());
 
+    let effectDisposed = false;
     const queue = renderQueueRef.current!;
+    const persistence = new RenderPersistenceStore();
+    const wakeLock = new ScreenWakeLockManager();
+    persistenceRef.current = persistence;
+    wakeLockRef.current = wakeLock;
+
+    const lastPersistedStatus = new Map<string, string>();
+    const lastPersistedAt = new Map<string, number>();
+    const persistedOutputIds = new Set<string>();
+    const persistingOutputIds = new Set<string>();
+
+    const persistJobSnapshot = (job: RenderJob, force = false) => {
+      const now = Date.now();
+      const prevStatus = lastPersistedStatus.get(job.id);
+      const prevAt = lastPersistedAt.get(job.id) ?? 0;
+      const statusChanged = prevStatus !== job.status;
+      if (force || statusChanged || now - prevAt >= 500) {
+        lastPersistedStatus.set(job.id, job.status);
+        lastPersistedAt.set(job.id, now);
+        void persistence.saveJob(job);
+      }
+
+      if (
+        job.status === 'Completed' &&
+        job.result?.blobUrl &&
+        !persistedOutputIds.has(job.id) &&
+        !persistingOutputIds.has(job.id)
+      ) {
+        persistingOutputIds.add(job.id);
+        const { blobUrl, mimeType, filename } = job.result;
+        void fetch(blobUrl)
+          .then((res) => res.blob())
+          .then((blob) => persistence.saveFinalOutput(job.id, blob, mimeType, filename))
+          .then(() => {
+            persistedOutputIds.add(job.id);
+          })
+          .catch(() => {})
+          .finally(() => {
+            persistingOutputIds.delete(job.id);
+          });
+      }
+    };
+
+    queue.setExecutionHooks({
+      loadCheckpoints: (jobId) => persistence.loadGopSegments(jobId),
+      saveCheckpoint: (jobId, segment: RenderCheckpointSegment) =>
+        persistence.saveGopSegment(jobId, {
+          startFrame: segment.startFrame,
+          endFrame: segment.endFrame,
+          encodedBytes: segment.encodedBytes,
+          chunks: segment.chunks as SerializedEncodedChunk[],
+        }),
+      isWakeLockActive: () => wakeLock.isActive(),
+    });
+
     const unsubQueue = queue.subscribe((jobs) => {
       setRenderJobs(jobs);
+      const hasActive = jobs.some(
+        (j) =>
+          j.status === 'Queued' ||
+          j.status === 'Preparing' ||
+          j.status === 'Rendering' ||
+          j.status === 'Processing' ||
+          j.status === 'Encoding' ||
+          j.status === 'Finalizing'
+      );
+      wakeLock.setKeepAwake(hasActive);
+      for (const job of jobs) {
+        persistJobSnapshot(job);
+      }
     });
+
+    const flushActiveJobsToStorage = () => {
+      for (const job of queue.listJobs()) {
+        persistJobSnapshot(job, true);
+      }
+    };
+    const handleVisibilityOrHide = () => {
+      if (document.visibilityState === 'hidden') {
+        flushActiveJobsToStorage();
+      }
+    };
+    window.addEventListener('pagehide', flushActiveJobsToStorage);
+    document.addEventListener('visibilitychange', handleVisibilityOrHide);
 
     let unsubCinematic: (() => void) | undefined;
     if (mountRef.current && !sceneRef.current) {
@@ -136,10 +222,43 @@ export default function App() {
       });
     }
 
+    // Hydrate persisted completed renders + interrupted GOP checkpoints across reloads
+    void persistence.hydrateAll().then((hydrated) => {
+      if (effectDisposed) return;
+      const outputsByJobId = new Map<string, string>();
+      for (const [jobId, blob] of hydrated.outputsByJobId.entries()) {
+        persistedOutputIds.add(jobId);
+        outputsByJobId.set(jobId, URL.createObjectURL(blob));
+      }
+      const checkpointInfoByJobId = new Map<string, { savedFrames: number; gopCount: number }>();
+      for (const [jobId, segments] of hydrated.checkpointsByJobId.entries()) {
+        let savedFrames = 0;
+        for (const seg of segments) {
+          savedFrames += Math.max(0, seg.endFrame - seg.startFrame);
+        }
+        checkpointInfoByJobId.set(jobId, { savedFrames, gopCount: segments.length });
+      }
+      for (const j of hydrated.jobs) {
+        lastPersistedStatus.set(j.id, j.status);
+        lastPersistedAt.set(j.id, Date.now());
+      }
+      queue.hydratePersistedJobs(hydrated.jobs, {
+        outputsByJobId,
+        checkpointInfoByJobId,
+      });
+    });
+
     return () => {
+      effectDisposed = true;
+      window.removeEventListener('pagehide', flushActiveJobsToStorage);
+      document.removeEventListener('visibilitychange', handleVisibilityOrHide);
       unsubCinematic?.();
       unsubQueue();
       queue.dispose();
+      wakeLock.dispose();
+      persistence.dispose();
+      wakeLockRef.current = null;
+      persistenceRef.current = null;
       unsubWorld();
       unsubAssist();
       unsubConfig();
@@ -385,10 +504,20 @@ export default function App() {
 
   const handleRemoveRender = useCallback((jobId: string) => {
     renderQueueRef.current?.removeJob(jobId);
+    void persistenceRef.current?.deleteJob(jobId);
   }, []);
 
   const handleClearFinishedRenders = useCallback(() => {
-    renderQueueRef.current?.clearFinished();
+    const queue = renderQueueRef.current;
+    if (!queue) return;
+    const finishedIds = queue
+      .listJobs()
+      .filter((j) => j.status === 'Completed' || j.status === 'Cancelled' || j.status === 'Failed')
+      .map((j) => j.id);
+    queue.clearFinished();
+    for (const id of finishedIds) {
+      void persistenceRef.current?.deleteJob(id);
+    }
   }, []);
 
   const isRenderPaused = useCallback(

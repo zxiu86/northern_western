@@ -71,7 +71,11 @@ function isNearRoadWaterOrInfra(
  * Renders regional skyline landmarks and dense multi-tier instanced groves
  * across open terrain without overlapping roads, river, bridges, checkpoints, or Core placement slots.
  */
-export function createDistricts(_maxAnisotropy = 4): DistrictsBuildResult {
+export function createDistricts(
+  _maxAnisotropy = 4,
+  options?: { castTreeShadows?: boolean }
+): DistrictsBuildResult {
+  const castTreeShadows = options?.castTreeShadows ?? true;
   const group = new THREE.Group();
   group.name = 'world-districts';
 
@@ -182,9 +186,9 @@ export function createDistricts(_maxAnisotropy = 4): DistrictsBuildResult {
     const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, bin.length);
     const lowerCanopies = new THREE.InstancedMesh(lowerCanopyGeo, canopyMat, bin.length);
     const upperCanopies = new THREE.InstancedMesh(upperCanopyGeo, canopyMat, bin.length);
-    trunks.castShadow = true;
-    lowerCanopies.castShadow = true;
-    upperCanopies.castShadow = true;
+    trunks.castShadow = castTreeShadows;
+    lowerCanopies.castShadow = castTreeShadows;
+    upperCanopies.castShadow = castTreeShadows;
     trunks.matrixAutoUpdate = false;
     lowerCanopies.matrixAutoUpdate = false;
     upperCanopies.matrixAutoUpdate = false;
