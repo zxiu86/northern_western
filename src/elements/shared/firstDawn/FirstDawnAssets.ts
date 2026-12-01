@@ -83,6 +83,7 @@ export interface InfantryRig {
   upperBodyPivot: THREE.Group;
   leftLegPivot: THREE.Group;
   rightLegPivot: THREE.Group;
+  weaponArmsPivot: THREE.Group;
   riflePivot: THREE.Group;
   muzzleFlashMesh: THREE.Mesh;
   fadeMaterials: THREE.Material[];
@@ -466,8 +467,8 @@ function collectOpacitySnapshots(object: THREE.Object3D): MaterialOpacitySnapsho
         const m = mats[i];
         if (!m || seen.has(m)) continue;
         seen.add(m);
-        // Keep transparent VFX, lights, sprites, or glass intact at full opacity; only fade structural materials cleanly
-        if (m.blending === THREE.AdditiveBlending) continue;
+        // Keep transparent VFX, lights, smoke particles, or glass intact; only fade structural meshes
+        if (m.blending === THREE.AdditiveBlending || (m.transparent && !m.depthWrite)) continue;
         list.push({
           mat: m,
           baseTransparent: m.transparent,
@@ -1000,29 +1001,32 @@ export function buildInfantryRig(
   const helmet = new THREE.Mesh(shared.sharedGeos.helmet, gearMat);
   helmet.position.y = 0.64;
 
+  const weaponArmsPivot = new THREE.Group();
+  weaponArmsPivot.position.set(0, 0.36, 0.04);
+
   const armL = new THREE.Mesh(shared.sharedGeos.arm, uniformMat);
-  armL.position.set(-0.24, 0.26, 0.14);
+  armL.position.set(-0.24, -0.10, 0.10);
   armL.rotation.x = -0.82;
   armL.rotation.z = -0.2;
   const armR = new THREE.Mesh(shared.sharedGeos.arm, uniformMat);
-  armR.position.set(0.24, 0.26, 0.14);
+  armR.position.set(0.24, -0.10, 0.10);
   armR.rotation.x = -0.82;
   armR.rotation.z = 0.2;
 
-  upperBodyPivot.add(torso, vest, head, helmet, armL, armR);
+  upperBodyPivot.add(torso, vest, head, helmet, weaponArmsPivot);
 
   const riflePivot = new THREE.Group();
-  riflePivot.position.set(0.06, 0.24, 0.24);
+  riflePivot.position.set(0.06, -0.12, 0.20);
   const rifleBody = new THREE.Mesh(shared.sharedGeos.rifleBody, shared.steelMat);
   const rifleBarrel = new THREE.Mesh(shared.sharedGeos.rifleBarrel, shared.steelMat);
   rifleBarrel.position.set(0, 0.02, 0.36);
 
   const muzzleFlashMesh = new THREE.Mesh(shared.sharedGeos.muzzleCone, shared.flashOuterMat);
-  muzzleFlashMesh.position.set(0, 0.02, 0.62);
+  muzzleFlashMesh.position.set(0, 0.02, 0.64);
   muzzleFlashMesh.visible = false;
   muzzleFlashMesh.castShadow = false;
   riflePivot.add(rifleBody, rifleBarrel, muzzleFlashMesh);
-  upperBodyPivot.add(riflePivot);
+  weaponArmsPivot.add(armL, armR, riflePivot);
 
   enableCastReceiveShadows(root);
   muzzleFlashMesh.castShadow = false;
@@ -1034,6 +1038,7 @@ export function buildInfantryRig(
     upperBodyPivot,
     leftLegPivot,
     rightLegPivot,
+    weaponArmsPivot,
     riflePivot,
     muzzleFlashMesh,
     fadeMaterials,
@@ -1062,11 +1067,12 @@ export function applyInfantryPose(rig: InfantryRig, state: InfantryPoseState): v
     rig.rightLegPivot.rotation.x = -strideSwing;
   }
 
-  rig.upperBodyPivot.rotation.x = state.stance === 'firing' || state.stance === 'aiming' ? 0.1 : 0.02;
-  rig.riflePivot.rotation.x = -state.aimPitch;
+  rig.upperBodyPivot.rotation.x = state.stance === 'firing' || state.stance === 'aiming' ? 0.08 : 0.02;
+  rig.weaponArmsPivot.rotation.x = -state.aimPitch;
+  rig.riflePivot.rotation.x = -state.aimPitch * 0.25;
   rig.muzzleFlashMesh.visible = state.muzzleFlash > 0.08;
   if (rig.muzzleFlashMesh.visible) {
-    rig.muzzleFlashMesh.scale.setScalar(0.75 + state.muzzleFlash * 0.8);
+    rig.muzzleFlashMesh.scale.setScalar(0.85 + state.muzzleFlash * 0.95);
   }
 
   const isFading = state.opacity < 0.985;

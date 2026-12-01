@@ -40,6 +40,7 @@ interface SavedSceneLightingBaseline {
   fogFar: number | null;
   environmentIntensity: number;
   externalLights: Array<{ light: THREE.Light; intensity: number }>;
+  checkpointObjects: Array<{ obj: THREE.Object3D; visible: boolean }>;
 }
 
 function createRadialGlowTexture(
@@ -384,7 +385,13 @@ export class FirstDawnVFXSystem {
     };
 
     this.bridgeExplosionVis = makeExplosion(0x221f1d);
-    this.secondaryExplosionVis.push(makeExplosion(0x2a2623), makeExplosion(0x2a2623));
+    this.secondaryExplosionVis.push(
+      makeExplosion(0x2a2623),
+      makeExplosion(0x2a2623),
+      makeExplosion(0x2a2623),
+      makeExplosion(0x2a2623),
+      makeExplosion(0x2a2623)
+    );
 
     // 4. Deterministic Rising Smoke Plumes (M777 muzzle smoke, Bridge wreck smoke, Burned Humvee smoke)
     const buildPlume = (count: number, colorHex: number): PlumeSpritePool => {
@@ -528,10 +535,14 @@ export class FirstDawnVFXSystem {
     if (!scene) return null;
 
     const externalLights: SavedSceneLightingBaseline['externalLights'] = [];
+    const checkpointObjects: SavedSceneLightingBaseline['checkpointObjects'] = [];
     scene.traverse((obj) => {
       if ((obj as THREE.Light).isLight && !this.isInsideExclusionRoot(obj)) {
         const light = obj as THREE.Light;
         externalLights.push({ light, intensity: light.intensity });
+      }
+      if (obj.name.startsWith('element-checkpoint-') && !this.isInsideExclusionRoot(obj)) {
+        checkpointObjects.push({ obj, visible: obj.visible });
       }
     });
 
@@ -562,11 +573,12 @@ export class FirstDawnVFXSystem {
       fogFar,
       environmentIntensity: scene.environmentIntensity ?? 1,
       externalLights,
+      checkpointObjects,
     };
     return this.savedBaseline;
   }
 
-  private applySceneNightAtmosphere(nightStrength: number, sunriseProgress: number): void {
+  private applySceneNightAtmosphere(nightStrength: number, sunriseProgress: number, hideCheckpoints: boolean): void {
     const baseline = this.ensureBaselineCaptured();
     if (!baseline) return;
     const scene = baseline.scene;
@@ -594,6 +606,12 @@ export class FirstDawnVFXSystem {
       entry.light.intensity = entry.intensity * extScale;
     }
     scene.environmentIntensity = lerp(baseline.environmentIntensity, lerp(0.06, 0.22, sunriseProgress), nightStrength);
+
+    // 3. Hide bridge checkpoints & guard posts cleanly during battle scenes
+    for (let i = 0; i < baseline.checkpointObjects.length; i++) {
+      const cp = baseline.checkpointObjects[i];
+      cp.obj.visible = hideCheckpoints ? false : cp.visible;
+    }
   }
 
   public restoreSceneLighting(): void {
@@ -622,6 +640,10 @@ export class FirstDawnVFXSystem {
       for (let i = 0; i < b.externalLights.length; i++) {
         const entry = b.externalLights[i];
         entry.light.intensity = entry.intensity;
+      }
+      for (let i = 0; i < b.checkpointObjects.length; i++) {
+        const cp = b.checkpointObjects[i];
+        cp.obj.visible = cp.visible;
       }
       this.savedBaseline = null;
     }
@@ -835,9 +857,9 @@ export class FirstDawnVFXSystem {
       em.mesh.scale.setScalar(Math.max(0.05, s));
     }
 
-    // 6. Full Night Military Atmosphere & First-Dawn Transition
+    // 6. Full Night Military Atmosphere & First-Dawn Transition (+ Checkpoint Hiding During Battles)
     const atm = state.atmosphere;
-    this.applySceneNightAtmosphere(atm.nightStrength, atm.sunriseProgress);
+    this.applySceneNightAtmosphere(atm.nightStrength, atm.sunriseProgress, t < 127.0);
 
     this.nightSkyDome.visible = atm.nightStrength > 0.05;
     this.nightSkyMat.opacity = clamp01(atm.nightStrength * 1.05);

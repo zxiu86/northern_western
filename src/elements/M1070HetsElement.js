@@ -17,6 +17,7 @@ export function createM1070HetsElement(manifest) {
   let root = null;
   let truckGroup = null;
   let tailgatePivot = null;
+  let rearFlapPivot = null;
   let exhaustSmokeParticles = [];
   let wheelUnits = [];
   let frontSteerPivots = [];
@@ -1392,26 +1393,31 @@ function buildM1070Truck(textures, ctx) {
 
   const endPanelGeo = trackGeo(new THREE.ShapeGeometry(endPanelShape));
 
+  const rearFlapHingeY = 0.72 + topY;
+  rearFlapPivot = new THREE.Group();
+  rearFlapPivot.position.set(0, rearFlapHingeY, -2.37);
+  cargoGroup.add(rearFlapPivot);
+
   const rearSquareFlap = new THREE.Mesh(endPanelGeo, matTarpCanvas);
-  rearSquareFlap.position.set(0, 0.72, -2.37);
+  rearSquareFlap.position.set(0, 0.72 - rearFlapHingeY, 0);
   rearSquareFlap.rotation.y = Math.PI;
   rearSquareFlap.castShadow = true;
-  cargoGroup.add(rearSquareFlap);
+  rearFlapPivot.add(rearSquareFlap);
 
   const rearWindowFrame = new THREE.Mesh(
     trackGeo(new THREE.BoxGeometry(0.54, 0.34, 0.03)),
     matChassisBlack
   );
-  rearWindowFrame.position.set(0, 1.34, -2.375);
-  cargoGroup.add(rearWindowFrame);
+  rearWindowFrame.position.set(0, 1.34 - rearFlapHingeY, -0.005);
+  rearFlapPivot.add(rearWindowFrame);
 
   const rearWindowGlass = new THREE.Mesh(
     trackGeo(new THREE.PlaneGeometry(0.46, 0.26)),
     matGlass
   );
-  rearWindowGlass.position.set(0, 1.34, -2.392);
+  rearWindowGlass.position.set(0, 1.34 - rearFlapHingeY, -0.022);
   rearWindowGlass.rotation.y = Math.PI;
-  cargoGroup.add(rearWindowGlass);
+  rearFlapPivot.add(rearWindowGlass);
 
   const frontSquareFlap = new THREE.Mesh(endPanelGeo, matTarpCanvas);
   frontSquareFlap.position.set(0, 0.72, 2.37);
@@ -1422,12 +1428,12 @@ function buildM1070Truck(textures, ctx) {
   const buckleGeo = trackGeo(new THREE.BoxGeometry(0.056, 0.045, 0.035));
   [-0.78, -0.35, 0.35, 0.78].forEach((xStrap) => {
     const strap = new THREE.Mesh(strapFlapGeo, matChassisBlack);
-    strap.position.set(xStrap, 1.22, -2.38);
-    cargoGroup.add(strap);
+    strap.position.set(xStrap, 1.22 - rearFlapHingeY, -0.01);
+    rearFlapPivot.add(strap);
 
     const buckle = new THREE.Mesh(buckleGeo, matGunmetal);
-    buckle.position.set(xStrap, 0.85, -2.385);
-    cargoGroup.add(buckle);
+    buckle.position.set(xStrap, 0.85 - rearFlapHingeY, -0.015);
+    rearFlapPivot.add(buckle);
   });
 
   const topMarkerGeo = trackGeo(new THREE.BoxGeometry(0.09, 0.045, 0.04));
@@ -1520,15 +1526,15 @@ function buildM1070Truck(textures, ctx) {
 // ----------------------------------------------------------------------------
 function createExhaustTexture() {
   if (typeof document === 'undefined') {
-    return createFallbackTexture([140, 145, 150, 140]);
+    return createFallbackTexture([90, 94, 100, 95]);
   }
   const smokeCanvas = document.createElement('canvas');
   smokeCanvas.width = 64;
   smokeCanvas.height = 64;
   const sCtx = smokeCanvas.getContext('2d');
   const grad = sCtx.createRadialGradient(32, 32, 4, 32, 32, 30);
-  grad.addColorStop(0, 'rgba(140, 145, 150, 0.55)');
-  grad.addColorStop(1, 'rgba(140, 145, 150, 0)');
+  grad.addColorStop(0, 'rgba(92, 96, 102, 0.32)');
+  grad.addColorStop(1, 'rgba(92, 96, 102, 0)');
   sCtx.fillStyle = grad;
   sCtx.fillRect(0, 0, 64, 64);
 
@@ -1537,13 +1543,13 @@ function createExhaustTexture() {
 
 function resetSmokeParticle(p) {
   p.position.set(1.36, 4.08, 0.28);
-  p.scale.set(0.5, 0.5, 0.5);
-  p.material.opacity = 0.28;
+  p.scale.set(0.45, 0.45, 0.45);
+  p.material.opacity = 0.18;
 }
 
 function initExhaustParticles() {
   const smokeTex = createExhaustTexture();
-  const smokeGeo = trackGeo(new THREE.PlaneGeometry(0.45, 0.45));
+  const smokeGeo = trackGeo(new THREE.PlaneGeometry(0.42, 0.42));
 
   for (let i = 0; i < 18; i++) {
     const mat = trackMat(
@@ -1551,18 +1557,29 @@ function initExhaustParticles() {
         map: smokeTex,
         transparent: true,
         depthWrite: false,
-        opacity: 0.25,
+        opacity: 0.18,
         side: THREE.DoubleSide,
       })
     );
     const p = new THREE.Mesh(smokeGeo, mat);
+    const life0 = i / 18;
+    const speedY = 1.1 + Math.random() * 0.5;
+    const speedZ = -0.7 - Math.random() * 0.4;
+    const driftX = (Math.random() - 0.5) * 0.25;
     p.userData = {
-      life: i / 18,
-      speedY: 1.1 + Math.random() * 0.5,
-      speedZ: -0.7 - Math.random() * 0.4,
-      driftX: (Math.random() - 0.5) * 0.25,
+      life: life0,
+      speedY,
+      speedZ,
+      driftX,
     };
-    resetSmokeParticle(p);
+    p.position.set(
+      1.36 + driftX * life0,
+      4.08 + speedY * life0,
+      0.28 + speedZ * life0
+    );
+    const s0 = 0.45 + life0 * 2.1;
+    p.scale.set(s0, s0, s0);
+    p.material.opacity = (1 - life0) * 0.18;
     root.add(p);
     exhaustSmokeParticles.push(p);
   }
@@ -1580,26 +1597,32 @@ function updateExhaustParticles(dt) {
       p.position.y += p.userData.speedY * dt;
       p.position.z += p.userData.speedZ * dt;
       p.position.x += p.userData.driftX * dt;
-      const s = 0.5 + t * 2.6;
+      const s = 0.45 + t * 2.1;
       p.scale.set(s, s, s);
-      p.material.opacity = (1 - t) * 0.25;
+      p.material.opacity = (1 - t) * 0.18;
     }
   }
 }
 
 // ----------------------------------------------------------------------------
-// 4. تحريك الباب الخلفي لأسفل ليكون سلم/جسر نزول سريع
+// 4. تحريك الباب الخلفي لأسفل ليكون سلم/جسر نزول سريع وفتح ستارة المقصورة
 // ----------------------------------------------------------------------------
 function updateTailgateRamp(elapsed) {
   if (!tailgatePivot) return;
+  let angle = 0;
   if (typeof manifest?.settings?.rampAngleRad === 'number') {
-    tailgatePivot.rotation.x = manifest.settings.rampAngleRad;
-    return;
+    angle = manifest.settings.rampAngleRad;
+  } else {
+    // دورة سلسة تنزل رأس الباب للأسفل نحو مستوى الأرض (~2.15 rad) لتشكيل سلم/جسر نزول سريع
+    const cycle = 0.5 - 0.5 * Math.cos(elapsed * 1.15);
+    const eased = cycle * cycle * (3 - 2 * cycle);
+    angle = eased * 2.15;
   }
-  // دورة سلسة تنزل رأس الباب للأسفل نحو مستوى الأرض (~2.15 rad) لتشكيل سلم/جسر نزول سريع
-  const cycle = 0.5 - 0.5 * Math.cos(elapsed * 1.15);
-  const eased = cycle * cycle * (3 - 2 * cycle);
-  tailgatePivot.rotation.x = eased * 2.15;
+  tailgatePivot.rotation.x = angle;
+  if (rearFlapPivot) {
+    const openFrac = Math.min(1, Math.abs(angle) / 2.15);
+    rearFlapPivot.rotation.x = openFrac * 2.05;
+  }
 }
 
 function applyKinematicSettings(env) {
@@ -1647,6 +1670,7 @@ function applyKinematicSettings(env) {
       matHeadlightRef = null;
       matRedTailRef = null;
       tailgatePivot = null;
+      rearFlapPivot = null;
       truckGroup = null;
       totalElapsed = 0;
 
@@ -1709,6 +1733,7 @@ function applyKinematicSettings(env) {
       matHeadlightRef = null;
       matRedTailRef = null;
       tailgatePivot = null;
+      rearFlapPivot = null;
       truckGroup = null;
       totalElapsed = 0;
       tracker.disposeAll();
