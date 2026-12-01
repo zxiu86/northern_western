@@ -33,6 +33,21 @@ import { ScreenWakeLockManager } from './rendering/WakeLockManager';
 import type { SerializedEncodedChunk } from './rendering/workers/renderEncode.worker';
 import { WorldUI } from './ui/WorldUI';
 import { WorldPerformanceMetrics, WorldScene } from './world/WorldScene';
+import {
+  LiveAnimationPlayerState,
+  LivePlayerCameraMode,
+  LivePlayerLightingMode,
+  createInitialLivePlayerState,
+  restartLivePlayer,
+  seekLivePlayer,
+  selectLivePlayerTarget,
+  setLivePlaybackSpeed,
+  setLivePlayerCameraMode,
+  setLivePlayerLightingMode,
+  setLivePlayerLoop,
+  stopLivePlayer,
+  toggleLivePlayPause,
+} from './elements/shared/LiveAnimationPlayer';
 
 export default function App() {
   const mountRef = useRef<HTMLDivElement | null>(null);
@@ -84,6 +99,11 @@ export default function App() {
     maxTextureSize: 2048,
     antialiasActive: true,
   });
+  const [livePlayer, setLivePlayer] = useState<LiveAnimationPlayerState>(() =>
+    createInitialLivePlayerState()
+  );
+  const livePlayerRef = useRef<LiveAnimationPlayerState>(livePlayer);
+  livePlayerRef.current = livePlayer;
 
   useEffect(() => {
     const store = configStoreRef.current!;
@@ -202,6 +222,10 @@ export default function App() {
         initialConfig,
         onSelectElement: (id) => setSelectedElementId(id),
         onMetrics: (m) => setMetrics(m),
+        onLivePlayerUpdate: (nextLive) => {
+          livePlayerRef.current = nextLive;
+          setLivePlayer(nextLive);
+        },
       });
       sceneRef.current = worldScene;
       setMetrics((prev) => ({
@@ -525,6 +549,78 @@ export default function App() {
     []
   );
 
+  const applyLivePlayerUpdate = useCallback(
+    (updater: (prev: LiveAnimationPlayerState) => LiveAnimationPlayerState) => {
+      const next = updater(livePlayerRef.current);
+      livePlayerRef.current = next;
+      setLivePlayer(next);
+      sceneRef.current?.setLivePlayerState(next);
+    },
+    []
+  );
+
+  const handleSelectLiveTarget = useCallback(
+    (
+      target: {
+        id: string;
+        name: string;
+        isCameraDirector: boolean;
+        durationSeconds: number;
+      },
+      autoPlay = false
+    ) => {
+      applyLivePlayerUpdate((prev) => selectLivePlayerTarget(prev, target, autoPlay));
+    },
+    [applyLivePlayerUpdate]
+  );
+
+  const handleToggleLivePlayPause = useCallback(() => {
+    applyLivePlayerUpdate((prev) => toggleLivePlayPause(prev));
+  }, [applyLivePlayerUpdate]);
+
+  const handleSeekLivePlayer = useCallback(
+    (timeSeconds: number) => {
+      applyLivePlayerUpdate((prev) => seekLivePlayer(prev, timeSeconds));
+    },
+    [applyLivePlayerUpdate]
+  );
+
+  const handleRestartLivePlayer = useCallback(() => {
+    applyLivePlayerUpdate((prev) => restartLivePlayer(prev));
+  }, [applyLivePlayerUpdate]);
+
+  const handleStopLivePlayer = useCallback(() => {
+    applyLivePlayerUpdate((prev) => stopLivePlayer(prev));
+  }, [applyLivePlayerUpdate]);
+
+  const handleChangeLiveSpeed = useCallback(
+    (speed: number) => {
+      applyLivePlayerUpdate((prev) => setLivePlaybackSpeed(prev, speed));
+    },
+    [applyLivePlayerUpdate]
+  );
+
+  const handleToggleLiveLoop = useCallback(
+    (loop: boolean) => {
+      applyLivePlayerUpdate((prev) => setLivePlayerLoop(prev, loop));
+    },
+    [applyLivePlayerUpdate]
+  );
+
+  const handleChangeLiveCameraMode = useCallback(
+    (mode: LivePlayerCameraMode) => {
+      applyLivePlayerUpdate((prev) => setLivePlayerCameraMode(prev, mode));
+    },
+    [applyLivePlayerUpdate]
+  );
+
+  const handleChangeLiveLightingMode = useCallback(
+    (mode: LivePlayerLightingMode) => {
+      applyLivePlayerUpdate((prev) => setLivePlayerLightingMode(prev, mode));
+    },
+    [applyLivePlayerUpdate]
+  );
+
   return (
     <main className="relative w-full h-full overflow-hidden bg-slate-950">
       {/* Dedicated isolated WebGL canvas container */}
@@ -593,6 +689,16 @@ export default function App() {
         onRemoveRender={handleRemoveRender}
         onClearFinishedRenders={handleClearFinishedRenders}
         isRenderPaused={isRenderPaused}
+        livePlayer={livePlayer}
+        onSelectLiveTarget={handleSelectLiveTarget}
+        onToggleLivePlayPause={handleToggleLivePlayPause}
+        onSeekLivePlayer={handleSeekLivePlayer}
+        onRestartLivePlayer={handleRestartLivePlayer}
+        onStopLivePlayer={handleStopLivePlayer}
+        onChangeLiveSpeed={handleChangeLiveSpeed}
+        onToggleLiveLoop={handleToggleLiveLoop}
+        onChangeLiveCameraMode={handleChangeLiveCameraMode}
+        onChangeLiveLightingMode={handleChangeLiveLightingMode}
       />
     </main>
   );

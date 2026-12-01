@@ -278,15 +278,14 @@ export class CinematicTourSpline {
       y: northMarket.elevation,
       z: -210,
     };
-    const cafesSpot = pickDistrictLandmark(elements, 'south-cafes', ['cafe', 'lantern-fountain']) ?? {
+    const cafesSpot = pickDistrictLandmark(elements, 'south-cafes', ['cafe', 'shop']) ?? {
       x: 520,
       y: southCafes.elevation,
       z: 270,
     };
     const palmsSpot = pickDistrictLandmark(elements, 'south-palms', [
-      'courtyard-fountain',
-      'lantern-pavilion',
       'tree',
+      'house',
     ]) ?? {
       x: -165,
       y: southPalms.elevation,

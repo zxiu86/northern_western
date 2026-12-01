@@ -42,6 +42,7 @@ async function loadDiskElementsForNodeTest(): Promise<Record<string, unknown>> {
 
 test('Assist auto-discovers all TS and JS elements from src/elements/ and bootstraps without duplicates', async () => {
   const diskModules = await loadDiskElementsForNodeTest();
+  const discovery = processDiscoveredModules(diskModules);
   const receipts = Assist.bootstrapWorld(diskModules);
 
   assert.ok(receipts.length >= 21);
@@ -50,17 +51,33 @@ test('Assist auto-discovers all TS and JS elements from src/elements/ and bootst
     true
   );
 
-  // Both TS and JS plugins are in the discovered catalog (experimental lantern-fountain permanently removed)
+  // Disabled military vehicle subfolders remain on disk with code intact but never spawn
+  const disabledTypes = ['destroyed-humvee', 'm1070-hets', 'm1a2-abrams', 'm777-howitzer', 'stryker-dragoon'];
+  for (const disabledType of disabledTypes) {
+    assert.ok(
+      discovery.modules.some((m) => m.type === disabledType && m.status === 'DISABLED'),
+      `Expected ${disabledType} module to be discovered with status DISABLED`
+    );
+  }
+
+  // Active TS plugins are in the discovered catalog; experimental & disabled plugins are absent
   const catalog = Assist.getCatalog();
   assert.ok(catalog.some((c) => c.type === 'cafe' && c.language === 'ts'));
-  assert.ok(catalog.some((c) => c.type === 'courtyard-fountain' && c.language === 'js'));
-  assert.ok(catalog.some((c) => c.type === 'lantern-pavilion' && c.language === 'ts'));
+  assert.ok(catalog.some((c) => c.type === 'house' && c.language === 'ts'));
   assert.equal(catalog.some((c) => c.type === 'lantern-fountain'), false);
+  assert.equal(catalog.some((c) => c.type === 'courtyard-fountain'), false);
+  assert.equal(catalog.some((c) => c.type === 'lantern-pavilion'), false);
+  for (const disabledType of disabledTypes) {
+    assert.equal(catalog.some((c) => c.type === disabledType), false);
+  }
 
   const activeElements = WorldAPI.listElements();
   const countAfterBootstrap = activeElements.length;
   assert.ok(countAfterBootstrap >= 21);
-  assert.equal(activeElements.some((e) => e.id === 'lantern-fountain-south-01' || e.type === 'lantern-fountain'), false);
+  assert.equal(
+    activeElements.some((e) => disabledTypes.includes(e.type) || e.type === 'courtyard-fountain' || e.type === 'lantern-pavilion'),
+    false
+  );
 
   // Re-syncing followers must not create duplicate houses
   const resync = Assist.syncFollowers();
@@ -156,33 +173,33 @@ test('Assist manages submit, disable, enable, replace, remove, and bridge reject
   const countBefore = WorldAPI.listElements().length;
 
   const customReceipt = Assist.submitElement({
-    id: 'assist-test-pavilion-99',
-    type: 'lantern-pavilion',
-    name: 'Test Pavilion',
+    id: 'assist-test-cafe-99',
+    type: 'cafe',
+    name: 'Test Terrace Cafe',
     region: 'north',
     neighborhood: 'north-castle',
   });
   assert.equal(customReceipt.accepted, true);
-  assert.equal(Assist.getElementState('assist-test-pavilion-99'), 'ACTIVE');
+  assert.equal(Assist.getElementState('assist-test-cafe-99'), 'ACTIVE');
   assert.equal(WorldAPI.listElements().length, countBefore + 1);
 
   // Disable via Assist
-  assert.equal(Assist.disableElement('assist-test-pavilion-99'), true);
-  assert.equal(Assist.getElementState('assist-test-pavilion-99'), 'DISABLED');
+  assert.equal(Assist.disableElement('assist-test-cafe-99'), true);
+  assert.equal(Assist.getElementState('assist-test-cafe-99'), 'DISABLED');
 
   // Enable via Assist
-  assert.equal(Assist.enableElement('assist-test-pavilion-99'), true);
-  assert.equal(Assist.getElementState('assist-test-pavilion-99'), 'ACTIVE');
+  assert.equal(Assist.enableElement('assist-test-cafe-99'), true);
+  assert.equal(Assist.getElementState('assist-test-cafe-99'), 'ACTIVE');
 
   // Replace via Assist
-  const replaced = Assist.replaceElement('assist-test-pavilion-99', {
+  const replaced = Assist.replaceElement('assist-test-cafe-99', {
     type: 'shop',
     name: 'Replaced Market Stall',
     region: 'north',
     neighborhood: 'north-castle',
   });
   assert.equal(replaced.accepted, true);
-  assert.equal(WorldAPI.getElementStatus('assist-test-pavilion-99').data?.name, 'Replaced Market Stall');
+  assert.equal(WorldAPI.getElementStatus('assist-test-cafe-99').data?.name, 'Replaced Market Stall');
 
   // Bridge rejection
   const bridgeReject = Assist.testBridgePlacementRejection();
@@ -191,8 +208,8 @@ test('Assist manages submit, disable, enable, replace, remove, and bridge reject
   assert.match(bridgeReject.error?.reason ?? '', /Protected infrastructure violation/i);
 
   // Remove via Assist
-  assert.equal(Assist.removeElement('assist-test-pavilion-99'), true);
-  assert.equal(Assist.getElementState('assist-test-pavilion-99'), undefined);
+  assert.equal(Assist.removeElement('assist-test-cafe-99'), true);
+  assert.equal(Assist.getElementState('assist-test-cafe-99'), undefined);
   assert.equal(WorldAPI.listElements().length, countBefore);
 });
 

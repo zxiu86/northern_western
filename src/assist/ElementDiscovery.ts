@@ -59,7 +59,7 @@ export interface DiscoveredModuleRecord {
   language: 'ts' | 'js';
   type?: string;
   elementId?: string;
-  status: Extract<LifecycleStage, 'DISCOVERED' | 'LOADED' | 'READY' | 'FAILED'>;
+  status: Extract<LifecycleStage, 'DISCOVERED' | 'LOADED' | 'READY' | 'DISABLED' | 'FAILED'>;
   descriptor?: DiscoveredPluginDescriptor;
   error?: DiscoveryIssue;
 }
@@ -271,6 +271,18 @@ export function processDiscoveredModules(
         };
         issues.push(issue);
         modules.push({ modulePath, filename, language, status: 'FAILED', error: issue });
+        continue;
+      }
+
+      if (def.disabled) {
+        modules.push({
+          modulePath,
+          filename,
+          language,
+          type: rawType,
+          elementId: def.id,
+          status: 'DISABLED',
+        });
         continue;
       }
 

@@ -51,6 +51,7 @@ export class WorldManager {
   private readonly alwaysActiveIds = new Set<string>();
   private readonly envReactiveIds = new Set<string>();
   private readonly visibleAnimatedIds = new Set<string>();
+  private readonly livePlayerManagedIds = new Set<string>();
   private readonly touchedVisibleIds = new Set<string>();
   private readonly scratchCandidates: string[] = [];
   private readonly scratchEnv: EnvironmentUpdateState = {
@@ -174,12 +175,70 @@ export class WorldManager {
     }
   }
 
+  public setLivePlayerManaged(elementId: string | null, managed: boolean): void {
+    if (!managed) {
+      if (elementId === null) {
+        this.livePlayerManagedIds.clear();
+      } else {
+        this.livePlayerManagedIds.delete(elementId);
+      }
+      return;
+    }
+    this.livePlayerManagedIds.clear();
+    if (elementId) {
+      this.livePlayerManagedIds.add(elementId);
+    }
+  }
+
+  public evaluateElementAt(
+    elementId: string,
+    timeSeconds: number,
+    env: EnvironmentUpdateState,
+    cameraPos?: { x: number; y: number; z: number }
+  ): boolean {
+    const rec = this.registry.get(elementId);
+    if (!rec || !rec.active || rec.stage !== 'ACTIVE') return false;
+
+    const dist = cameraPos
+      ? Math.hypot(rec.placement.position.x - cameraPos.x, rec.placement.position.z - cameraPos.z)
+      : 0;
+
+    this.scratchEnv.isNight = env.isNight;
+    this.scratchEnv.nightFactor = env.nightFactor;
+    this.scratchEnv.cameraDistance = dist;
+    rec.anim.lastNightFactor = env.nightFactor;
+
+    try {
+      if (typeof rec.instance.evaluateAt === 'function') {
+        rec.instance.evaluateAt(timeSeconds, this.scratchEnv);
+        return true;
+      }
+      if (typeof rec.instance.update === 'function') {
+        rec.instance.update(1 / 60, timeSeconds, this.scratchEnv);
+        return true;
+      }
+      return false;
+    } catch (err) {
+      this.errors.fromUnknown(err, {
+        elementId: rec.manifest.id,
+        filename: rec.manifest.metadata?.filename,
+        module: `Element:${rec.manifest.type}`,
+        stage: 'Update',
+        category: 'Update error',
+        severity: 'warning',
+        fallbackReason: 'Live Player element evaluation threw an exception; isolated.',
+      });
+      return false;
+    }
+  }
+
   private removeFromScheduling(elementId: string): void {
     this.spatialGrid.remove(elementId);
     this.animatedIds.delete(elementId);
     this.alwaysActiveIds.delete(elementId);
     this.envReactiveIds.delete(elementId);
     this.visibleAnimatedIds.delete(elementId);
+    this.livePlayerManagedIds.delete(elementId);
   }
 
   public setHighlighted(elementId: string | null): void {
@@ -218,6 +277,7 @@ export class WorldManager {
 
     // 1. Always-active animations (never culled or spatially dropped, e.g., CinematicCamera)
     for (const id of this.alwaysActiveIds) {
+      if (this.livePlayerManagedIds.has(id)) continue;
       const rec = this.registry.get(id);
       if (!rec || !rec.active || rec.stage !== 'ACTIVE' || !rec.instance.update) continue;
 
@@ -249,6 +309,10 @@ export class WorldManager {
       let spatialProcessed = 0;
       for (let i = 0; i < this.scratchCandidates.length; i++) {
         const id = this.scratchCandidates[i];
+        if (this.livePlayerManagedIds.has(id)) {
+          spatialProcessed += 1;
+          continue;
+        }
         const rec = this.registry.get(id);
         if (!rec || !rec.active || rec.stage !== 'ACTIVE' || !rec.instance.update) continue;
         spatialProcessed += 1;

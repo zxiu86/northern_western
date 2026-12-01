@@ -17,6 +17,7 @@ import {
 } from './RoadNetwork';
 import { createCanvas2D, getCanvas2DContext } from './canvasUtils';
 import { mergeStaticMeshesByMaterial } from '../elements/shared/materialUtils';
+import { computeRoadLampPlacements } from './RoadFurniturePlanner';
 
 export { RoadNetwork, findShortestPointPath, getNearestPoint, getRoadPoints };
 export type { RoadPoint };
@@ -566,6 +567,96 @@ export function createRoads(maxAnisotropy: number): RoadsBuildResult {
     zoneGroup.add(mesh);
   }
   group.add(zoneGroup);
+  // 5. Instanced Roadside Streetlamps across arterial & secondary corridors (3 draw calls total)
+  const lampPoleMat = new THREE.MeshStandardMaterial({
+    color: '#2c333d',
+    roughness: 0.55,
+    metalness: 0.45,
+    envMapIntensity: 0.35,
+  });
+  const lampGlowMat = new THREE.MeshStandardMaterial({
+    color: '#fef3c7',
+    emissive: '#f59e0b',
+    emissiveIntensity: 0.15,
+    roughness: 0.25,
+    metalness: 0.05,
+  });
+  mats.push(lampPoleMat, lampGlowMat);
+
+  const checkpointExcludes = Core.geography.getAllCheckpointSlots().map((cp) => ({
+    x: cp.x,
+    z: cp.z,
+    radius: 8,
+  }));
+  const lampPlacements = computeRoadLampPlacements({
+    excludeCircles: checkpointExcludes,
+    getGroundHeight: (x, z) => Core.geography.getGroundHeightAt(x, z),
+  });
+
+  const instancedLampMeshes: THREE.InstancedMesh[] = [];
+  if (lampPlacements.length > 0) {
+    const poleHeight = 5.2;
+    const poleGeo = new THREE.CylinderGeometry(0.11, 0.16, poleHeight, 6);
+    const armGeo = new THREE.BoxGeometry(1.2, 0.09, 0.11);
+    const lanternGeo = new THREE.BoxGeometry(0.46, 0.16, 0.24);
+    geos.push(poleGeo, armGeo, lanternGeo);
+
+    const poleInst = new THREE.InstancedMesh(poleGeo, lampPoleMat, lampPlacements.length);
+    const armInst = new THREE.InstancedMesh(armGeo, lampPoleMat, lampPlacements.length);
+    const lanternInst = new THREE.InstancedMesh(lanternGeo, lampGlowMat, lampPlacements.length);
+    poleInst.name = 'world-road-lamp-poles';
+    armInst.name = 'world-road-lamp-arms';
+    lanternInst.name = 'world-road-lamp-luminaires';
+
+    // Thin poles skip shadow casting to keep directional shadow-map pass fast
+    poleInst.castShadow = false;
+    poleInst.receiveShadow = true;
+    armInst.castShadow = false;
+    armInst.receiveShadow = false;
+    lanternInst.castShadow = false;
+    lanternInst.receiveShadow = false;
+
+    const dummy = new THREE.Object3D();
+    for (let i = 0; i < lampPlacements.length; i++) {
+      const lp = lampPlacements[i];
+      const cosR = Math.cos(lp.rotY);
+      const sinR = Math.sin(lp.rotY);
+
+      dummy.position.set(lp.x, lp.y + poleHeight * 0.5, lp.z);
+      dummy.rotation.set(0, lp.rotY, 0);
+      dummy.scale.setScalar(1);
+      dummy.updateMatrix();
+      poleInst.setMatrixAt(i, dummy.matrix);
+
+      // Local +X offset rotated around Y maps (+dx, 0, 0) -> (dx * cosR, 0, -dx * sinR)
+      const armOffset = 0.55;
+      dummy.position.set(lp.x + armOffset * cosR, lp.y + poleHeight - 0.12, lp.z - armOffset * sinR);
+      dummy.rotation.set(0, lp.rotY, 0);
+      dummy.updateMatrix();
+      armInst.setMatrixAt(i, dummy.matrix);
+
+      const lanternOffset = 1.02;
+      dummy.position.set(
+        lp.x + lanternOffset * cosR,
+        lp.y + poleHeight - 0.22,
+        lp.z - lanternOffset * sinR
+      );
+      dummy.rotation.set(0, lp.rotY, 0);
+      dummy.updateMatrix();
+      lanternInst.setMatrixAt(i, dummy.matrix);
+    }
+
+    poleInst.instanceMatrix.needsUpdate = true;
+    armInst.instanceMatrix.needsUpdate = true;
+    lanternInst.instanceMatrix.needsUpdate = true;
+    poleInst.computeBoundingSphere();
+    armInst.computeBoundingSphere();
+    lanternInst.computeBoundingSphere();
+
+    group.add(poleInst, armInst, lanternInst);
+    instancedLampMeshes.push(poleInst, armInst, lanternInst);
+  }
+
   group.traverse((obj) => {
     obj.matrixAutoUpdate = false;
     obj.updateMatrix();
@@ -591,11 +682,17 @@ export function createRoads(maxAnisotropy: number): RoadsBuildResult {
     setShowProtectedZones: (visible: boolean) => {
       zoneGroup.visible = visible;
     },
-    updateNight: (_nightFactor: number) => {},
+    updateNight: (nightFactor: number) => {
+      const nextEmissive = 0.12 + Math.max(0, Math.min(1, nightFactor)) * 2.25;
+      if (Math.abs(lampGlowMat.emissiveIntensity - nextEmissive) > 0.005) {
+        lampGlowMat.emissiveIntensity = nextEmissive;
+      }
+    },
     dispose: () => {
       arterialTex.dispose();
       secondaryTex.dispose();
       localTex.dispose();
+      instancedLampMeshes.forEach((inst) => inst.dispose());
       group.traverse((obj) => {
         if ((obj as THREE.Mesh).geometry) {
           (obj as THREE.Mesh).geometry.dispose();

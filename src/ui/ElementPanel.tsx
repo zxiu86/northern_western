@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Clapperboard, Crosshair, PauseCircle, PlayCircle, Search, Trash2 } from 'lucide-react';
+import { Clapperboard, Crosshair, PauseCircle, Play, PlayCircle, Search, Trash2 } from 'lucide-react';
 import { ElementSummary, NeighborhoodInfo, RegionId } from '../api/APIContract';
 
 interface ElementPanelProps {
@@ -8,6 +8,7 @@ interface ElementPanelProps {
   selectedElementId: string | null;
   onSelectElement: (element: ElementSummary) => void;
   onFocusElement: (element: ElementSummary) => void;
+  onPlayLiveAnimation?: (element: ElementSummary) => void;
   onExportAnimation?: (element: ElementSummary) => void;
   onDisableElement: (elementId: string) => void;
   onEnableElement: (elementId: string) => void;
@@ -20,6 +21,7 @@ export const ElementPanel: React.FC<ElementPanelProps> = ({
   selectedElementId,
   onSelectElement,
   onFocusElement,
+  onPlayLiveAnimation,
   onExportAnimation,
   onDisableElement,
   onEnableElement,
@@ -144,6 +146,19 @@ export const ElementPanel: React.FC<ElementPanelProps> = ({
                 </button>
 
                 <div className="flex items-center gap-1.5 shrink-0">
+                  {onPlayLiveAnimation &&
+                    el.active &&
+                    (el.animation?.hasAnimation === true || el.interaction?.isCameraDirector === true) && (
+                      <button
+                        type="button"
+                        onClick={() => onPlayLiveAnimation(el)}
+                        aria-label={`Play live animation for ${el.name}`}
+                        className="h-9 px-2.5 rounded-md bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-sky-200 text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
+                      >
+                        <Play className="w-3.5 h-3.5" />
+                        Play Live
+                      </button>
+                    )}
                   {onExportAnimation &&
                     el.active &&
                     (el.animation?.hasAnimation === true || el.interaction?.isCameraDirector === true) && (

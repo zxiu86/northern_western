@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import {
   ElementResourceTracker,
   enableCastReceiveShadows,
-} from './shared/materialUtils';
+} from '../shared/materialUtils';
 
 function createFallbackTexture(hexColor) {
   const data = new Uint8Array([
@@ -49,7 +49,7 @@ function createCarcTexture(tracker, baseHex, variance) {
   const tex = new THREE.CanvasTexture(c);
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(2, 2);
-  tex.encoding = THREE.sRGBEncoding;
+  tex.colorSpace = THREE.SRGBColorSpace;
   return tracker.trackTex(tex);
 }
 
@@ -80,7 +80,7 @@ function createGrilleTexture(tracker) {
   const tex = new THREE.CanvasTexture(c);
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(3, 3);
-  tex.encoding = THREE.sRGBEncoding;
+  tex.colorSpace = THREE.SRGBColorSpace;
   return tracker.trackTex(tex);
 }
 
@@ -108,7 +108,7 @@ function createTireSidewallTexture(tracker) {
     ctx.stroke();
   }
   const tex = new THREE.CanvasTexture(c);
-  tex.encoding = THREE.sRGBEncoding;
+  tex.colorSpace = THREE.SRGBColorSpace;
   return tracker.trackTex(tex);
 }
 
@@ -1583,6 +1583,8 @@ const strykerDragoonDefinition = {
   description:
     '8x8 armored infantry carrier with Kongsberg MCT-30 turret and 30mm autocannon.',
   role: 'urban',
+  disabled: true,
+  autoSpawn: false,
   defaultVariant: 'standard',
   variants: ['standard'],
   defaultFootprint: { width: 3.2, depth: 7.4 },

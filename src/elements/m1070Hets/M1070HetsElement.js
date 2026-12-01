@@ -9,7 +9,7 @@ import * as THREE from 'three';
 import {
   ElementResourceTracker,
   enableCastReceiveShadows,
-} from './shared/materialUtils';
+} from '../shared/materialUtils';
 
 export function createM1070HetsElement(manifest) {
   let tracker = new ElementResourceTracker();
@@ -553,6 +553,8 @@ function buildM1070Truck(textures, ctx) {
     dummyMatrix.setPosition(pos);
     instancedBolts.setMatrixAt(idx, dummyMatrix);
   });
+  instancedBolts.instanceMatrix.needsUpdate = true;
+  instancedBolts.computeBoundingSphere();
   truckGroup.add(instancedBolts);
 
   // ------------------------------------------------------------------------
@@ -1751,6 +1753,8 @@ export default {
   role: 'urban',
   region: 'north',
   neighborhood: 'north-castle',
+  disabled: true,
+  autoSpawn: false,
   defaultFootprint: { width: 3.6, depth: 10.5 },
   animation: {
     hasAnimation: true,

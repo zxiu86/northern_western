@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import {
   ElementResourceTracker,
   enableCastReceiveShadows,
-} from './shared/materialUtils';
+} from '../shared/materialUtils';
 
 function createFallbackTexture(hexColor) {
   const data = new Uint8Array([
@@ -51,7 +51,7 @@ function createCarcTexture(tracker, baseHex, variance) {
   const tex = new THREE.CanvasTexture(c);
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(2, 2);
-  tex.encoding = THREE.sRGBEncoding;
+  tex.colorSpace = THREE.SRGBColorSpace;
   return tracker.trackTex(tex);
 }
 
@@ -110,7 +110,7 @@ function createGrilleTexture(tracker) {
   const tex = new THREE.CanvasTexture(c);
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(3, 3);
-  tex.encoding = THREE.sRGBEncoding;
+  tex.colorSpace = THREE.SRGBColorSpace;
   return tracker.trackTex(tex);
 }
 
@@ -1620,6 +1620,8 @@ const m1a2AbramsDefinition = {
   description:
     'Main battle tank with composite wedge turret, 120mm M256 smoothbore cannon, tracks, and firing VFX.',
   role: 'urban',
+  disabled: true,
+  autoSpawn: false,
   defaultVariant: 'standard',
   variants: ['standard'],
   defaultFootprint: { width: 3.8, depth: 8.2 },

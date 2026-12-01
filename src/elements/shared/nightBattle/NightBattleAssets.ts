@@ -3,9 +3,9 @@ import { ElementContext } from '../../../api/APIContract';
 import { createCanvas2D, getCanvas2DContext } from '../../../world/canvasUtils';
 import { ElementResourceTracker, enableCastReceiveShadows } from '../materialUtils';
 import { NightInfantryPoseState, NightVehicleKind, NightVehiclePoseState } from './NightBattleTimeline';
-import { createM1a2AbramsElement } from '../../M1a2AbramsElement.js';
-import { createStrykerDragoonElement } from '../../StrykerDragoonElement.js';
-import { createM777HowitzerElement } from '../../M777HowitzerElement.js';
+import { createM1a2AbramsElement } from '../../m1a2Abrams/M1a2AbramsElement.js';
+import { createStrykerDragoonElement } from '../../strykerDragoon/StrykerDragoonElement.js';
+import { createM777HowitzerElement } from '../../m777Howitzer/M777HowitzerElement.js';
 
 interface RealElementManifest {
   id: string;

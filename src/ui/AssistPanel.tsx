@@ -37,7 +37,9 @@ export const AssistPanel: React.FC<AssistPanelProps> = ({
   const [name, setName] = useState('Riverside Brew');
   const [region, setRegion] = useState<RegionId>('south');
   const [neighborhood, setNeighborhood] = useState<NeighborhoodId>('south-cafes');
-  const [size, setSize] = useState<'small' | 'medium' | 'large'>('medium');
+  const [size, setSize] = useState<'small' | 'medium' | 'large' | 'custom'>('medium');
+  const [customWidth, setCustomWidth] = useState<number>(25);
+  const [customDepth, setCustomDepth] = useState<number>(25);
   const [color, setColor] = useState('#d8b48a');
 
   const [followerName, setFollowerName] = useState('');
@@ -68,7 +70,14 @@ export const AssistPanel: React.FC<AssistPanelProps> = ({
       region,
       neighborhood,
       variant: selectedDescriptor?.defaultVariant,
-      size,
+      size: size === 'custom' ? 'large' : size,
+      footprint:
+        size === 'custom'
+          ? {
+              width: Math.max(0.5, Number(customWidth) || 25),
+              depth: Math.max(0.5, Number(customDepth) || 25),
+            }
+          : undefined,
       color,
       accentColor: selectedDescriptor?.defaultAccentColor,
     });
@@ -169,13 +178,17 @@ export const AssistPanel: React.FC<AssistPanelProps> = ({
               <label className="flex flex-col gap-1 text-xs text-slate-400 flex-1">
                 Size
                 <select
+                  data-testid="assist-size-select"
                   value={size}
-                  onChange={(e) => setSize(e.target.value as 'small' | 'medium' | 'large')}
+                  onChange={(e) =>
+                    setSize(e.target.value as 'small' | 'medium' | 'large' | 'custom')
+                  }
                   className="h-9 px-2 rounded-md bg-slate-900 border border-slate-700 text-slate-100 text-xs focus:outline-none focus:border-amber-500"
                 >
                   <option value="small">Small</option>
                   <option value="medium">Medium</option>
                   <option value="large">Large</option>
+                  <option value="custom">Custom (No Limit)</option>
                 </select>
               </label>
 
@@ -191,6 +204,35 @@ export const AssistPanel: React.FC<AssistPanelProps> = ({
               </label>
             </div>
           </div>
+
+          {size === 'custom' && (
+            <div className="grid grid-cols-2 gap-2">
+              <label className="flex flex-col gap-1 text-xs text-slate-400">
+                Width (m)
+                <input
+                  data-testid="assist-custom-width"
+                  type="number"
+                  min={0.5}
+                  step={1}
+                  value={customWidth}
+                  onChange={(e) => setCustomWidth(Math.max(0.5, Number(e.target.value) || 1))}
+                  className="h-9 px-2.5 rounded-md bg-slate-900 border border-slate-700 text-slate-100 text-xs font-mono-tabular focus:outline-none focus:border-amber-500"
+                />
+              </label>
+              <label className="flex flex-col gap-1 text-xs text-slate-400">
+                Depth (m)
+                <input
+                  data-testid="assist-custom-depth"
+                  type="number"
+                  min={0.5}
+                  step={1}
+                  value={customDepth}
+                  onChange={(e) => setCustomDepth(Math.max(0.5, Number(e.target.value) || 1))}
+                  className="h-9 px-2.5 rounded-md bg-slate-900 border border-slate-700 text-slate-100 text-xs font-mono-tabular focus:outline-none focus:border-amber-500"
+                />
+              </label>
+            </div>
+          )}
 
           <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
             <div className="flex flex-wrap items-center gap-2">

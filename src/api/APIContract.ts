@@ -273,6 +273,7 @@ export interface ElementModuleDefinition {
   accentColor?: string;
   defaultAccentColor?: string;
   size?: 'small' | 'medium' | 'large';
+  disabled?: boolean;
   autoSpawn?: boolean;
   requestedZone?: string;
   requestedCoordinates?: { x: number; z: number };

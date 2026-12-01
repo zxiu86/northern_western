@@ -9,7 +9,7 @@ import * as THREE from 'three';
 import {
   ElementResourceTracker,
   enableCastReceiveShadows,
-} from './shared/materialUtils';
+} from '../shared/materialUtils';
 
 export function createM777HowitzerElement(manifest) {
   let tracker = new ElementResourceTracker();
@@ -1543,6 +1543,8 @@ export default {
   role: 'urban',
   region: 'north',
   neighborhood: 'north-castle',
+  disabled: true,
+  autoSpawn: false,
   defaultFootprint: { width: 5.2, depth: 8.8 },
   animation: {
     hasAnimation: true,

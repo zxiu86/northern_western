@@ -330,70 +330,6 @@ export function createRiver(
     group.add(wall, promenade);
   }
 
-  // 3. Harbor Pier & Moored Boats on South Port quay (X = -615, clear of West Bridge at X = -460)
-  const pierX = -615;
-  const pierWaterZ = getRiverCenterZ(pierX) + getRiverHalfWidth(pierX) - 1.5;
-
-  const woodMat = new THREE.MeshStandardMaterial({ color: '#614128', roughness: 0.78 });
-  const hullMat = new THREE.MeshStandardMaterial({ color: '#7f3528', roughness: 0.68 });
-  const sailMat = new THREE.MeshStandardMaterial({ color: '#ece7dd', roughness: 0.8 });
-  mats.push(woodMat, hullMat, sailMat);
-
-  const pierGeo = new THREE.BoxGeometry(14, 0.3, 7);
-  const pilingGeo = new THREE.CylinderGeometry(0.24, 0.28, 2.8, 7);
-  geos.push(pierGeo, pilingGeo);
-
-  const pier = new THREE.Mesh(pierGeo, woodMat);
-  pier.position.set(pierX, 0.55, pierWaterZ + 2.2);
-  pier.castShadow = true;
-  pier.receiveShadow = true;
-  pier.matrixAutoUpdate = false;
-  pier.updateMatrix();
-  group.add(pier);
-
-  const pilingInst = new THREE.InstancedMesh(pilingGeo, woodMat, 6);
-  const pilingDummy = new THREE.Object3D();
-  let pIdx = 0;
-  for (const px of [pierX - 5.5, pierX, pierX + 5.5]) {
-    for (const pz of [pierWaterZ - 0.5, pierWaterZ + 4.5]) {
-      pilingDummy.position.set(px, -0.45, pz);
-      pilingDummy.updateMatrix();
-      pilingInst.setMatrixAt(pIdx++, pilingDummy.matrix);
-    }
-  }
-  pilingInst.instanceMatrix.needsUpdate = true;
-  pilingInst.computeBoundingSphere();
-  pilingInst.matrixAutoUpdate = false;
-  pilingInst.updateMatrix();
-  group.add(pilingInst);
-
-  const boats: Array<{ group: THREE.Group; baseY: number; phase: number }> = [];
-  const hullGeo = new THREE.BoxGeometry(4.6, 0.85, 1.8);
-  const mastGeo = new THREE.CylinderGeometry(0.06, 0.08, 3.6, 6);
-  const cabinGeo = new THREE.BoxGeometry(1.7, 0.75, 1.3);
-  geos.push(hullGeo, mastGeo, cabinGeo);
-
-  const boatOffsets = [
-    { x: pierX - 11, z: pierWaterZ - 5.5, phase: 0 },
-    { x: pierX + 12, z: pierWaterZ - 6.2, phase: 1.9 },
-    { x: -165, z: getRiverCenterZ(-165) + getRiverHalfWidth(-165) - 9.5, phase: 3.1 },
-  ];
-
-  for (const bc of boatOffsets) {
-    const bGroup = new THREE.Group();
-    const hull = new THREE.Mesh(hullGeo, hullMat);
-    hull.castShadow = true;
-    const cabin = new THREE.Mesh(cabinGeo, sailMat);
-    cabin.position.set(-0.5, 0.65, 0);
-    const mast = new THREE.Mesh(mastGeo, woodMat);
-    mast.position.set(0.9, 1.8, 0);
-    bGroup.add(hull, cabin, mast);
-    const baseY = WORLD_DIMENSIONS.waterSurfaceY + 0.12;
-    bGroup.position.set(bc.x, baseY, bc.z);
-    group.add(bGroup);
-    boats.push({ group: bGroup, baseY, phase: bc.phase });
-  }
-
   const baseWaterColor = new THREE.Color('#175b6f');
   let lastNightFactor = -1;
   let waterColorDirty = true;
@@ -419,10 +355,6 @@ export function createRiver(
           baseWaterColor.g * (1 - nightFactor * 0.35),
           baseWaterColor.b * (1 - nightFactor * 0.18)
         );
-      }
-      for (const b of boats) {
-        b.group.position.y = b.baseY + Math.sin(elapsedSeconds * 1.5 + b.phase) * 0.09;
-        b.group.rotation.z = Math.sin(elapsedSeconds * 1.1 + b.phase) * 0.04;
       }
     },
     dispose: () => {

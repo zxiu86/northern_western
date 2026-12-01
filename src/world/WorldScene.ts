@@ -23,6 +23,11 @@ import {
   applyElementTextureAnisotropy,
   createSoftShadowTexture,
 } from '../elements/shared/materialUtils';
+import {
+  LiveAnimationPlayerState,
+  createInitialLivePlayerState,
+  stepLivePlayback,
+} from '../elements/shared/LiveAnimationPlayer';
 
 export interface WorldPerformanceMetrics {
   fps: number;
@@ -216,6 +221,10 @@ export class WorldScene {
   private pointerDownPos = { x: 0, y: 0 };
   private onSelectElement?: (elementId: string | null) => void;
   private onMetrics?: (metrics: WorldPerformanceMetrics) => void;
+  private onLivePlayerUpdate?: (state: LiveAnimationPlayerState) => void;
+
+  private livePlayer: LiveAnimationPlayerState = createInitialLivePlayerState();
+  private lastLivePlayerUiSyncMs = 0;
 
   private readonly frustum = new THREE.Frustum();
   private readonly projScreenMatrix = new THREE.Matrix4();
@@ -227,10 +236,12 @@ export class WorldScene {
       initialConfig?: WorldConfig;
       onSelectElement?: (elementId: string | null) => void;
       onMetrics?: (metrics: WorldPerformanceMetrics) => void;
+      onLivePlayerUpdate?: (state: LiveAnimationPlayerState) => void;
     }
   ) {
     this.onSelectElement = options?.onSelectElement;
     this.onMetrics = options?.onMetrics;
+    this.onLivePlayerUpdate = options?.onLivePlayerUpdate;
     this.isSoftwareGl = detectSoftwareWebGL();
     this.activeConfig = sanitizeWorldConfig(options?.initialConfig, DEFAULT_WORLD_CONFIG);
 
@@ -313,6 +324,10 @@ export class WorldScene {
     this.cameraController.controls.addEventListener('start', () => {
       this.userInteracting = true;
       this.lastUserInteractionMs = performance.now();
+      if (this.livePlayer.active && this.livePlayer.cameraMode === 'follow') {
+        this.livePlayer = { ...this.livePlayer, cameraMode: 'free' };
+        this.onLivePlayerUpdate?.(this.livePlayer);
+      }
     });
     this.cameraController.controls.addEventListener('end', () => {
       this.userInteracting = false;
@@ -660,6 +675,85 @@ export class WorldScene {
     }
   }
 
+  private getEffectiveLiveLighting(): { nightFactor: number; isNight: boolean } {
+    if (this.livePlayer.active) {
+      if (this.livePlayer.lightingMode === 'daylight') {
+        return { nightFactor: 0, isNight: false };
+      }
+      if (this.livePlayer.lightingMode === 'night') {
+        return { nightFactor: 1, isNight: true };
+      }
+    }
+    return { nightFactor: this.nightFactor, isNight: this.nightFactor > 0.5 };
+  }
+
+  private applyLivePlayerLightingVisuals(mode: LiveAnimationPlayerState['lightingMode'], active: boolean): void {
+    if (!active || mode === 'live') {
+      this.applyWorldConfig(this.activeConfig, true);
+      return;
+    }
+    const previewCfg = applyTimeOfDayToConfig(this.activeConfig, mode === 'night');
+    const savedConfig = this.activeConfig;
+    this.applyWorldConfig(previewCfg, true);
+    this.activeConfig = savedConfig;
+  }
+
+  public setLivePlayerState(next: LiveAnimationPlayerState): void {
+    const prev = this.livePlayer;
+    this.livePlayer = { ...next };
+
+    if (!next.active || !next.targetId) {
+      Core.setLivePlayerManaged(null, false);
+      if (prev.active && prev.targetId && this.cameraController.isCinematicOwner(prev.targetId)) {
+        this.cameraController.releaseCinematic(prev.targetId);
+      }
+      if (prev.active && prev.lightingMode !== 'live') {
+        this.applyWorldConfig(this.activeConfig, true);
+      }
+      return;
+    }
+
+    Core.setLivePlayerManaged(next.targetId, true);
+
+    if (prev.lightingMode !== next.lightingMode || !prev.active) {
+      this.applyLivePlayerLightingVisuals(next.lightingMode, true);
+    }
+
+    const switchedTarget = prev.targetId !== next.targetId || !prev.active;
+    const switchedToFollow = next.cameraMode === 'follow' && prev.cameraMode !== 'follow';
+
+    if (next.isCameraDirector) {
+      if (next.cameraMode === 'free' && this.cameraController.isCinematicOwner(next.targetId)) {
+        this.cameraController.releaseCinematic(next.targetId);
+      } else if (next.cameraMode === 'follow' && !this.cameraController.isCinematicOwner(next.targetId)) {
+        this.cameraController.acquireCinematic(next.targetId, () => {
+          if (this.livePlayer.active && this.livePlayer.cameraMode === 'follow') {
+            this.livePlayer = { ...this.livePlayer, cameraMode: 'free' };
+            this.onLivePlayerUpdate?.(this.livePlayer);
+          }
+        });
+      }
+    } else if (switchedTarget || switchedToFollow) {
+      if (next.cameraMode === 'follow') {
+        const res = Core.getElementStatus(next.targetId);
+        if (res.ok && res.data) {
+          this.highlightElement(next.targetId);
+          this.onSelectElement?.(next.targetId);
+          this.cameraController.focusPosition(
+            res.data.placement.position,
+            res.data.interaction?.focusZoomDistance ?? 18,
+            res.data.placement.rotationY
+          );
+        }
+      }
+    }
+
+    const env = this.getEffectiveLiveLighting();
+    Core.evaluateElementAt(next.targetId, next.currentTimeSeconds, env, this.camera.position);
+    this.shadowMapDirty = true;
+    this.userCameraDirty = true;
+  }
+
   public highlightElement(elementId: string | null): void {
     this.highlightedElementId = elementId;
     if (!elementId) {
@@ -727,7 +821,7 @@ export class WorldScene {
     this.unmountElement(elementId);
 
     const isBridge = placement.slotId.startsWith('bridge-');
-    const alwaysVisible = isBridge || elementId.startsWith('vehicle-');
+    const alwaysVisible = isBridge;
 
     const wrapper = new THREE.Group();
     wrapper.name = `mounted-${elementId}`;
@@ -968,9 +1062,11 @@ export class WorldScene {
         }
       }
 
-      this.river.update(this.elapsed, this.nightFactor);
-      this.roads.updateNight(this.nightFactor);
-      this.districts.update(this.elapsed, this.nightFactor);
+      const effectiveEnv = this.getEffectiveLiveLighting();
+
+      this.river.update(this.elapsed, effectiveEnv.nightFactor);
+      this.roads.updateNight(effectiveEnv.nightFactor);
+      this.districts.update(this.elapsed, effectiveEnv.nightFactor);
 
       if (this.highlightRing.visible) {
         const s = 1 + Math.sin(this.elapsed * 3.5) * 0.05;
@@ -988,9 +1084,34 @@ export class WorldScene {
       Core.tick(
         delta,
         this.elapsed,
-        { isNight: this.nightFactor > 0.5, nightFactor: this.nightFactor },
+        effectiveEnv,
         this.camera.position
       );
+
+      const liveTargetId = this.livePlayer.targetId;
+      if (this.livePlayer.active && liveTargetId) {
+        let shouldEvalLive = false;
+        if (this.livePlayer.playing) {
+          const advanced = stepLivePlayback(this.livePlayer, delta);
+          const flippedToStopped = !advanced.playing && this.livePlayer.playing;
+          this.livePlayer = advanced;
+          shouldEvalLive = true;
+          if (flippedToStopped || now - this.lastLivePlayerUiSyncMs >= 75) {
+            this.lastLivePlayerUiSyncMs = now;
+            this.onLivePlayerUpdate?.({ ...this.livePlayer });
+          }
+        } else if (Math.abs(effectiveEnv.nightFactor - (this.livePlayer.lightingMode === 'night' ? 1 : this.livePlayer.lightingMode === 'daylight' ? 0 : this.nightFactor)) > 0.002) {
+          shouldEvalLive = true;
+        }
+        if (shouldEvalLive) {
+          Core.evaluateElementAt(
+            liveTargetId,
+            this.livePlayer.currentTimeSeconds,
+            effectiveEnv,
+            this.camera.position
+          );
+        }
+      }
 
       const renderDurationMs = this.renderScene();
 

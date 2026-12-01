@@ -368,6 +368,19 @@ export class WorldCore implements CoreReceiver {
     this.worldManager.updateAll(deltaSeconds, elapsedSeconds, env, cameraPos);
   }
 
+  public setLivePlayerManaged(elementId: string | null, managed: boolean): void {
+    this.worldManager.setLivePlayerManaged(elementId, managed);
+  }
+
+  public evaluateElementAt(
+    elementId: string,
+    timeSeconds: number,
+    env: EnvironmentUpdateState,
+    cameraPos?: { x: number; y: number; z: number }
+  ): boolean {
+    return this.worldManager.evaluateElementAt(elementId, timeSeconds, env, cameraPos);
+  }
+
   private notifyListeners(): void {
     const snapshot = this.getSnapshot();
     for (const listener of this.listeners) {

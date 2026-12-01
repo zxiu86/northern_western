@@ -9,6 +9,7 @@ import {
   Layers,
   Moon,
   PauseCircle,
+  Play,
   PlayCircle,
   PlusCircle,
   RotateCcw,
@@ -37,11 +38,17 @@ import {
   WorldTemplate,
 } from '../config/WorldConfigTypes';
 import {
+  LiveAnimationPlayerState,
+  LivePlayerCameraMode,
+  LivePlayerLightingMode,
+} from '../elements/shared/LiveAnimationPlayer';
+import {
   RenderJob,
   RenderSettings,
   RenderSystemCapabilities,
 } from '../rendering/RenderTypes';
 import { WorldPerformanceMetrics } from '../world/WorldScene';
+import { AnimationPlayerPanel } from './AnimationPlayerPanel';
 import { AssistPanel } from './AssistPanel';
 import { ElementPanel } from './ElementPanel';
 import { ErrorPanel } from './ErrorPanel';
@@ -49,7 +56,15 @@ import { RenderStudioPanel } from './RenderStudioPanel';
 import { SettingsPanel } from './SettingsPanel';
 import { WorldConfigPanel } from './WorldConfigPanel';
 
-type DockTab = 'explore' | 'elements' | 'world' | 'render' | 'assist' | 'diagnostics' | 'settings';
+type DockTab =
+  | 'explore'
+  | 'elements'
+  | 'world'
+  | 'player'
+  | 'render'
+  | 'assist'
+  | 'diagnostics'
+  | 'settings';
 
 interface WorldUIProps {
   snapshot: WorldSnapshot;
@@ -114,6 +129,24 @@ interface WorldUIProps {
   onRemoveRender: (jobId: string) => void;
   onClearFinishedRenders: () => void;
   isRenderPaused: (jobId: string) => boolean;
+  livePlayer: LiveAnimationPlayerState;
+  onSelectLiveTarget: (
+    target: {
+      id: string;
+      name: string;
+      isCameraDirector: boolean;
+      durationSeconds: number;
+    },
+    autoPlay?: boolean
+  ) => void;
+  onToggleLivePlayPause: () => void;
+  onSeekLivePlayer: (timeSeconds: number) => void;
+  onRestartLivePlayer: () => void;
+  onStopLivePlayer: () => void;
+  onChangeLiveSpeed: (speed: number) => void;
+  onToggleLiveLoop: (loop: boolean) => void;
+  onChangeLiveCameraMode: (mode: LivePlayerCameraMode) => void;
+  onChangeLiveLightingMode: (mode: LivePlayerLightingMode) => void;
 }
 
 export const WorldUI: React.FC<WorldUIProps> = ({
@@ -173,6 +206,16 @@ export const WorldUI: React.FC<WorldUIProps> = ({
   onRemoveRender,
   onClearFinishedRenders,
   isRenderPaused,
+  livePlayer,
+  onSelectLiveTarget,
+  onToggleLivePlayPause,
+  onSeekLivePlayer,
+  onRestartLivePlayer,
+  onStopLivePlayer,
+  onChangeLiveSpeed,
+  onToggleLiveLoop,
+  onChangeLiveCameraMode,
+  onChangeLiveLightingMode,
 }) => {
   const [dockOpen, setDockOpen] = useState(true);
   const [activeTab, setActiveTab] = useState<DockTab>('explore');
@@ -182,6 +225,21 @@ export const WorldUI: React.FC<WorldUIProps> = ({
   const openRenderForElement = (el: ElementSummary) => {
     setPreselectedRenderId(el.id);
     setActiveTab('render');
+    setDockOpen(true);
+  };
+
+  const openLivePlayerForElement = (el: ElementSummary) => {
+    const isDir = Boolean(el.interaction?.isCameraDirector);
+    onSelectLiveTarget(
+      {
+        id: el.id,
+        name: el.name,
+        isCameraDirector: isDir,
+        durationSeconds: el.animation?.durationSeconds ?? (isDir ? 68 : 8),
+      },
+      true
+    );
+    setActiveTab('player');
     setDockOpen(true);
   };
 
@@ -322,14 +380,24 @@ export const WorldUI: React.FC<WorldUIProps> = ({
               {selectedElement.active &&
                 (selectedElement.animation?.hasAnimation === true ||
                   selectedElement.interaction?.isCameraDirector === true) && (
-                  <button
-                    type="button"
-                    onClick={() => openRenderForElement(selectedElement)}
-                    className="h-9 px-3 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/50 text-amber-200 text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
-                  >
-                    <Clapperboard className="w-3.5 h-3.5" />
-                    Export Video
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => openLivePlayerForElement(selectedElement)}
+                      className="h-9 px-3 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/50 text-sky-200 text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
+                    >
+                      <Play className="w-3.5 h-3.5" />
+                      Play Live
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openRenderForElement(selectedElement)}
+                      className="h-9 px-3 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/50 text-amber-200 text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
+                    >
+                      <Clapperboard className="w-3.5 h-3.5" />
+                      Export Video
+                    </button>
+                  </>
                 )}
               <button
                 type="button"
@@ -406,6 +474,13 @@ export const WorldUI: React.FC<WorldUIProps> = ({
                   label="World Config"
                 />
                 <TabButton
+                  active={activeTab === 'player'}
+                  testId="dock-tab-player"
+                  onClick={() => setActiveTab('player')}
+                  icon={<PlayCircle className="w-3.5 h-3.5" />}
+                  label={livePlayer.playing ? 'Live Player ●' : 'Live Player'}
+                />
+                <TabButton
                   active={activeTab === 'render'}
                   testId="dock-tab-render"
                   onClick={() => setActiveTab('render')}
@@ -432,7 +507,7 @@ export const WorldUI: React.FC<WorldUIProps> = ({
                 />
               </nav>
 
-              <span className="hidden xl:inline text-[11px] text-slate-500 font-mono-tabular whitespace-nowrap pr-1">
+              <span className="hidden 2xl:inline text-[11px] text-slate-500 font-mono-tabular whitespace-nowrap pr-1">
                 Drag · Scroll · H to hide
               </span>
             </div>
@@ -530,6 +605,7 @@ export const WorldUI: React.FC<WorldUIProps> = ({
                     onFocusElement(el);
                   }}
                   onFocusElement={onFocusElement}
+                  onPlayLiveAnimation={openLivePlayerForElement}
                   onExportAnimation={openRenderForElement}
                   onDisableElement={onDisableElement}
                   onEnableElement={onEnableElement}
@@ -557,6 +633,26 @@ export const WorldUI: React.FC<WorldUIProps> = ({
                   onRenameTemplate={onRenameTemplate}
                   onDeleteTemplate={onDeleteTemplate}
                   onResetBuiltInTemplate={onResetBuiltInTemplate}
+                />
+              )}
+
+              {activeTab === 'player' && (
+                <AnimationPlayerPanel
+                  elements={snapshot.elements}
+                  playerState={livePlayer}
+                  onSelectTarget={(target, autoPlay) => onSelectLiveTarget(target, autoPlay ?? true)}
+                  onTogglePlayPause={onToggleLivePlayPause}
+                  onSeek={onSeekLivePlayer}
+                  onRestart={onRestartLivePlayer}
+                  onStop={onStopLivePlayer}
+                  onChangeSpeed={onChangeLiveSpeed}
+                  onToggleLoop={onToggleLiveLoop}
+                  onChangeCameraMode={onChangeLiveCameraMode}
+                  onChangeLightingMode={onChangeLiveLightingMode}
+                  onOpenExportForTarget={(elId) => {
+                    setPreselectedRenderId(elId);
+                    setActiveTab('render');
+                  }}
                 />
               )}
 

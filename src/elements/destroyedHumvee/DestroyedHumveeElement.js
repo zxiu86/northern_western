@@ -9,7 +9,7 @@ import * as THREE from 'three';
 import {
   ElementResourceTracker,
   enableCastReceiveShadows,
-} from './shared/materialUtils';
+} from '../shared/materialUtils';
 
 export function createDestroyedHumveeElement(manifest) {
   let tracker = new ElementResourceTracker();
@@ -1407,6 +1407,8 @@ export default {
   role: 'urban',
   region: 'north',
   neighborhood: 'north-castle',
+  disabled: true,
+  autoSpawn: false,
   defaultFootprint: { width: 3.4, depth: 5.8 },
   animation: {
     hasAnimation: true,

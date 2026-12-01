@@ -249,7 +249,7 @@ export function createVillaHouseElement(manifest: ElementManifest): ElementInsta
 }
 
 const villaDefinition: ElementModuleDefinition = {
-  type: 'villa-house',
+  type: 'house',
   label: 'Modern Villa House',
   description: 'Single-story modern villa from reference: flat roof, stone front, porch, garden, wall, trees. Rises smoothly from underground.',
   defaultVariant: 'standard',

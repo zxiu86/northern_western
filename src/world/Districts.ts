@@ -27,8 +27,7 @@ function isNearRoadWaterOrInfra(
   z: number,
   minRoadClear: number,
   slotMinClear: number,
-  allSlots: Array<{ x: number; z: number }>,
-  landmarkCenters: Array<{ x: number; z: number }>
+  allSlots: Array<{ x: number; z: number }>
 ): boolean {
   const rz = getRiverCenterZ(x);
   if (Math.abs(z - rz) < getRiverBankHalfWidth(x) + 15) return true;
@@ -36,10 +35,6 @@ function isNearRoadWaterOrInfra(
 
   for (const cp of Core.geography.getAllCheckpointSlots()) {
     if (Math.hypot(x - cp.x, z - cp.z) < 22) return true;
-  }
-
-  for (const lm of landmarkCenters) {
-    if (Math.hypot(x - lm.x, z - lm.z) < 30) return true;
   }
 
   for (const rb of ROAD_ROUNDABOUTS) {
@@ -68,8 +63,8 @@ function isNearRoadWaterOrInfra(
 }
 
 /**
- * Renders regional skyline landmarks and dense multi-tier instanced groves
- * across open terrain without overlapping roads, river, bridges, checkpoints, or Core placement slots.
+ * Renders dense multi-tier instanced groves across open terrain without overlapping
+ * roads, river, bridges, checkpoints, or Core placement slots.
  */
 export function createDistricts(
   _maxAnisotropy = 4,
@@ -82,61 +77,9 @@ export function createDistricts(
   const geos: THREE.BufferGeometry[] = [];
   const mats: THREE.Material[] = [];
 
-  // 1. Regional Architectural Landmarks (North Citadel Watchtower & South Harbor Lighthouse)
-  const limestoneMat = new THREE.MeshStandardMaterial({ color: '#c4c2b8', roughness: 0.86, envMapIntensity: 0.25 });
-  const beaconMat = new THREE.MeshStandardMaterial({
-    color: '#fef08a',
-    emissive: '#f59e0b',
-    emissiveIntensity: 0.5,
-    roughness: 0.2,
-  });
-  mats.push(limestoneMat, beaconMat);
-
-  const towerX = -175;
-  const towerZ = -455;
-  const towerBaseY = Core.geography.getGroundHeightAt(towerX, towerZ);
-  const towerGeo = new THREE.CylinderGeometry(4.2, 5.2, 20, 10);
-  const crownGeo = new THREE.ConeGeometry(5.2, 5.5, 10);
-  const roofMat = new THREE.MeshStandardMaterial({ color: '#3b4a58', roughness: 0.72 });
-  geos.push(towerGeo, crownGeo);
-  mats.push(roofMat);
-
-  const castleTower = new THREE.Mesh(towerGeo, limestoneMat);
-  castleTower.position.set(towerX, towerBaseY + 10, towerZ);
-  castleTower.castShadow = true;
-  castleTower.receiveShadow = true;
-  const castleRoof = new THREE.Mesh(crownGeo, roofMat);
-  castleRoof.position.set(towerX, towerBaseY + 22.6, towerZ);
-  castleRoof.castShadow = true;
-  group.add(castleTower, castleRoof);
-
-  const lhX = -665;
-  const lhZ = getRiverCenterZ(lhX) + getRiverBankHalfWidth(lhX) + 12;
-  const lhBaseY = Core.geography.getGroundHeightAt(lhX, lhZ);
-  const lhGeo = new THREE.CylinderGeometry(2.0, 3.0, 17, 12);
-  const lhCapGeo = new THREE.ConeGeometry(2.6, 3.0, 12);
-  const lhLampGeo = new THREE.SphereGeometry(1.25, 12, 12);
-  const lhCapMat = new THREE.MeshStandardMaterial({ color: '#991b1b', roughness: 0.6 });
-  geos.push(lhGeo, lhCapGeo, lhLampGeo);
-  mats.push(lhCapMat);
-
-  const lhBase = new THREE.Mesh(lhGeo, limestoneMat);
-  lhBase.position.set(lhX, lhBaseY + 8.5, lhZ);
-  lhBase.castShadow = true;
-  lhBase.receiveShadow = true;
-  const lhLamp = new THREE.Mesh(lhLampGeo, beaconMat);
-  lhLamp.position.set(lhX, lhBaseY + 17.8, lhZ);
-  const lhCap = new THREE.Mesh(lhCapGeo, lhCapMat);
-  lhCap.position.set(lhX, lhBaseY + 20.1, lhZ);
-  group.add(lhBase, lhLamp, lhCap);
-
   const allSlots = NEIGHBORHOODS.flatMap((n) => Core.geography.getSlotsForNeighborhood(n.id));
-  const landmarks = [
-    { x: towerX, z: towerZ },
-    { x: lhX, z: lhZ },
-  ];
 
-  // 4. Multi-Tier Natural Groves across green neighborhoods, parks, riverbanks & outer hills
+  // Multi-Tier Natural Groves across green neighborhoods, parks, riverbanks & outer hills
   const trunkGeo = new THREE.CylinderGeometry(0.36, 0.58, 4.2, 6);
   const lowerCanopyGeo = new THREE.DodecahedronGeometry(2.6, 0);
   const upperCanopyGeo = new THREE.ConeGeometry(2.15, 5.4, 7);
@@ -152,7 +95,7 @@ export function createDistricts(
     const tx = (hx * 2 - 1) * (WORLD_DIMENSIONS.playableHalfWidth + 110);
     const tz = (hz * 2 - 1) * (WORLD_DIMENSIONS.playableHalfDepth + 95);
 
-    if (isNearRoadWaterOrInfra(tx, tz, 8.5, 10.5, allSlots, landmarks)) continue;
+    if (isNearRoadWaterOrInfra(tx, tz, 8.5, 10.5, allSlots)) continue;
 
     treeSpots.push([tx, tz]);
   }
@@ -294,12 +237,7 @@ export function createDistricts(
   return {
     group,
     applyNatureConfig,
-    update: (elapsedSeconds: number, nightFactor: number) => {
-      const nextIntensity = 0.45 + nightFactor * 2.1 + Math.sin(elapsedSeconds * 2.2) * 0.25;
-      if (Math.abs(beaconMat.emissiveIntensity - nextIntensity) > 0.005) {
-        beaconMat.emissiveIntensity = nextIntensity;
-      }
-    },
+    update: (_elapsedSeconds: number, _nightFactor: number) => {},
     dispose: () => {
       geos.forEach((g) => g.dispose());
       mats.forEach((m) => m.dispose());
