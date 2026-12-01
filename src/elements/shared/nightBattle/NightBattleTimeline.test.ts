@@ -2,12 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { WORLD_DIMENSIONS, getRiverCenterZ } from '../../../data/worldConfig';
 import {
   HERO_TANK_MISSILE_FIRE_TIME,
   HERO_TANK_MISSILE_IMPACT_TIME,
   HOWITZER_FIRE_TIME,
   HOWITZER_SHELL_IMPACT_TIME,
   NIGHT_BATTLE_DURATION_SECONDS,
+  NIGHT_BATTLE_SCENES,
   STRYKER_BURST1_END,
   STRYKER_BURST1_START,
   STRYKER_BURST2_START,
@@ -148,4 +150,67 @@ test('Main Bridge Stryker fires heavy heated rounds on target, camera pulls back
     assert.ok(jump < 18, `Unexpected camera jump (${jump.toFixed(2)}m) at t=${t.toFixed(2)}s`);
     prev = cur;
   }
+});
+
+test('finale camera pulls back and stops ~200m directly above river framing Main Bridge centered with North/South combat and explosions', () => {
+  assert.equal(NIGHT_BATTLE_SCENES.length, 7);
+  const locs = getNightBattleKeyLocations();
+  const finaleHoldStart = evaluateNightBattleTimeline(81.0);
+  const finaleEnd = evaluateNightBattleTimeline(NIGHT_BATTLE_DURATION_SECONDS);
+
+  assert.equal(finaleHoldStart.scene.id, '07-river-finale');
+  assert.equal(finaleEnd.scene.id, '07-river-finale');
+
+  // Directly above river centerline inside playable bounds
+  const riverZ = getRiverCenterZ(finaleEnd.camera.position.x);
+  assert.ok(
+    Math.abs(finaleEnd.camera.position.z - riverZ) < 0.25,
+    `Finale camera must sit directly over the river centerline (deltaZ=${Math.abs(finaleEnd.camera.position.z - riverZ).toFixed(2)}m)`
+  );
+  assert.ok(
+    Math.abs(finaleEnd.camera.position.x) < WORLD_DIMENSIONS.playableHalfWidth &&
+      Math.abs(finaleEnd.camera.position.z) < WORLD_DIMENSIONS.playableHalfDepth,
+    'Finale camera must remain inside playable world bounds'
+  );
+
+  // Camera stops moving cleanly during the finale hold
+  const drift = Math.hypot(
+    finaleEnd.camera.position.x - finaleHoldStart.camera.position.x,
+    finaleEnd.camera.position.y - finaleHoldStart.camera.position.y,
+    finaleEnd.camera.position.z - finaleHoldStart.camera.position.z
+  );
+  assert.ok(drift < 0.01, `Finale camera should stop overhead (drift=${drift.toFixed(4)}m)`);
+
+  // ~200m away from Main Central Bridge, targeting Main Central Bridge center
+  const distToBridge = Math.hypot(
+    finaleEnd.camera.position.x - locs.bridgeCenter.x,
+    finaleEnd.camera.position.y - finaleEnd.camera.target.y,
+    finaleEnd.camera.position.z - locs.bridgeCenter.z
+  );
+  assert.ok(
+    distToBridge >= 195 && distToBridge <= 205,
+    `Finale camera must be ~200m from Main Central Bridge (got ${distToBridge.toFixed(1)}m)`
+  );
+  assert.ok(
+    Math.hypot(
+      finaleEnd.camera.target.x - locs.bridgeCenter.x,
+      finaleEnd.camera.target.z - locs.bridgeCenter.z
+    ) < 1.0,
+    'Finale camera must frame Main Central Bridge in the center'
+  );
+
+  // Active gunfire & explosions across North and South during finale
+  const finaleMid = evaluateNightBattleTimeline(83.8);
+  const activeTracers = finaleMid.tracers.filter((tr) => tr.active);
+  const activeExplosions = finaleMid.explosions.filter((ex) => ex.active);
+  assert.ok(activeTracers.length >= 10, `Expected active bullets/tracers in finale, got ${activeTracers.length}`);
+  assert.ok(activeExplosions.length >= 2, `Expected multiple active explosions in finale, got ${activeExplosions.length}`);
+  assert.ok(
+    finaleMid.explosions.some((ex) => ex.active && ex.center.z < 0),
+    'Expected active North-side explosion during finale'
+  );
+  assert.ok(
+    finaleMid.explosions.some((ex) => ex.active && ex.center.z > 0),
+    'Expected active South-side explosion during finale'
+  );
 });

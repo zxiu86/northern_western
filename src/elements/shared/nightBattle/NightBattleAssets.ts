@@ -48,7 +48,7 @@ export interface NightVehicleRig {
   root: THREE.Group;
   bodyPivot: THREE.Group;
   missilePodPivot?: THREE.Group;
-  stowedMissileMesh?: THREE.Mesh;
+  stowedMissileMesh?: THREE.Object3D;
   podLaunchFlash?: THREE.Group;
   headlightBeamGroup?: THREE.Group;
   headlightBeamMats?: THREE.MeshBasicMaterial[];
@@ -192,7 +192,7 @@ export function createSharedNightAssetResources(tracker: ElementResourceTracker)
   headlightSplash.rotateX(-Math.PI / 2);
 
   const radialFlashTex = makeHeadlightSplashTex(tracker);
-  const flashPlaneGeo = tracker.trackGeo(new THREE.PlaneGeometry(2.6, 2.6));
+  const flashPlaneGeo = tracker.trackGeo(new THREE.PlaneGeometry(1.55, 1.55));
 
   return {
     camoUniformNorthTex: makeUniformTex('#4f6046', '#33402c', '#697a5c', tracker),
@@ -244,6 +244,168 @@ export function createSharedNightAssetResources(tracker: ElementResourceTracker)
       headlightSplash,
     },
   };
+}
+
+/**
+ * Multi-part tactical ATGM / thermal missile (+Z forward):
+ * IR optical seeker lens -> tapered ogive radome -> fuselage + warhead collar + cable spine
+ * -> forward guidance canards -> aft cruciform delta stabilizer fins -> flared thruster bell & burning throat.
+ */
+export function buildTacticalThermalMissileGroup(
+  tracker: ElementResourceTracker,
+  options: { activeEngine: boolean; scale?: number }
+): THREE.Group {
+  const missile = new THREE.Group();
+  const s = options.scale ?? 1.0;
+
+  const hullMat = tracker.trackMat(
+    new THREE.MeshStandardMaterial({
+      color: '#aeb5a4',
+      roughness: 0.46,
+      metalness: 0.44,
+    })
+  );
+  const radomeMat = tracker.trackMat(
+    new THREE.MeshStandardMaterial({
+      color: '#5b6352',
+      roughness: 0.52,
+      metalness: 0.28,
+    })
+  );
+  const gunmetalMat = tracker.trackMat(
+    new THREE.MeshStandardMaterial({
+      color: '#22272f',
+      roughness: 0.32,
+      metalness: 0.78,
+    })
+  );
+  const warheadBandMat = tracker.trackMat(
+    new THREE.MeshStandardMaterial({
+      color: '#d99b1e',
+      emissive: options.activeEngine ? '#ff6a00' : '#000000',
+      emissiveIntensity: options.activeEngine ? 0.18 : 0,
+      roughness: 0.42,
+      metalness: 0.35,
+    })
+  );
+  const seekerGlassMat = tracker.trackMat(
+    new THREE.MeshPhysicalMaterial({
+      color: '#3a0d04',
+      emissive: '#ff4800',
+      emissiveIntensity: options.activeEngine ? 0.95 : 0.32,
+      roughness: 0.08,
+      metalness: 0.12,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.06,
+    })
+  );
+
+  // 1. IR Optical Seeker Glass Dome + Metallic Retaining Bezel (nose tip along +Z)
+  const seekerGeo = tracker.trackGeo(new THREE.SphereGeometry(0.056, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.52));
+  seekerGeo.rotateX(Math.PI / 2);
+  const seeker = new THREE.Mesh(seekerGeo, seekerGlassMat);
+  seeker.position.z = 0.84;
+
+  const bezelGeo = tracker.trackGeo(new THREE.CylinderGeometry(0.06, 0.066, 0.04, 14));
+  bezelGeo.rotateX(Math.PI / 2);
+  const bezel = new THREE.Mesh(bezelGeo, gunmetalMat);
+  bezel.position.z = 0.82;
+
+  // 2. Smooth Tapered Ogive Radome (Lathe profile bottom-to-top along Y, rotated onto +Z)
+  const ogivePts = [
+    new THREE.Vector2(0.105, 0.0),
+    new THREE.Vector2(0.098, 0.10),
+    new THREE.Vector2(0.082, 0.22),
+    new THREE.Vector2(0.058, 0.32),
+  ];
+  const ogiveGeo = tracker.trackGeo(new THREE.LatheGeometry(ogivePts, 16));
+  ogiveGeo.rotateX(Math.PI / 2);
+  const ogive = new THREE.Mesh(ogiveGeo, radomeMat);
+  ogive.position.z = 0.50;
+
+  // 3. Main Cylindrical Airframe + Gunmetal Collar Rings + Warhead Band + Top Cable Spine
+  const bodyGeo = tracker.trackGeo(new THREE.CylinderGeometry(0.105, 0.105, 1.12, 16));
+  bodyGeo.rotateX(Math.PI / 2);
+  const body = new THREE.Mesh(bodyGeo, hullMat);
+  body.position.z = -0.06;
+
+  const bandGeo = tracker.trackGeo(new THREE.CylinderGeometry(0.108, 0.108, 0.075, 16));
+  bandGeo.rotateX(Math.PI / 2);
+  const warheadBand = new THREE.Mesh(bandGeo, warheadBandMat);
+  warheadBand.position.z = 0.31;
+
+  const collarGeo = tracker.trackGeo(new THREE.CylinderGeometry(0.111, 0.111, 0.05, 16));
+  collarGeo.rotateX(Math.PI / 2);
+  for (const cz of [0.49, 0.02, -0.58]) {
+    const collar = new THREE.Mesh(collarGeo, gunmetalMat);
+    collar.position.z = cz;
+    missile.add(collar);
+  }
+
+  const spineGeo = tracker.trackGeo(new THREE.BoxGeometry(0.028, 0.024, 0.96));
+  const spine = new THREE.Mesh(spineGeo, gunmetalMat);
+  spine.position.set(0, 0.108, -0.05);
+
+  // 4. Four Forward Swept Guidance Canards (X-cruciform at 45 deg)
+  const canardShape = new THREE.Shape();
+  canardShape.moveTo(0, 0);
+  canardShape.lineTo(0.13, 0);
+  canardShape.lineTo(0.03, 0.095);
+  canardShape.lineTo(0, 0.095);
+  canardShape.closePath();
+  const canardGeo = tracker.trackGeo(
+    new THREE.ExtrudeGeometry(canardShape, { depth: 0.012, bevelEnabled: false })
+  );
+  canardGeo.rotateY(-Math.PI / 2);
+  canardGeo.translate(0.006, 0.095, -0.06);
+
+  for (let i = 0; i < 4; i++) {
+    const fin = new THREE.Mesh(canardGeo, gunmetalMat);
+    fin.position.z = 0.41;
+    fin.rotation.z = Math.PI / 4 + (i * Math.PI) / 2;
+    missile.add(fin);
+  }
+
+  // 5. Four Aft Cruciform Delta Stabilizer Tail Fins
+  const tailShape = new THREE.Shape();
+  tailShape.moveTo(0, 0);
+  tailShape.lineTo(0.28, 0);
+  tailShape.lineTo(0.12, 0.165);
+  tailShape.lineTo(0, 0.165);
+  tailShape.closePath();
+  const tailGeo = tracker.trackGeo(
+    new THREE.ExtrudeGeometry(tailShape, { depth: 0.016, bevelEnabled: false })
+  );
+  tailGeo.rotateY(-Math.PI / 2);
+  tailGeo.translate(0.008, 0.095, -0.14);
+
+  for (let i = 0; i < 4; i++) {
+    const fin = new THREE.Mesh(tailGeo, gunmetalMat);
+    fin.position.z = -0.45;
+    fin.rotation.z = Math.PI / 4 + (i * Math.PI) / 2;
+    missile.add(fin);
+  }
+
+  // 6. Flared Titanium Thruster Bell Nozzle + Incandescent Motor Throat
+  const nozzleGeo = tracker.trackGeo(new THREE.CylinderGeometry(0.068, 0.104, 0.19, 16, 1, false));
+  nozzleGeo.rotateX(Math.PI / 2);
+  const nozzle = new THREE.Mesh(nozzleGeo, gunmetalMat);
+  nozzle.position.z = -0.71;
+
+  const throatMat = tracker.trackMat(
+    new THREE.MeshBasicMaterial({
+      color: options.activeEngine ? '#fff6cf' : '#14161a',
+      fog: false,
+    })
+  );
+  const throatGeo = tracker.trackGeo(new THREE.SphereGeometry(0.068, 12, 8));
+  const throat = new THREE.Mesh(throatGeo, throatMat);
+  throat.position.z = -0.76;
+  throat.scale.set(1, 1, 0.65);
+
+  missile.add(seeker, bezel, ogive, body, warheadBand, spine, nozzle, throat);
+  missile.scale.setScalar(s);
+  return missile;
 }
 
 function createHeadlightBeamRig(
@@ -369,7 +531,7 @@ export function buildNightVehicleRig(
 
   let adapter: RealElementAdapter;
   let missilePodPivot: THREE.Group | undefined;
-  let stowedMissileMesh: THREE.Mesh | undefined;
+  let stowedMissileMesh: THREE.Object3D | undefined;
   let podLaunchFlash: THREE.Group | undefined;
 
   if (kind === 'abrams' || kind === 'abrams-missile') {
@@ -399,24 +561,19 @@ export function buildNightVehicleRig(
       );
       bracket.position.set(0, -0.24, -0.1);
 
-      const tubeGeo = tracker.trackGeo(new THREE.CylinderGeometry(0.14, 0.14, 1.55, 12));
+      const tubeGeo = tracker.trackGeo(new THREE.CylinderGeometry(0.155, 0.155, 1.55, 14));
       tubeGeo.rotateX(Math.PI / 2);
       const tube = new THREE.Mesh(tubeGeo, shared.podMat);
 
-      const collarGeo = tracker.trackGeo(new THREE.CylinderGeometry(0.16, 0.16, 0.16, 12));
+      const collarGeo = tracker.trackGeo(new THREE.CylinderGeometry(0.175, 0.175, 0.16, 14));
       collarGeo.rotateX(Math.PI / 2);
       const collarF = new THREE.Mesh(collarGeo, shared.steelMat);
       collarF.position.z = 0.72;
       const collarB = new THREE.Mesh(collarGeo, shared.steelMat);
       collarB.position.z = -0.72;
 
-      const missileGeo = tracker.trackGeo(new THREE.CylinderGeometry(0.08, 0.095, 1.25, 10));
-      missileGeo.rotateX(Math.PI / 2);
-      const missileMat = tracker.trackMat(
-        new THREE.MeshStandardMaterial({ color: '#d4d8cc', roughness: 0.4, metalness: 0.55 })
-      );
-      stowedMissileMesh = new THREE.Mesh(missileGeo, missileMat);
-      stowedMissileMesh.position.z = 0.28;
+      stowedMissileMesh = buildTacticalThermalMissileGroup(tracker, { activeEngine: false, scale: 1.05 });
+      stowedMissileMesh.position.z = 0.42;
 
       podLaunchFlash = new THREE.Group();
       podLaunchFlash.position.z = 0.88;

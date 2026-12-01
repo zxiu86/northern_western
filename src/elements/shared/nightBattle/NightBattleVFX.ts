@@ -2,7 +2,9 @@ import * as THREE from 'three';
 import { createCanvas2D, getCanvas2DContext } from '../../../world/canvasUtils';
 import { clamp01, lerp } from '../AnimationCore';
 import { ElementResourceTracker } from '../materialUtils';
+import { buildTacticalThermalMissileGroup } from './NightBattleAssets';
 import {
+  EXPLOSION_POOL_SIZE,
   IMPACT_SPARK_POOL_SIZE,
   NightBattleFrameState,
   NightExplosionState,
@@ -17,6 +19,10 @@ interface ThermalTracerVisual {
   coreMat: THREE.MeshBasicMaterial;
   haloMesh: THREE.Mesh;
   haloMat: THREE.MeshBasicMaterial;
+  tipMesh: THREE.Mesh;
+  tipMat: THREE.MeshBasicMaterial;
+  wakeMesh: THREE.Mesh;
+  wakeMat: THREE.MeshBasicMaterial;
 }
 
 interface ImpactSparkVisual {
@@ -124,12 +130,79 @@ function createFlamePlumeTexture(tracker: ElementResourceTracker): THREE.Texture
     return createRadialGlowTexture(255, 165, 55, true, tracker);
   }
   const grad = ctx.createLinearGradient(0, 0, 0, height);
-  grad.addColorStop(0.0, 'rgba(255, 250, 220, 0.96)');
-  grad.addColorStop(0.28, 'rgba(255, 175, 58, 0.82)');
-  grad.addColorStop(0.68, 'rgba(255, 96, 22, 0.34)');
-  grad.addColorStop(1.0, 'rgba(255, 64, 12, 0.0)');
+  grad.addColorStop(0.0, 'rgba(255, 250, 224, 0.98)');
+  grad.addColorStop(0.24, 'rgba(255, 178, 62, 0.86)');
+  grad.addColorStop(0.64, 'rgba(255, 92, 20, 0.36)');
+  grad.addColorStop(1.0, 'rgba(255, 56, 8, 0.0)');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, width, height);
+
+  const tex = new THREE.CanvasTexture(canvas as unknown as HTMLCanvasElement);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tracker.trackTex(tex);
+}
+
+function createBulletWakeTexture(tracker: ElementResourceTracker): THREE.Texture {
+  const width = 32;
+  const height = 128;
+  const canvas = createCanvas2D(width, height);
+  const ctx = getCanvas2DContext(canvas);
+  if (!canvas || !ctx) {
+    return createRadialGlowTexture(255, 190, 90, true, tracker);
+  }
+  // Canvas y=0 maps to WebGL v=1 (nose tip); y=height maps to v=0 (fading tail)
+  const grad = ctx.createLinearGradient(0, 0, 0, height);
+  grad.addColorStop(0.0, 'rgba(255, 252, 232, 0.96)');
+  grad.addColorStop(0.22, 'rgba(255, 210, 118, 0.85)');
+  grad.addColorStop(0.55, 'rgba(255, 118, 32, 0.36)');
+  grad.addColorStop(0.85, 'rgba(255, 64, 12, 0.08)');
+  grad.addColorStop(1.0, 'rgba(255, 42, 8, 0.0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, width, height);
+
+  const tex = new THREE.CanvasTexture(canvas as unknown as HTMLCanvasElement);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tracker.trackTex(tex);
+}
+
+function createEmberStreakTexture(tracker: ElementResourceTracker): THREE.Texture {
+  const width = 64;
+  const height = 128;
+  const canvas = createCanvas2D(width, height);
+  const ctx = getCanvas2DContext(canvas);
+  if (!canvas || !ctx) {
+    return createRadialGlowTexture(255, 140, 40, true, tracker);
+  }
+  ctx.clearRect(0, 0, width, height);
+
+  // Horizontal center falloff + vertical shock streak
+  const vGrad = ctx.createLinearGradient(0, 0, 0, height);
+  vGrad.addColorStop(0.0, 'rgba(255, 244, 200, 0.92)');
+  vGrad.addColorStop(0.32, 'rgba(255, 148, 42, 0.56)');
+  vGrad.addColorStop(0.76, 'rgba(255, 76, 18, 0.16)');
+  vGrad.addColorStop(1.0, 'rgba(255, 40, 8, 0.0)');
+
+  const hGrad = ctx.createRadialGradient(width / 2, 18, 1, width / 2, height * 0.45, width * 0.48);
+  hGrad.addColorStop(0.0, 'rgba(255, 240, 195, 0.85)');
+  hGrad.addColorStop(0.45, 'rgba(255, 130, 34, 0.32)');
+  hGrad.addColorStop(1.0, 'rgba(255, 60, 12, 0.0)');
+
+  ctx.fillStyle = vGrad;
+  ctx.fillRect(width * 0.34, 0, width * 0.32, height);
+  ctx.fillStyle = hGrad;
+  ctx.fillRect(0, 0, width, height);
+
+  // Crisp hot micro-ember flecks in wake
+  for (let i = 0; i < 10; i++) {
+    const px = width * (0.28 + hash01(i * 7.3 + 2) * 0.44);
+    const py = height * (0.2 + hash01(i * 11.1 + 5) * 0.7);
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(255, 232, 168, 0.85)' : 'rgba(255, 138, 44, 0.72)';
+    ctx.beginPath();
+    ctx.arc(px, py, 1.3 + (i % 2) * 0.7, 0, Math.PI * 2);
+    ctx.fill();
+  }
 
   const tex = new THREE.CanvasTexture(canvas as unknown as HTMLCanvasElement);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -145,6 +218,7 @@ export class NightBattleVFXSystem {
 
   private readonly missileGroup = new THREE.Group();
   private readonly missileExhaustGroup = new THREE.Group();
+  private readonly missileExhaustCones: THREE.Mesh[] = [];
   private readonly missileExhaustSprites: THREE.Mesh[] = [];
   private readonly missileGlowBillboard: THREE.Mesh;
   private readonly missileTrailMeshes: Array<{ mesh: THREE.Mesh; mat: THREE.MeshBasicMaterial }> = [];
@@ -191,15 +265,16 @@ export class NightBattleVFXSystem {
     const fireballGlowTex = createRadialGlowTexture(255, 108, 28, true, tracker);
     const thermalGlowTex = createRadialGlowTexture(255, 148, 42, true, tracker);
     const rocketFlameTex = createFlamePlumeTexture(tracker);
+    const bulletWakeTex = createBulletWakeTexture(tracker);
+    const emberStreakTex = createEmberStreakTexture(tracker);
     const nightSkyTex = createNightSkyGradientTexture(tracker);
 
-    // 0. Realistic Night Sky Dome + Starfield
+    // 0. Realistic Night Sky Dome + Starfield (always drawn first behind all transparent VFX)
     this.nightSkyMat = tracker.trackMat(
       new THREE.MeshBasicMaterial({
         map: nightSkyTex,
         side: THREE.BackSide,
-        transparent: true,
-        opacity: 1,
+        transparent: false,
         depthWrite: false,
         fog: false,
       })
@@ -208,6 +283,7 @@ export class NightBattleVFXSystem {
       tracker.trackGeo(new THREE.SphereGeometry(1650, 32, 20)),
       this.nightSkyMat
     );
+    this.nightSkyDome.renderOrder = -100;
     this.nightSkyDome.visible = false;
     this.group.add(this.nightSkyDome);
 
@@ -235,20 +311,72 @@ export class NightBattleVFXSystem {
       })
     );
     this.nightStarField = new THREE.Points(starGeo, this.nightStarMat);
+    this.nightStarField.renderOrder = -90;
     this.nightStarField.visible = false;
     this.group.add(this.nightStarField);
 
-    // 1. Pooled Two-Layer Superheated Thermal Bullets / Tracers
-    //    Core: white-hot incandescent core | Halo: fiery orange/red thermal aura
-    const coreGeo = tracker.trackGeo(new THREE.CylinderGeometry(0.055, 0.025, 1.0, 6));
+    // 1. Pooled Realistic Aerodynamic Ballistic Tracers (Tapered Projectile Core + Gradient Shock Wake + Nose Glint + Ember Streak)
+    const corePts = [
+      new THREE.Vector2(0.004, -0.50),
+      new THREE.Vector2(0.022, -0.18),
+      new THREE.Vector2(0.036, 0.28),
+      new THREE.Vector2(0.026, 0.42),
+      new THREE.Vector2(0.002, 0.50),
+    ];
+    const coreGeo = tracker.trackGeo(new THREE.LatheGeometry(corePts, 8));
     coreGeo.rotateX(Math.PI / 2);
-    const haloGeo = tracker.trackGeo(new THREE.CylinderGeometry(0.16, 0.05, 1.25, 8));
+
+    const haloPts = [
+      new THREE.Vector2(0.008, -0.68),
+      new THREE.Vector2(0.058, -0.26),
+      new THREE.Vector2(0.118, 0.16),
+      new THREE.Vector2(0.068, 0.42),
+      new THREE.Vector2(0.012, 0.52),
+    ];
+    const haloGeo = tracker.trackGeo(new THREE.LatheGeometry(haloPts, 10));
     haloGeo.rotateX(Math.PI / 2);
+
+    const tipGeo = tracker.trackGeo(new THREE.SphereGeometry(0.068, 8, 6));
+
+    // Crossed longitudinal ember wake ribbon along -Z (visible cleanly from all camera angles)
+    const wakePlaneA = new THREE.PlaneGeometry(0.46, 1.45);
+    wakePlaneA.rotateX(Math.PI / 2);
+    wakePlaneA.translate(0, 0, -0.45);
+    const wakePlaneB = new THREE.PlaneGeometry(0.46, 1.45);
+    wakePlaneB.rotateX(Math.PI / 2);
+    wakePlaneB.rotateZ(Math.PI / 2);
+    wakePlaneB.translate(0, 0, -0.45);
+    // Merge both planes cleanly into one lightweight indexed geometry
+    const posA = wakePlaneA.attributes.position.array as Float32Array;
+    const uvA = wakePlaneA.attributes.uv.array as Float32Array;
+    const idxA = wakePlaneA.index!.array;
+    const posB = wakePlaneB.attributes.position.array as Float32Array;
+    const uvB = wakePlaneB.attributes.uv.array as Float32Array;
+    const idxB = wakePlaneB.index!.array;
+    const wakeGeo = tracker.trackGeo(new THREE.BufferGeometry());
+    const mergedPos = new Float32Array(posA.length + posB.length);
+    mergedPos.set(posA, 0);
+    mergedPos.set(posB, posA.length);
+    const mergedUv = new Float32Array(uvA.length + uvB.length);
+    mergedUv.set(uvA, 0);
+    mergedUv.set(uvB, uvA.length);
+    const vertOffset = posA.length / 3;
+    const mergedIdx = new Uint16Array(idxA.length + idxB.length);
+    mergedIdx.set(idxA, 0);
+    for (let k = 0; k < idxB.length; k++) {
+      mergedIdx[idxA.length + k] = idxB[k] + vertOffset;
+    }
+    wakeGeo.setAttribute('position', new THREE.BufferAttribute(mergedPos, 3));
+    wakeGeo.setAttribute('uv', new THREE.BufferAttribute(mergedUv, 2));
+    wakeGeo.setIndex(new THREE.BufferAttribute(mergedIdx, 1));
+    wakePlaneA.dispose();
+    wakePlaneB.dispose();
 
     for (let i = 0; i < TRACER_POOL_SIZE; i++) {
       const coreMat = tracker.trackMat(
         new THREE.MeshBasicMaterial({
-          color: '#fffbe6',
+          map: bulletWakeTex,
+          color: '#fffce8',
           transparent: true,
           opacity: 0,
           blending: THREE.AdditiveBlending,
@@ -258,7 +386,8 @@ export class NightBattleVFXSystem {
       );
       const haloMat = tracker.trackMat(
         new THREE.MeshBasicMaterial({
-          color: '#ff701c',
+          map: bulletWakeTex,
+          color: '#ff7b1c',
           transparent: true,
           opacity: 0,
           blending: THREE.AdditiveBlending,
@@ -266,16 +395,43 @@ export class NightBattleVFXSystem {
           fog: false,
         })
       );
+      const tipMat = tracker.trackMat(
+        new THREE.MeshBasicMaterial({
+          color: '#ffffff',
+          transparent: true,
+          opacity: 0,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+          fog: false,
+        })
+      );
+      const wakeMat = tracker.trackMat(
+        new THREE.MeshBasicMaterial({
+          map: emberStreakTex,
+          color: '#ff962e',
+          transparent: true,
+          opacity: 0,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+          side: THREE.DoubleSide,
+          fog: false,
+        })
+      );
+
       const coreMesh = new THREE.Mesh(coreGeo, coreMat);
       const haloMesh = new THREE.Mesh(haloGeo, haloMat);
+      const tipMesh = new THREE.Mesh(tipGeo, tipMat);
+      const wakeMesh = new THREE.Mesh(wakeGeo, wakeMat);
       coreMesh.castShadow = false;
       haloMesh.castShadow = false;
+      tipMesh.castShadow = false;
+      wakeMesh.castShadow = false;
 
       const tg = new THREE.Group();
-      tg.add(haloMesh, coreMesh);
+      tg.add(wakeMesh, haloMesh, coreMesh, tipMesh);
       tg.visible = false;
       this.group.add(tg);
-      this.tracerVisuals.push({ group: tg, coreMesh, coreMat, haloMesh, haloMat });
+      this.tracerVisuals.push({ group: tg, coreMesh, coreMat, haloMesh, haloMat, tipMesh, tipMat, wakeMesh, wakeMat });
     }
 
     // 2. Pooled Target Impact Thermal Sparks (soft radial flash + incandescent core, zero wireframe!)
@@ -313,40 +469,53 @@ export class NightBattleVFXSystem {
       this.impactSparkVisuals.push({ group: sg, flareMesh, flareMat, sparksMesh, sparksMat });
     }
 
-    // 3. Hero Tank Guided Missile (Thermal Rocket Body + White-Hot Plume + Thermal Glow + Ember Trail)
-    const missileBodyGeo = tracker.trackGeo(new THREE.CylinderGeometry(0.11, 0.13, 1.55, 10));
-    missileBodyGeo.rotateX(Math.PI / 2);
-    const missileBodyMat = tracker.trackMat(
-      new THREE.MeshStandardMaterial({
-        color: '#e5e7eb',
-        emissive: '#ff6b1a',
-        emissiveIntensity: 0.9,
-        roughness: 0.35,
-        metalness: 0.65,
-      })
-    );
-    const missileBody = new THREE.Mesh(missileBodyGeo, missileBodyMat);
+    // 3. Hero Tank Guided Missile (Ultra-Realistic Multi-Part ATGM + Layered 3D Mach-Diamond Rocket Plume + Ember Trail)
+    const missileBody = buildTacticalThermalMissileGroup(tracker, { activeEngine: true, scale: 1.55 });
 
-    // Soft multi-sprite rocket exhaust plume (zero polygon edges from any view angle)
-    const exhaustSpriteGeo = tracker.trackGeo(new THREE.PlaneGeometry(1.6, 1.6));
-    for (let i = 0; i < 4; i++) {
-      const eMat = tracker.trackMat(
+    // Layered 3D supersonic rocket flame cones anchored flush at nozzle bell (z = -1.16) tapering aft (-Z).
+    // ConeGeometry has base at -Y and apex at +Y; rotateX(-Math.PI / 2) maps base -> +Z (at nozzle), apex -> -Z (trailing aft).
+    const makePlumeCone = (radius: number, len: number, colorHex: string, opacity: number) => {
+      const geo = tracker.trackGeo(new THREE.ConeGeometry(radius, len, 14, 1, false));
+      geo.rotateX(-Math.PI / 2);
+      geo.translate(0, 0, -1.16 - len * 0.5);
+      const mat = tracker.trackMat(
         new THREE.MeshBasicMaterial({
-          map: i === 0 ? flashGlowTex : fireballGlowTex,
-          color: i === 0 ? '#fff6d0' : '#ff922b',
+          color: colorHex,
           transparent: true,
-          opacity: 0.94 - i * 0.16,
+          opacity,
           blending: THREE.AdditiveBlending,
           depthWrite: false,
           side: THREE.DoubleSide,
           fog: false,
         })
       );
-      const em = new THREE.Mesh(exhaustSpriteGeo, eMat);
-      em.position.z = -0.85 - i * 0.72;
-      em.scale.setScalar(1.0 + i * 0.25);
-      this.missileExhaustGroup.add(em);
-      this.missileExhaustSprites.push(em);
+      return new THREE.Mesh(geo, mat);
+    };
+
+    const corePlumeCone = makePlumeCone(0.11, 1.75, '#fff9db', 0.94);
+    const midPlumeCone = makePlumeCone(0.18, 2.95, '#ff9828', 0.62);
+    const outerPlumeCone = makePlumeCone(0.28, 4.35, '#ff5912', 0.34);
+    this.missileExhaustGroup.add(outerPlumeCone, midPlumeCone, corePlumeCone);
+    this.missileExhaustCones.push(corePlumeCone, midPlumeCone, outerPlumeCone);
+
+    // Bright Mach-diamond shock nodes inside the supersonic rocket exhaust
+    const shockNodeGeo = tracker.trackGeo(new THREE.SphereGeometry(0.11, 10, 8));
+    for (let i = 0; i < 4; i++) {
+      const sMat = tracker.trackMat(
+        new THREE.MeshBasicMaterial({
+          color: i === 0 ? '#ffffff' : i === 1 ? '#ffe49e' : '#ff9c33',
+          transparent: true,
+          opacity: 0.92 - i * 0.16,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+          fog: false,
+        })
+      );
+      const sm = new THREE.Mesh(shockNodeGeo, sMat);
+      sm.position.z = -1.35 - i * 0.68;
+      sm.scale.set(0.95 - i * 0.14, 0.95 - i * 0.14, 1.85);
+      this.missileExhaustGroup.add(sm);
+      this.missileExhaustSprites.push(sm);
     }
 
     const missileHaloMat = tracker.trackMat(
@@ -354,29 +523,28 @@ export class NightBattleVFXSystem {
         map: thermalGlowTex,
         color: '#ff8e24',
         transparent: true,
-        opacity: 0.96,
+        opacity: 0.72,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
         side: THREE.DoubleSide,
         fog: false,
       })
     );
-    this.missileGlowBillboard = new THREE.Mesh(tracker.trackGeo(new THREE.PlaneGeometry(5.6, 5.6)), missileHaloMat);
+    this.missileGlowBillboard = new THREE.Mesh(tracker.trackGeo(new THREE.PlaneGeometry(3.6, 3.6)), missileHaloMat);
+    this.missileGlowBillboard.position.z = -1.45;
     this.missileGroup.add(missileBody, this.missileExhaustGroup, this.missileGlowBillboard);
     this.missileGroup.visible = false;
     this.group.add(this.missileGroup);
 
-    const missileTrailGeo = tracker.trackGeo(new THREE.PlaneGeometry(2.35, 2.35));
-    for (let i = 0; i < 10; i++) {
+    const missileTrailGeo = tracker.trackGeo(new THREE.SphereGeometry(0.32, 8, 6));
+    for (let i = 0; i < 14; i++) {
       const mat = tracker.trackMat(
         new THREE.MeshBasicMaterial({
-          map: i < 5 ? fireballGlowTex : smokeTex,
-          color: i < 5 ? '#ffa43d' : '#ffd2a6',
+          color: i < 6 ? '#ff9d38' : '#d6a47e',
           transparent: true,
-          opacity: 0.65,
-          blending: THREE.AdditiveBlending,
+          opacity: i < 6 ? 0.42 : 0.22,
+          blending: i < 6 ? THREE.AdditiveBlending : THREE.NormalBlending,
           depthWrite: false,
-          side: THREE.DoubleSide,
           fog: false,
         })
       );
@@ -479,15 +647,17 @@ export class NightBattleVFXSystem {
 
       eg.add(flashMesh, fireballMesh, shockRing);
 
-      const puffGeo = tracker.trackGeo(new THREE.SphereGeometry(1.5, 9, 8));
+      const puffGeo = tracker.trackGeo(new THREE.PlaneGeometry(3.8, 3.8));
       const smokePuffs: ExplosionVisual['smokePuffs'] = [];
       for (let i = 0; i < 12; i++) {
         const pMat = tracker.trackMat(
           new THREE.MeshBasicMaterial({
+            map: smokeTex,
             color: smokeTint,
             transparent: true,
             opacity: 0,
             depthWrite: false,
+            side: THREE.DoubleSide,
           })
         );
         const pm = new THREE.Mesh(puffGeo, pMat);
@@ -497,7 +667,7 @@ export class NightBattleVFXSystem {
           mesh: pm,
           mat: pMat,
           dir: new THREE.Vector3(Math.cos(ang) * 0.55, 0.95 + hash01(i * 4.3) * 0.85, Math.sin(ang) * 0.55),
-          speed: 3.6 + hash01(i * 7.1) * 4.5,
+          speed: 3.2 + hash01(i * 7.1) * 4.0,
         });
       }
 
@@ -530,7 +700,9 @@ export class NightBattleVFXSystem {
       };
     };
 
-    this.explosionVisuals.push(makeExplosion(0x221f1d), makeExplosion(0x26221f));
+    for (let e = 0; e < EXPLOSION_POOL_SIZE; e++) {
+      this.explosionVisuals.push(makeExplosion(e % 2 === 0 ? 0x221f1d : 0x282320));
+    }
 
     // 6. Smoke Plumes
     const buildPlume = (count: number, colorHex: number): PlumeSpritePool => {
@@ -806,8 +978,9 @@ export class NightBattleVFXSystem {
       if (p.mesh.visible) {
         const dist = ex.age * p.speed;
         p.mesh.position.set(p.dir.x * dist * 0.55, p.dir.y * dist * 0.82 + 1.1, p.dir.z * dist * 0.55);
-        p.mesh.scale.setScalar(1.0 + Math.min(4.4, ex.age * 0.72));
-        p.mat.opacity = ex.smokeIntensity * 0.74;
+        p.mesh.lookAt(camPos);
+        p.mesh.scale.setScalar(0.95 + Math.min(3.4, ex.age * 0.62));
+        p.mat.opacity = ex.smokeIntensity * 0.62;
       }
     }
 
@@ -864,7 +1037,13 @@ export class NightBattleVFXSystem {
     // Camera local coordinates for billboard facing
     worldOffsetToLocal(state.camera.position.x, state.camera.position.y, state.camera.position.z, this.tmpVecB);
 
-    // 1. Two-Layer Superheated Thermal Bullets & Tracers (white-hot core + glowing thermal heat wake)
+    const isBridgeFinalBattle =
+      state.scene.id === '04-bridge-clashes' ||
+      state.scene.id === '05-stryker-target-hits' ||
+      state.scene.id === '06-stryker-reload-resume' ||
+      state.scene.id === '07-river-finale';
+
+    // 1. Sleek Aerodynamic Thermal Bullets & Tracers (tapered hot slug + supersonic wake + tip glint + ember ribbon)
     for (let i = 0; i < this.tracerVisuals.length; i++) {
       const tv = this.tracerVisuals[i];
       const ts = state.tracers[i];
@@ -881,17 +1060,37 @@ export class NightBattleVFXSystem {
       tv.group.position.copy(this.tmpVecA);
       tv.group.lookAt(this.tmpVecC);
 
-      const lengthScale = ts.kind === 'tank-shell' ? 11.0 : ts.kind === 'autocannon' ? 7.2 : 5.2;
-      const widthScale = ts.kind === 'tank-shell' ? 1.55 : ts.kind === 'autocannon' ? 1.1 : 0.78;
-      const heatBoost = 0.92 + ts.heat * 0.55;
+      const lengthScale = ts.kind === 'tank-shell' ? 10.5 : ts.kind === 'autocannon' ? 6.4 : 4.8;
+      const widthScale = ts.kind === 'tank-shell' ? 1.35 : ts.kind === 'autocannon' ? 0.92 : 0.68;
+      const heatBoost = 0.88 + ts.heat * 0.48;
 
-      tv.coreMesh.scale.set(widthScale * 0.88, widthScale * 0.88, lengthScale);
+      tv.coreMesh.scale.set(widthScale, widthScale, lengthScale);
       tv.haloMesh.scale.set(widthScale * heatBoost, widthScale * heatBoost, lengthScale * 1.15);
+      tv.tipMesh.position.set(0, 0, lengthScale * 0.44);
+      tv.tipMesh.scale.setScalar(widthScale * (0.95 + ts.heat * 0.4));
 
       tv.coreMat.color.set(ts.heat > 0.88 ? '#ffffff' : '#fff5c8');
       tv.coreMat.opacity = clamp01(ts.intensity * 1.0);
-      tv.haloMat.color.set(ts.colorType === 'red' ? '#ff4218' : '#ff9022');
+      tv.haloMat.color.set(ts.colorType === 'red' ? '#ff3c14' : '#ff8c24');
       tv.haloMat.opacity = clamp01(ts.intensity * ts.heat * 0.92);
+      tv.tipMat.color.set(ts.colorType === 'red' ? '#ffd7c2' : '#fffdf0');
+      tv.tipMat.opacity = clamp01(ts.intensity * 0.96);
+
+      const showEmberWake = isBridgeFinalBattle || ts.kind === 'autocannon' || ts.kind === 'tank-shell';
+      tv.wakeMesh.visible = showEmberWake;
+      if (showEmberWake) {
+        const shimmer = 0.86 + 0.14 * Math.sin(t * 36 + i * 2.1);
+        tv.wakeMesh.scale.set(
+          widthScale * (isBridgeFinalBattle && ts.kind === 'autocannon' ? 1.45 : 1.05),
+          widthScale * (isBridgeFinalBattle && ts.kind === 'autocannon' ? 1.45 : 1.05),
+          lengthScale * (isBridgeFinalBattle && ts.kind === 'autocannon' ? 1.35 : 0.95)
+        );
+        tv.wakeMesh.rotation.z = (i * 0.73 + t * 2.2) % Math.PI;
+        tv.wakeMat.color.set(ts.colorType === 'red' ? '#ff4f1e' : '#ffaa3b');
+        tv.wakeMat.opacity = clamp01(
+          ts.intensity * ts.heat * shimmer * (isBridgeFinalBattle && ts.kind === 'autocannon' ? 0.82 : 0.54)
+        );
+      }
     }
 
     // 2. Target Impact Thermal Sparks (where Stryker bullets & heavy rounds slam into targets)
@@ -924,25 +1123,26 @@ export class NightBattleVFXSystem {
       this.tmpVecC.copy(this.tmpVecA).add(this.tmpDir);
       this.missileGroup.lookAt(this.tmpVecC);
       const pulse = 0.94 + Math.sin(t * 48) * 0.14;
+      for (let i = 0; i < this.missileExhaustCones.length; i++) {
+        this.missileExhaustCones[i].scale.set(1.0 + Math.sin(t * 62 + i) * 0.08, 1.0 + Math.cos(t * 58 + i) * 0.08, pulse);
+      }
       for (let i = 0; i < this.missileExhaustSprites.length; i++) {
         const es = this.missileExhaustSprites[i];
-        es.lookAt(this.tmpVecB);
-        es.scale.setScalar((1.0 + i * 0.28) * pulse);
+        es.scale.set((0.95 - i * 0.14) * pulse, (0.95 - i * 0.14) * pulse, 1.85 * pulse);
       }
       this.missileGlowBillboard.lookAt(this.tmpVecB);
 
       for (let i = 0; i < this.missileTrailMeshes.length; i++) {
         const tm = this.missileTrailMeshes[i];
         tm.mesh.visible = true;
-        const backDist = 1.6 + i * 2.1;
+        const backDist = 3.2 + i * 1.45;
         tm.mesh.position.set(
           this.tmpVecA.x - this.tmpDir.x * backDist,
           this.tmpVecA.y - this.tmpDir.y * backDist,
           this.tmpVecA.z - this.tmpDir.z * backDist
         );
-        tm.mesh.lookAt(this.tmpVecB);
-        tm.mesh.scale.setScalar(Math.max(0.35, 1.35 - i * 0.1));
-        tm.mat.opacity = Math.max(0.12, (1 - i / this.missileTrailMeshes.length) * 0.72);
+        tm.mesh.scale.setScalar(0.6 + i * 0.14);
+        tm.mat.opacity = Math.max(0.05, (1 - i / this.missileTrailMeshes.length) * (i < 6 ? 0.45 : 0.24));
       }
     } else {
       for (let i = 0; i < this.missileTrailMeshes.length; i++) {

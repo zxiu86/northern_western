@@ -29,15 +29,16 @@ import { NightBattleVFXSystem } from '../shared/nightBattle/NightBattleVFX';
 type PlaybackMode = 'idle' | 'playing' | 'paused' | 'completed';
 
 /**
- * NightBattleElement — "NIGHT BATTLE — معركة الليل" (76s Smooth Cinematic Film)
+ * NightBattleElement — "NIGHT BATTLE — معركة الليل" (90s Smooth Cinematic Film)
  * ----------------------------------------------------------------------------
  * Self-contained Three.js night-combat plugin auto-discovered from `src/elements/`.
  * Features:
  * - North & South armored vehicles engaging from afar + 20 distributed soldiers firing
- * - Smooth aerial opening -> right-side tank approach & missile launch
+ * - Smooth aerial opening -> right-side tank approach & realistic thermal missile launch
  * - Smooth rise & very-low-angle approach to M777 Howitzer -> sudden artillery blast
  * - Return to Main Central Bridge clashes -> Stryker heavy fire hitting target
  *   -> pullback to Stryker firing -> reload pause -> resumed firing
+ * - 200m over-river stationary panorama finale framing Main Bridge + North & South cities + explosions
  * - Realistic night sky, moonlight & superheated glowing thermal rounds/missiles/shells
  */
 export function createNightBattleElement(manifest: ElementManifest): ElementInstance {
@@ -442,9 +443,9 @@ const nightBattleDefinition: ElementModuleDefinition = {
   id: 'night-battle-01',
   type: 'night-battle-cinematic',
   name: 'Night Battle — معركة الليل',
-  label: 'Night Battle Film (76s)',
+  label: 'Night Battle Film (90s)',
   description:
-    'Realistic night-battle cinematic across North & South City: aerial opening, smooth right-side tank approach & missile launch, smooth rise & very-low-angle M777 Howitzer blast, Main Bridge clashes, Stryker heavy barrage target hits, reload pause & resumed fire, 20 soldiers exchanging fire, and thermal glowing rounds.',
+    'Realistic night-battle cinematic across North & South City: aerial opening, smooth right-side tank approach & thermal missile launch, smooth rise & very-low-angle M777 Howitzer blast, Main Bridge clashes, Stryker heavy barrage target hits, reload pause & resumed fire, 200m over-river finale, 20 soldiers exchanging fire, and thermal glowing rounds.',
   region: 'north',
   neighborhood: 'north-castle',
   defaultVariant: 'full-film',

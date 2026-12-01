@@ -214,17 +214,8 @@ export function createMainCentralBridgeElement(manifest: ElementManifest): Eleme
 
       const bridgeGroup = new THREE.Group();
 
-      // Smooth cosine-bell profile with flat horizontal approach ends at y = 0.24 - UNTOUCHED
-      const apronLen = 6.5;
-      const spanStart = -len / 2 + apronLen;
-      const spanLen = len - apronLen * 2;
-      const archRise = 3.2;
-
-      const deckYAt = (z: number) => {
-        if (Math.abs(z) >= len / 2 - apronLen) return 0.24;
-        const u = (z - spanStart) / spanLen;
-        return 0.24 + 0.5 * (1 - Math.cos(u * Math.PI * 2)) * archRise;
-      };
+      // Level flat horizontal bridge profile at y = 0.24 (no center arch hump or slope)
+      const deckYAt = (_z: number) => 0.24;
 
       // 1. Continuous 4-lane asphalt ribbon
       const steps = 24;

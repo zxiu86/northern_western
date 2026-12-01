@@ -8,9 +8,10 @@ import {
 } from '../../../data/worldConfig';
 import { clamp01, EASINGS, lerp } from '../AnimationCore';
 
-export const NIGHT_BATTLE_DURATION_SECONDS = 76;
+export const NIGHT_BATTLE_DURATION_SECONDS = 90;
 export const TRACER_POOL_SIZE = 108;
 export const IMPACT_SPARK_POOL_SIZE = 20;
+export const EXPLOSION_POOL_SIZE = 6;
 
 export type NightBattleSceneId =
   | '01-aerial-sky'
@@ -18,7 +19,8 @@ export type NightBattleSceneId =
   | '03-howitzer-low-angle'
   | '04-bridge-clashes'
   | '05-stryker-target-hits'
-  | '06-stryker-reload-resume';
+  | '06-stryker-reload-resume'
+  | '07-river-finale';
 
 export interface NightBattleSceneSpec {
   id: NightBattleSceneId;
@@ -69,7 +71,14 @@ export const NIGHT_BATTLE_SCENES: readonly NightBattleSceneSpec[] = [
     titleEn: 'Pullback, Reload Pause & Resumed Fire',
     titleAr: 'تراجع الكاميرا والتلقيم واستئناف الضرب',
     startSec: 55.0,
-    endSec: 76.0,
+    endSec: 72.5,
+  },
+  {
+    id: '07-river-finale',
+    titleEn: '200m Over-River Panorama Finale',
+    titleAr: 'المشهد الختامي فوق النهر على بُعد 200 متر',
+    startSec: 72.5,
+    endSec: 90.0,
   },
 ];
 
@@ -269,7 +278,7 @@ export const STRYKER_BURST1_END = 61.6;
 export const STRYKER_RELOAD_START = 61.6;
 export const STRYKER_RELOAD_END = 67.4;
 export const STRYKER_BURST2_START = 67.4;
-export const STRYKER_BURST2_END = 75.6;
+export const STRYKER_BURST2_END = 89.6;
 
 export function isStrykerFiringAt(t: number): boolean {
   return (
@@ -281,6 +290,20 @@ export function isStrykerFiringAt(t: number): boolean {
 export function isStrykerReloadingAt(t: number): boolean {
   return t > STRYKER_RELOAD_START && t < STRYKER_RELOAD_END;
 }
+
+// 200m Over-River Finale Camera Position (directly above river centerline looking west at Main Bridge)
+const FINALE_CAM_X = CENTER_BRIDGE.centerX + 186;
+const FINALE_CAM_Z = getRiverCenterZ(FINALE_CAM_X);
+const FINALE_CAM_POS: WorldPosition = {
+  x: FINALE_CAM_X,
+  y: 66,
+  z: FINALE_CAM_Z,
+};
+const FINALE_CAM_TARGET: WorldPosition = {
+  x: CENTER_BRIDGE.centerX,
+  y: 2.5,
+  z: CENTER_BRIDGE.centerZ,
+};
 
 export function getNightBattleKeyLocations() {
   return {
@@ -297,6 +320,8 @@ export function getNightBattleKeyLocations() {
       y: CENTER_BRIDGE.deckElevation,
       z: CENTER_BRIDGE.centerZ,
     },
+    finaleCameraPos: FINALE_CAM_POS,
+    finaleCameraTarget: FINALE_CAM_TARGET,
   };
 }
 
@@ -431,11 +456,14 @@ function buildPeriodicShots(start: number, end: number, cadence: number, offset:
 const SUPPORT_SHOT_TABLES = new Map<string, number[]>(
   SUPPORT_VEHICLES.map((v) => [
     v.id,
-    buildPeriodicShots(1.0, v.id === 'south-abrams-right' ? 22.0 : 75.0, v.cadenceSec, v.phaseOffset),
+    buildPeriodicShots(1.0, v.id === 'south-abrams-right' ? 22.0 : 89.2, v.cadenceSec, v.phaseOffset),
   ])
 );
 
-const BRIDGE_TARGET_SHOTS = buildPeriodicShots(40.2, 54.0, 2.2, 0.2);
+const BRIDGE_TARGET_SHOTS = [
+  ...buildPeriodicShots(40.2, 54.0, 2.2, 0.2),
+  ...buildPeriodicShots(68.2, 89.2, 1.35, 0.1),
+];
 
 function evaluateHeroRightTank(t: number): NightVehiclePoseState {
   // Drives smoothly forward from (256, -158) to (232, -136) over t = 3.5 -> 13.8s, pauses, fires missile at 16.5s
@@ -475,7 +503,7 @@ function evaluateHeroRightTank(t: number): NightVehiclePoseState {
     barrelRecoil: cannonAge >= 0 && cannonAge < 0.6 ? Math.sin((cannonAge / 0.6) * Math.PI) * 0.3 : 0,
     muzzleFlash: Math.max(missileFlash, cannonFlash),
     missileFired: t >= HERO_TANK_MISSILE_FIRE_TIME,
-    shotTimestamps: [cannonShotTime, 27.5, 48.0, 63.0],
+    shotTimestamps: [cannonShotTime, 27.5, 48.0, 63.0, 77.5, 84.5],
   };
 }
 
@@ -1045,7 +1073,7 @@ function buildTracerSchedule(): TracerScheduleSpec[] {
   }
 
   // Hero Right-Side Tank Cannon Shots (other than the big missile at 16.5s)
-  for (const cannonT of [2.4, 6.2, 27.5, 48.0, 63.0]) {
+  for (const cannonT of [2.4, 6.2, 27.5, 48.0, 63.0, 77.5, 84.5]) {
     specs.push({
       startTime: cannonT,
       duration: 0.9,
@@ -1065,11 +1093,11 @@ function buildTracerSchedule(): TracerScheduleSpec[] {
     });
   }
 
-  // 4. All 20 Infantry Soldiers (10 North + 10 South) Exchanging Glowing Thermal Rifle Fire (0s -> 75.5s)
+  // 4. All 20 Infantry Soldiers (10 North + 10 South) Exchanging Glowing Thermal Rifle Fire (0s -> 89.2s)
   for (let i = 0; i < TWENTY_SOLDIERS.length; i++) {
     const s = TWENTY_SOLDIERS[i];
     const startOffset = hash01(i * 5.3 + 2.1) * 0.9;
-    for (let fireT = 0.25 + startOffset; fireT <= 75.2; fireT += 0.92 + (i % 3) * 0.14) {
+    for (let fireT = 0.25 + startOffset; fireT <= 89.2; fireT += 0.92 + (i % 3) * 0.14) {
       specs.push({
         startTime: Number(fireT.toFixed(2)),
         duration: 0.64,
@@ -1221,45 +1249,45 @@ function buildCameraKeyframes(): CameraKeyframe[] {
     {
       t: 13.5,
       pos: {
-        x: heroTankLaunchPos.x + heroFwdX * 11.8 - heroRightX * 11.2,
-        y: heroTankLaunchPos.y + 4.4,
-        z: heroTankLaunchPos.z + heroFwdZ * 11.8 - heroRightZ * 11.2,
+        x: heroTankLaunchPos.x + heroFwdX * 10.6 - heroRightX * 10.2,
+        y: heroTankLaunchPos.y + 4.2,
+        z: heroTankLaunchPos.z + heroFwdZ * 10.6 - heroRightZ * 10.2,
       },
       target: {
-        x: heroTankLaunchPos.x + heroFwdX * 1.6,
-        y: heroTankLaunchPos.y + 2.35,
-        z: heroTankLaunchPos.z + heroFwdZ * 1.6,
+        x: heroTankLaunchPos.x + heroFwdX * 1.4,
+        y: heroTankLaunchPos.y + 2.45,
+        z: heroTankLaunchPos.z + heroFwdZ * 1.4,
       },
-      fov: 43,
+      fov: 42,
     },
     {
       t: 16.5,
       pos: {
-        x: heroTankLaunchPos.x + heroFwdX * 11.2 - heroRightX * 10.6,
-        y: heroTankLaunchPos.y + 3.9,
-        z: heroTankLaunchPos.z + heroFwdZ * 11.2 - heroRightZ * 10.6,
+        x: heroTankLaunchPos.x + heroFwdX * 9.8 - heroRightX * 9.4,
+        y: heroTankLaunchPos.y + 3.7,
+        z: heroTankLaunchPos.z + heroFwdZ * 9.8 - heroRightZ * 9.4,
       },
       target: {
-        x: heroTankLaunchPos.x + heroFwdX * 2.4,
-        y: heroTankLaunchPos.y + 2.8,
-        z: heroTankLaunchPos.z + heroFwdZ * 2.4,
+        x: heroTankLaunchPos.x + heroFwdX * 2.0,
+        y: heroTankLaunchPos.y + 2.85,
+        z: heroTankLaunchPos.z + heroFwdZ * 2.0,
       },
-      fov: 44,
+      fov: 42,
     },
-    // Hold tank + climbing missile together in frame right after ignition (16.5s -> 17.7s)
+    // Hold tank + climbing realistic missile together in crisp medium-close frame right after ignition (16.5s -> 17.8s)
     {
-      t: 17.7,
+      t: 17.8,
       pos: {
-        x: heroTankLaunchPos.x + heroFwdX * 10.2 - heroRightX * 12.2,
-        y: heroTankLaunchPos.y + 4.2,
-        z: heroTankLaunchPos.z + heroFwdZ * 10.2 - heroRightZ * 12.2,
+        x: heroTankLaunchPos.x + heroFwdX * 8.6 - heroRightX * 10.4,
+        y: heroTankLaunchPos.y + 4.1,
+        z: heroTankLaunchPos.z + heroFwdZ * 8.6 - heroRightZ * 10.4,
       },
       target: {
-        x: heroTankLaunchPos.x + heroFwdX * 7.5,
-        y: heroTankLaunchPos.y + 5.8,
-        z: heroTankLaunchPos.z + heroFwdZ * 7.5,
+        x: heroTankLaunchPos.x + heroFwdX * 6.5,
+        y: heroTankLaunchPos.y + 5.2,
+        z: heroTankLaunchPos.z + heroFwdZ * 6.5,
       },
-      fov: 45,
+      fov: 43,
     },
     // Follow missile climbing arc slightly before rising smoothly into the sky
     {
@@ -1422,34 +1450,58 @@ function buildCameraKeyframes(): CameraKeyframe[] {
       },
       fov: 39,
     },
-    // Stryker resumes firing heavily at 67.4s -> dramatic pull-up finish over Main Bridge combat
+    // Stryker resumes firing heavily at 67.4s -> hold behind/beside Stryker until 71.2s
     {
-      t: 70.5,
+      t: 71.2,
       pos: {
-        x: BRIDGE_STRYKER_POS.x - bFwdX * 10.2 - bRightX * 5.6,
-        y: BRIDGE_STRYKER_POS.y + 4.2,
-        z: BRIDGE_STRYKER_POS.z - bFwdZ * 10.2 - bRightZ * 5.6,
+        x: BRIDGE_STRYKER_POS.x - bFwdX * 10.4 - bRightX * 5.8,
+        y: BRIDGE_STRYKER_POS.y + 4.3,
+        z: BRIDGE_STRYKER_POS.z - bFwdZ * 10.4 - bRightZ * 5.8,
       },
       target: {
         x: BRIDGE_STRYKER_POS.x + bFwdX * 18.0,
         y: BRIDGE_STRYKER_POS.y + 2.2,
         z: BRIDGE_STRYKER_POS.z + bFwdZ * 18.0,
       },
-      fov: 41,
+      fov: 42,
     },
+
+    // 07. Smooth pullback to 200m directly above the river -> stationary finale showing Main Bridge centered + North & South cities + bullets & explosions
     {
-      t: NIGHT_BATTLE_DURATION_SECONDS,
+      t: 74.6,
       pos: {
-        x: CENTER_BRIDGE.centerX - bRightX * 26 - bFwdX * 28,
-        y: 19.5,
-        z: CENTER_BRIDGE.centerZ - bRightZ * 26 - bFwdZ * 28,
+        x: lerp(BRIDGE_STRYKER_POS.x, FINALE_CAM_POS.x, 0.34),
+        y: 26,
+        z: getRiverCenterZ(lerp(BRIDGE_STRYKER_POS.x, FINALE_CAM_POS.x, 0.34)) - 12,
       },
       target: {
         x: CENTER_BRIDGE.centerX,
-        y: 2.2,
-        z: CENTER_BRIDGE.centerZ + 10,
+        y: 2.5,
+        z: CENTER_BRIDGE.centerZ + 4,
       },
-      fov: 43,
+      fov: 45,
+    },
+    {
+      t: 77.8,
+      pos: {
+        x: lerp(BRIDGE_STRYKER_POS.x, FINALE_CAM_POS.x, 0.72),
+        y: 49,
+        z: getRiverCenterZ(lerp(BRIDGE_STRYKER_POS.x, FINALE_CAM_POS.x, 0.72)),
+      },
+      target: { ...FINALE_CAM_TARGET },
+      fov: 48,
+    },
+    {
+      t: 80.5,
+      pos: { ...FINALE_CAM_POS },
+      target: { ...FINALE_CAM_TARGET },
+      fov: 50,
+    },
+    {
+      t: NIGHT_BATTLE_DURATION_SECONDS,
+      pos: { ...FINALE_CAM_POS },
+      target: { ...FINALE_CAM_TARGET },
+      fov: 50,
     },
   ];
 }
@@ -1531,7 +1583,38 @@ export function evaluateNightBattleTimeline(timeSeconds: number): NightBattleFra
     HOWITZER_TARGET_POS,
     1.35
   );
-  const explosions = [missileImpact, shellImpact];
+  const finaleSouthCenterExplosion = evaluateExplosion(
+    t,
+    77.2,
+    { x: 28, y: getTerrainGroundHeight(28, 108) + 0.6, z: 108 },
+    1.45
+  );
+  const finaleNorthWestExplosion = evaluateExplosion(
+    t,
+    80.6,
+    { x: -38, y: getTerrainGroundHeight(-38, -108) + 0.6, z: -108 },
+    1.5
+  );
+  const finaleSouthWestExplosion = evaluateExplosion(
+    t,
+    83.4,
+    { x: -64, y: getTerrainGroundHeight(-64, 128) + 0.6, z: 128 },
+    1.55
+  );
+  const finaleNorthEastExplosion = evaluateExplosion(
+    t,
+    86.2,
+    { x: 46, y: getTerrainGroundHeight(46, -92) + 0.6, z: -92 },
+    1.45
+  );
+  const explosions = [
+    missileImpact,
+    shellImpact,
+    finaleSouthCenterExplosion,
+    finaleNorthWestExplosion,
+    finaleSouthWestExplosion,
+    finaleNorthEastExplosion,
+  ];
 
   const { tracers, impactSparks } = evaluateTracersAndImpacts(t);
 
