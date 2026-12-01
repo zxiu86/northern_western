@@ -10,36 +10,37 @@ import {
 } from '../../api/APIContract';
 import { ElementResourceTracker, enableCastReceiveShadows } from '../shared/materialUtils';
 import {
-  FIRST_DAWN_DURATION_SECONDS,
-  FIRST_DAWN_SCENES,
-  FirstDawnFrameState,
-  evaluateFirstDawnTimeline,
-} from '../shared/firstDawn/FirstDawnTimeline';
+  NIGHT_BATTLE_DURATION_SECONDS,
+  NIGHT_BATTLE_SCENES,
+  NightBattleFrameState,
+  evaluateNightBattleTimeline,
+} from '../shared/nightBattle/NightBattleTimeline';
 import {
-  InfantryRig,
-  VehicleRig,
-  applyInfantryPose,
-  applyVehiclePose,
-  buildInfantryRig,
-  buildVehicleRig,
-  createSharedAssetResources,
-} from '../shared/firstDawn/FirstDawnAssets';
-import { FirstDawnVFXSystem } from '../shared/firstDawn/FirstDawnVFX';
+  NightInfantryRig,
+  NightVehicleRig,
+  applyNightInfantryPose,
+  applyNightVehiclePose,
+  buildNightInfantryRig,
+  buildNightVehicleRig,
+  createSharedNightAssetResources,
+} from '../shared/nightBattle/NightBattleAssets';
+import { NightBattleVFXSystem } from '../shared/nightBattle/NightBattleVFX';
 
 type PlaybackMode = 'idle' | 'playing' | 'paused' | 'completed';
 
 /**
- * FirstDawnElement — "FIRST DAWN — معركة الفجر الأول" (Complete 140s Cinematic Film)
- * -----------------------------------------------------------------------------------
- * Self-contained Three.js cinematic plugin auto-discovered from `src/elements/`.
- * Supports:
- * - Live playback (`Play / Pause Film`, `Restart Film`, `Stop & Clean Up`, `seek:<sec>`)
- *   coordinating cleanly with `ctx.camera` and yielding immediately on manual orbit/focus.
- * - Deterministic fixed-timestep offline rendering via `evaluateAt(timeSeconds, env)`
- *   for 30 / 60 / 120 FPS video export.
- * - Zero Core / Kernel / WorldAPI / Geography modifications.
+ * NightBattleElement — "NIGHT BATTLE — معركة الليل" (76s Smooth Cinematic Film)
+ * ----------------------------------------------------------------------------
+ * Self-contained Three.js night-combat plugin auto-discovered from `src/elements/`.
+ * Features:
+ * - North & South armored vehicles engaging from afar + 20 distributed soldiers firing
+ * - Smooth aerial opening -> right-side tank approach & missile launch
+ * - Smooth rise & very-low-angle approach to M777 Howitzer -> sudden artillery blast
+ * - Return to Main Central Bridge clashes -> Stryker heavy fire hitting target
+ *   -> pullback to Stryker firing -> reload pause -> resumed firing
+ * - Realistic night sky, moonlight & superheated glowing thermal rounds/missiles/shells
  */
-export function createFirstDawnElement(manifest: ElementManifest): ElementInstance {
+export function createNightBattleElement(manifest: ElementManifest): ElementInstance {
   const tracker = new ElementResourceTracker();
   const root = new THREE.Group();
   root.name = `element-${manifest.id}`;
@@ -48,9 +49,9 @@ export function createFirstDawnElement(manifest: ElementManifest): ElementInstan
   worldStageGroup.name = `${manifest.id}-world-stage`;
   worldStageGroup.visible = false;
 
-  const vehicleRigs = new Map<string, VehicleRig>();
-  const infantryRigs = new Map<string, InfantryRig>();
-  let vfxSystem: FirstDawnVFXSystem | null = null;
+  const vehicleRigs = new Map<string, NightVehicleRig>();
+  const infantryRigs = new Map<string, NightInfantryRig>();
+  let vfxSystem: NightBattleVFXSystem | null = null;
   let directorBeaconMat: THREE.MeshStandardMaterial | null = null;
 
   let elementCtx: ElementContext | null = null;
@@ -61,7 +62,6 @@ export function createFirstDawnElement(manifest: ElementManifest): ElementInstan
   let lastNightFactor = -1;
   let meshCount = 0;
 
-  const tmpStageVec = new THREE.Vector3();
   const toStageLocal = (wx: number, wy: number, wz: number, out: THREE.Vector3): void => {
     out.set(wx, wy, wz);
   };
@@ -71,8 +71,6 @@ export function createFirstDawnElement(manifest: ElementManifest): ElementInstan
     const rotY = ctx.placement.rotationY;
     const c = Math.cos(rotY);
     const s = Math.sin(rotY);
-    // Cancel Core's root placement (translate + rotationY) so children inside
-    // worldStageGroup operate directly in exact World Coordinates.
     worldStageGroup.rotation.y = -rotY;
     worldStageGroup.position.set(-px * c + pz * s, -py, -px * s - pz * c);
   };
@@ -104,7 +102,7 @@ export function createFirstDawnElement(manifest: ElementManifest): ElementInstan
   };
 
   const applyFrameState = (
-    state: FirstDawnFrameState,
+    state: NightBattleFrameState,
     applyCamera: boolean,
     deltaSeconds: number,
     isSeeking: boolean
@@ -120,7 +118,7 @@ export function createFirstDawnElement(manifest: ElementManifest): ElementInstan
       const vs = state.vehicles[i];
       const rig = vehicleRigs.get(vs.id);
       if (rig) {
-        applyVehiclePose(rig, vs, state.atmosphere.burnedHumveeEmberStrength, evalCtx);
+        applyNightVehiclePose(rig, vs, evalCtx);
       }
     }
 
@@ -128,16 +126,18 @@ export function createFirstDawnElement(manifest: ElementManifest): ElementInstan
       const inf = state.infantry[i];
       const rig = infantryRigs.get(inf.id);
       if (rig) {
-        applyInfantryPose(rig, inf);
+        applyNightInfantryPose(rig, inf);
       }
     }
 
     vfxSystem?.evaluate(state, toStageLocal);
 
-    root.userData.firstDawnState = {
+    root.userData.nightBattleState = {
       timeSeconds: Number(state.timeSeconds.toFixed(3)),
       sceneId: state.scene.id,
       sceneTitle: state.scene.titleEn,
+      strykerFiring: state.atmosphere.strykerFiringActive,
+      strykerReloading: state.atmosphere.strykerReloading,
       mode,
     };
 
@@ -167,7 +167,7 @@ export function createFirstDawnElement(manifest: ElementManifest): ElementInstan
     lastAppliedTime = -1;
     elementCtx?.setAnimationActive?.(true);
     ensureCameraControl();
-    const state = evaluateFirstDawnTimeline(cinematicTime);
+    const state = evaluateNightBattleTimeline(cinematicTime);
     applyFrameState(state, hasOwnedCamera, 0.033, true);
     lastAppliedTime = cinematicTime;
   };
@@ -187,23 +187,25 @@ export function createFirstDawnElement(manifest: ElementManifest): ElementInstan
     vfxSystem?.restoreSceneLighting();
     releaseCameraControl();
     elementCtx?.setAnimationActive?.(false);
-    root.userData.firstDawnState = {
+    root.userData.nightBattleState = {
       timeSeconds: 0,
-      sceneId: FIRST_DAWN_SCENES[0].id,
-      sceneTitle: FIRST_DAWN_SCENES[0].titleEn,
+      sceneId: NIGHT_BATTLE_SCENES[0].id,
+      sceneTitle: NIGHT_BATTLE_SCENES[0].titleEn,
+      strykerFiring: false,
+      strykerReloading: false,
       mode: 'idle',
     };
   };
 
   const seekToTime = (seconds: number): void => {
     if (tracker.isDisposed()) return;
-    const clamped = Math.max(0, Math.min(FIRST_DAWN_DURATION_SECONDS, seconds));
+    const clamped = Math.max(0, Math.min(NIGHT_BATTLE_DURATION_SECONDS, seconds));
     cinematicTime = clamped;
     mode = 'paused';
     worldStageGroup.visible = true;
     elementCtx?.setAnimationActive?.(false);
     ensureCameraControl();
-    const state = evaluateFirstDawnTimeline(clamped);
+    const state = evaluateNightBattleTimeline(clamped);
     applyFrameState(state, hasOwnedCamera, 0.033, true);
     lastAppliedTime = clamped;
   };
@@ -215,7 +217,6 @@ export function createFirstDawnElement(manifest: ElementManifest): ElementInstan
       elementCtx = ctx;
       syncStageInverseTransform(ctx);
 
-      // Subtle grounded tactical command marker pad at assigned North-Castle slot
       const padMat = tracker.trackMat(
         new THREE.MeshStandardMaterial({ color: '#334155', roughness: 0.78, metalness: 0.28 })
       );
@@ -259,14 +260,13 @@ export function createFirstDawnElement(manifest: ElementManifest): ElementInstan
       enableCastReceiveShadows(markerGroup);
       root.add(markerGroup);
 
-      // Build complete reusable cinematic cast & VFX inside worldStageGroup once
-      const shared = createSharedAssetResources(tracker);
-      const initialFrame = evaluateFirstDawnTimeline(0);
+      const shared = createSharedNightAssetResources(tracker);
+      const initialFrame = evaluateNightBattleTimeline(0);
 
       for (let i = 0; i < initialFrame.vehicles.length; i++) {
         const vs = initialFrame.vehicles[i];
         if (!vehicleRigs.has(vs.id)) {
-          const rig = buildVehicleRig(vs.id, vs.kind, vs.faction, shared, tracker, ctx);
+          const rig = buildNightVehicleRig(vs.id, vs.kind, vs.faction, shared, tracker, ctx);
           vehicleRigs.set(vs.id, rig);
           worldStageGroup.add(rig.root);
         }
@@ -275,13 +275,13 @@ export function createFirstDawnElement(manifest: ElementManifest): ElementInstan
       for (let i = 0; i < initialFrame.infantry.length; i++) {
         const inf = initialFrame.infantry[i];
         if (!infantryRigs.has(inf.id)) {
-          const rig = buildInfantryRig(inf.id, inf.faction, shared, tracker);
+          const rig = buildNightInfantryRig(inf.id, inf.faction, shared, tracker);
           infantryRigs.set(inf.id, rig);
           worldStageGroup.add(rig.root);
         }
       }
 
-      vfxSystem = new FirstDawnVFXSystem(tracker, worldStageGroup);
+      vfxSystem = new NightBattleVFXSystem(tracker, worldStageGroup);
       worldStageGroup.add(vfxSystem.group);
 
       worldStageGroup.visible = false;
@@ -292,7 +292,6 @@ export function createFirstDawnElement(manifest: ElementManifest): ElementInstan
         if (obj instanceof THREE.Mesh) meshCount += 1;
       });
 
-      void tmpStageVec;
       return root;
     },
 
@@ -328,10 +327,10 @@ export function createFirstDawnElement(manifest: ElementManifest): ElementInstan
         const stepDt = dt * speed;
         cinematicTime += stepDt;
 
-        if (cinematicTime >= FIRST_DAWN_DURATION_SECONDS) {
-          cinematicTime = FIRST_DAWN_DURATION_SECONDS;
+        if (cinematicTime >= NIGHT_BATTLE_DURATION_SECONDS) {
+          cinematicTime = NIGHT_BATTLE_DURATION_SECONDS;
           mode = 'completed';
-          const endFrame = evaluateFirstDawnTimeline(cinematicTime);
+          const endFrame = evaluateNightBattleTimeline(cinematicTime);
           applyFrameState(endFrame, hasOwnedCamera, stepDt, false);
           lastAppliedTime = cinematicTime;
           lastNightFactor = env.nightFactor;
@@ -340,17 +339,16 @@ export function createFirstDawnElement(manifest: ElementManifest): ElementInstan
           return;
         }
 
-        const frame = evaluateFirstDawnTimeline(cinematicTime);
+        const frame = evaluateNightBattleTimeline(cinematicTime);
         applyFrameState(frame, hasOwnedCamera, stepDt, false);
         lastAppliedTime = cinematicTime;
         lastNightFactor = env.nightFactor;
         return;
       }
 
-      // Paused or Completed: keep stage visible at frozen timestamp without forcing camera
       worldStageGroup.visible = true;
       if (lastAppliedTime !== cinematicTime || Math.abs(lastNightFactor - env.nightFactor) > 0.01) {
-        const frame = evaluateFirstDawnTimeline(cinematicTime);
+        const frame = evaluateNightBattleTimeline(cinematicTime);
         applyFrameState(frame, false, 0, true);
         lastAppliedTime = cinematicTime;
         lastNightFactor = env.nightFactor;
@@ -359,13 +357,13 @@ export function createFirstDawnElement(manifest: ElementManifest): ElementInstan
 
     evaluateAt(timeSeconds: number, env: EnvironmentUpdateState): void {
       if (tracker.isDisposed() || !elementCtx) return;
-      const clamped = Math.max(0, Math.min(FIRST_DAWN_DURATION_SECONDS, timeSeconds));
+      const clamped = Math.max(0, Math.min(NIGHT_BATTLE_DURATION_SECONDS, timeSeconds));
       const dtSinceLast = clamped - lastAppliedTime;
       const monotonicStep = lastAppliedTime >= 0 && dtSinceLast >= 0 && dtSinceLast <= 0.12;
       cinematicTime = clamped;
       worldStageGroup.visible = true;
 
-      const frame = evaluateFirstDawnTimeline(clamped);
+      const frame = evaluateNightBattleTimeline(clamped);
       applyFrameState(frame, false, monotonicStep ? dtSinceLast : 0.033, !monotonicStep);
       lastAppliedTime = clamped;
       lastNightFactor = env.nightFactor;
@@ -440,13 +438,13 @@ export function createFirstDawnElement(manifest: ElementManifest): ElementInstan
   };
 }
 
-const firstDawnDefinition: ElementModuleDefinition = {
-  id: 'first-dawn-01',
-  type: 'first-dawn-cinematic',
-  name: 'FIRST DAWN — معركة الفجر الأول',
-  label: 'FIRST DAWN Film (140s)',
+const nightBattleDefinition: ElementModuleDefinition = {
+  id: 'night-battle-01',
+  type: 'night-battle-cinematic',
+  name: 'Night Battle — معركة الليل',
+  label: 'Night Battle Film (76s)',
   description:
-    'Complete 14-scene directed military cinematic film across North & South City: silent dawn, convoy approaches, M1070 troop ramp dismount, combat expansion, infantry & tracer fire, Abrams/Dragoon/HIMARS engagements, M109 Paladin 155mm artillery arc & bridge-approach explosion, ceasefire fade-out, burned Humvee aftermath, golden sunrise, and final 3-checkpoint reinforcements.',
+    'Realistic night-battle cinematic across North & South City: aerial opening, smooth right-side tank approach & missile launch, smooth rise & very-low-angle M777 Howitzer blast, Main Bridge clashes, Stryker heavy barrage target hits, reload pause & resumed fire, 20 soldiers exchanging fire, and thermal glowing rounds.',
   region: 'north',
   neighborhood: 'north-castle',
   defaultVariant: 'full-film',
@@ -462,7 +460,7 @@ const firstDawnDefinition: ElementModuleDefinition = {
     visibilityPolicy: 'always-active',
     importance: 'critical',
     boundingRadius: 850,
-    durationSeconds: FIRST_DAWN_DURATION_SECONDS,
+    durationSeconds: NIGHT_BATTLE_DURATION_SECONDS,
   },
   interaction: {
     selectable: true,
@@ -474,7 +472,7 @@ const firstDawnDefinition: ElementModuleDefinition = {
       { id: 'stop', label: 'Stop & Clean Up' },
     ],
   },
-  create: createFirstDawnElement,
+  create: createNightBattleElement,
 };
 
-export default firstDawnDefinition;
+export default nightBattleDefinition;

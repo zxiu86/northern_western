@@ -64,6 +64,8 @@ export class CameraController {
     this.cinematicOwnerId = ownerId;
     this.onCinematicInterrupt = onUserInterrupt;
     this.controls.enableDamping = false;
+    this.controls.minDistance = 1.2;
+    this.controls.maxPolarAngle = Math.PI - 0.05;
     this.notifyCinematicListeners();
     return true;
   }
@@ -73,6 +75,8 @@ export class CameraController {
     this.cinematicOwnerId = null;
     this.onCinematicInterrupt = undefined;
     this.controls.enableDamping = !this.isSoftwareGl;
+    this.controls.minDistance = 12;
+    this.controls.maxPolarAngle = Math.PI / 2 - 0.08;
 
     if (restorePose) {
       _desiredPos.set(restorePose.position.x, restorePose.position.y, restorePose.position.z);
@@ -134,6 +138,8 @@ export class CameraController {
     this.cinematicOwnerId = null;
     this.onCinematicInterrupt = undefined;
     this.controls.enableDamping = !this.isSoftwareGl;
+    this.controls.minDistance = 12;
+    this.controls.maxPolarAngle = Math.PI / 2 - 0.08;
     cb?.();
     this.notifyCinematicListeners();
   }
