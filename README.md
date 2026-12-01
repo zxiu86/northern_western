@@ -41,8 +41,36 @@ Each element owns its own Three.js geometry, procedural `CanvasTexture`s, materi
 - `bridges/` — Independent `MainCentralBridgeElement.ts` (4-lane cable-stayed), `WestSecondaryBridgeElement.ts` (2-lane steel arch), and `EastSecondaryBridgeElement.ts` (2-lane girder promenade).
 - `military/` — Six bridge-approach checkpoints built from `CheckpointPostElement.ts`, `ArmoredVehicleElement.ts`, and `GuardSoldierElement.ts`.
 - `cinematicCamera/CinematicCameraElement.ts` — Independent `Cinematic World Tour` director drone & 8-stage spline camera tour through `ctx.camera`, yielding immediately on manual orbit/focus input.
+- `firstDawn/FirstDawnElement.ts` & `shared/firstDawn/` — Complete 140-second 14-scene military cinematic film **"FIRST DAWN — معركة الفجر الأول"** (see dedicated section below).
 - `cafe/CafeElement.ts`, `house/HouseElement.ts`, `tree/TreeElement.ts`, `shop/ShopElement.ts`, `lanternPavilion/LanternPavilionElement.ts`, `fountain/FountainElement.js` — Neighborhood urban landmarks, foliage, and residences.
 - `shared/AnimationCore.ts` & `shared/ElementAnimation.ts` — Optional lightweight multi-track animation controller, easings, smooth transitions, and `Object3D` transform helpers for animated elements.
+
+### 4a. FIRST DAWN — معركة الفجر الأول (`src/elements/firstDawn/`)
+A self-contained 140-second directed military film built strictly within the Elements plugin architecture without altering Core, Kernel, `WorldAPI`, or persistent world geography:
+- **Plugin & Modules**:
+  - `src/elements/firstDawn/FirstDawnElement.ts` (`id: "first-dawn-01"`, `type: "first-dawn-cinematic"`, `durationSeconds: 140`, `isCameraDirector: true`)
+  - `src/elements/shared/firstDawn/FirstDawnTimeline.ts` — Pure zero-Three.js deterministic timeline evaluator (`evaluateFirstDawnTimeline(t)`), `RoadNetwork` convoy route sampler, and camera sequencer across 14 scenes
+  - `src/elements/shared/firstDawn/FirstDawnAssets.ts` — Metric-scale articulated procedural rigs (`M1296 Stryker Dragoon`, `M1A1 Abrams`, `M109 Paladin`, `M142 HIMARS`, `M1070 Troop Carrier` with lowering rear ramp, `Burned Military Humvee`, `Target Supply Truck`, and articulated `Infantry` rigs)
+  - `src/elements/shared/firstDawn/FirstDawnVFX.ts` — Pooled glowing tracers, 155mm artillery shell + contrail, multi-stage explosions (flash, fireball, shockwave, smoke puffs, ballistic debris), rising smoke plumes, burned Humvee embers, and real 3D eastern sunrise lighting rig
+- **14-Scene Story Arc (`0–140s`)**:
+  1. `0–9s` **Silent Dawn**: Wide establishing flight across North/South City, river, and bridges.
+  2. `9–21s` **Two Convoys**: North and South armored convoys advancing strictly along connected `RoadNetwork` routes.
+  3. `21–36s` **M1070 Troop Arrival & Dismount**: Truck decelerates to full stop (`28.2s`), lowers rear ramp (`28.3–30.2s`), and 8 infantry soldiers step out in staggered intervals down the ramp into ground cover.
+  4. `36–45s` **Battlefield Expands**: Multi-sector tactical reveal across North and South zones beyond the bridges.
+  5. `45–54s` **Infantry Engagement**: Distributed squads cycling through moving, kneeling, aiming, firing, and standing postures.
+  6. `54–61s` **Tracer Fire**: Pooled glowing red/orange tracer rounds with finite lifetimes and clean fade-out.
+  7. `61–69s` **Vehicles in Combat**: Grounded Abrams, Dragoon, and HIMARS launches with turret slewing, recoil, and muzzle flashes.
+  8. `69–79s` **M109 Paladin Artillery**: Low three-quarter anticipation shot -> barrel elevation -> `72.5s` firing blast & hydraulic recoil -> camera tracks the glowing 155mm shell arc over the river.
+  9. `79–88s` **Bridge Approach Impact**: Precision strike on a temporary hostile target truck near the South Main Bridge approach (preserving all permanent world bridges).
+  10. `88–99s` **Battle Peak**: Layered multi-sector climax uniting infantry, armor, tracers, HIMARS rockets, and secondary explosions.
+  11. `99–110s` **Combat Gradually Ends**: Ceasefire clears tracers before `99s`, turrets return neutral, smoke diminishes, and temporary combat units smoothly fade out (`103.5–108.5s`).
+  12. `110–120s` **The Burned Humvee**: Slow deliberate tracking pass around a charred Humvee wreck with collapsed wheel, glowing embers, and rising smoke.
+  13. `120–127s` **Sunrise**: Real 3D eastern directional sun + warm hemisphere bounce + horizon glow veil transitioning from pre-dawn cool light to golden morning warmth.
+  14. `127–140s` **Three Checkpoints Finale**: Calm North-Castle reinforcement convoy advancing along connected `RoadNetwork` routes toward `bridge-west`, `bridge-center`, and `bridge-east` North checkpoints, held on a wide elevated closing frame.
+- **Playback, Determinism & Offline Export**:
+  - Starts idle at boot (`ambientMotion: false`) to coexist cleanly with `Cinematic World Tour`.
+  - Controlled via Elements inspector (`Play / Pause Film`, `Restart Film`, `Stop & Clean Up`) and `evaluateAt(t, env)` for exact **30, 60, and 120 FPS** video export in Render Studio.
+  - Note: Background `WorldScene` / `CameraController` yields on user orbit/focus; on `Stop & Clean Up` or `Disable`, all temporary cinematic forces are hidden cleanly and camera control is released.
 
 ### 5. Parallel Offline Animation Rendering & Video Export Engine (`src/rendering/`)
 True deterministic, fixed-timestep frame-by-frame rendering completely independent of live viewport FPS, camera movement, or user interaction, re-architected with non-blocking WebGL2 PBO readback and specialized Web Workers:
@@ -104,8 +132,8 @@ npm install
 # Run development server (http://localhost:3000)
 npm run dev
 
-# Run Kernel, World Config, Animation, Cinematic Camera, Offline Rendering, and Parallel Pipeline unit tests
-npx --yes tsx --test src/kernel/Core.test.ts src/config/WorldConfig.test.ts src/elements/shared/AnimationCore.test.ts src/elements/cinematicCamera/CinematicCameraElement.test.ts src/rendering/RenderTimeline.test.ts src/rendering/RenderQueueManager.test.ts src/rendering/ParallelPipeline.test.ts
+# Run Kernel, World Config, Animation, Cinematic Camera, First Dawn, Offline Rendering, and Parallel Pipeline unit tests
+npx --yes tsx --test src/kernel/Core.test.ts src/config/WorldConfig.test.ts src/elements/shared/AnimationCore.test.ts src/elements/shared/firstDawn/FirstDawnTimeline.test.ts src/elements/cinematicCamera/CinematicCameraElement.test.ts src/rendering/RenderTimeline.test.ts src/rendering/RenderQueueManager.test.ts src/rendering/ParallelPipeline.test.ts
 
 # Typecheck and build static production bundle
 npm run lint

@@ -65,7 +65,7 @@ export function createConvoyAnimationElement(manifest: ElementManifest): Element
       if (action === 'reset') { playing = false; playTime = 0; vehicleStates.clear(); if (ctxRef?.camera && camAcquired) { ctxRef.camera.release(manifest.id); camAcquired = false; } }
       return { playing, playTime };
     },
-    getAnimationState() { return { playing, time: playTime, duration: DURATION }; },
+    getAnimationState() { return { hasAnimation: true, playing, time: playTime, duration: DURATION }; },
     // Live update: drives vehicles via their Group transforms (found via scene traversal in real engine).
     // Here we expose pure math for Render Studio via evaluateAt below.
     update(delta: number, _elapsed: number, _env: EnvironmentUpdateState) {

@@ -4,7 +4,7 @@
 // Vehicle does NOT create its own slot - it reads slot from settings.slotPos (set by Assist / Convoy).
 // If slotPos missing, it builds at local origin and Core places it via ctx.placement.
 import * as THREE from 'three';
-import type { ElementContext, ElementInstance, ElementManifest, ElementModuleDefinition } from '../../api/APIContract';
+import type { ElementContext, ElementInstance, ElementManifest, ElementModuleDefinition, ElementSeedBlueprint } from '../../api/APIContract';
 import {
   ElementResourceTracker,
   countObjectMeshAndTriangleStats,
@@ -155,7 +155,7 @@ const def: ElementModuleDefinition = {
     { id: 'vehicle-2-apc-left', name: 'APC 2 Left', region: 'north', neighborhood: 'north-castle', size: 'medium', vehicleType: 'apc', slotId: 'slot-2', slotPos: { x: -5.4, z: 0.0 } },
     { id: 'vehicle-4-tank-right', name: 'Tank 4 Right', region: 'north', neighborhood: 'north-castle', size: 'medium', vehicleType: 'tank', slotId: 'slot-4', slotPos: { x: -4.6, z: -0.85 } },
     { id: 'vehicle-1-tank-left', name: 'Tank 1 Left', region: 'north', neighborhood: 'north-castle', size: 'medium', vehicleType: 'tank', slotId: 'slot-1', slotPos: { x: -5.4, z: -0.85 } },
-  ],
+  ] as unknown as ElementSeedBlueprint[],
   create: createMilitaryVehicleElement,
   animation: { hasAnimation: true, ambientMotion: true, visibilityPolicy: 'cull-when-offscreen', durationSeconds: 0 },
 };
