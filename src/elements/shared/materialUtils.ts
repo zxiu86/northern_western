@@ -184,6 +184,77 @@ export function createSignTexture(
   return texture;
 }
 
+/**
+ * Generates a 1024x256 HiDPI nameplate texture calibrated with mipmaps,
+ * LinearFilter magnification, dark backing + thick outline so resident
+ * usernames remain sharp and legible from long distances without blur or fog haze.
+ */
+export function createUsernamePlateTexture(
+  labelText: string,
+  accentColor = '#38bdf8',
+  textColor = '#ffffff'
+): THREE.Texture {
+  const safeText = String(labelText || '').trim().slice(0, 26);
+  const canvas = createCanvas2D(1024, 256);
+  const ctx = getCanvas2DContext(canvas);
+  if (!canvas || !ctx || !safeText) {
+    return createFallbackDataTexture(15, 23, 42, THREE.SRGBColorSpace);
+  }
+
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  const padX = 16;
+  const padY = 16;
+  const w = canvas.width - padX * 2;
+  const h = canvas.height - padY * 2;
+  const radius = 44;
+
+  // High-contrast obsidian slate backing
+  ctx.fillStyle = 'rgba(7, 11, 22, 0.94)';
+  ctx.beginPath();
+  ctx.roundRect(padX, padY, w, h, radius);
+  ctx.fill();
+
+  // Crisp outer accent border + subtle inner rim
+  ctx.strokeStyle = accentColor;
+  ctx.lineWidth = 8;
+  ctx.stroke();
+
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.2)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.roundRect(padX + 10, padY + 10, w - 20, h - 20, radius - 8);
+  ctx.stroke();
+
+  // Fit font size dynamically so both short and long names stay sharp & unclipped
+  let fontSize = 104;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  while (fontSize > 48) {
+    ctx.font = `800 ${fontSize}px "Cairo", "Inter", system-ui, -apple-system, sans-serif`;
+    if (ctx.measureText(safeText).width <= w - 96) break;
+    fontSize -= 6;
+  }
+
+  ctx.lineJoin = 'round';
+  ctx.miterLimit = 2;
+  ctx.strokeStyle = 'rgba(0, 0, 0, 0.92)';
+  ctx.lineWidth = 10;
+  ctx.strokeText(safeText, canvas.width / 2, canvas.height / 2 + 2);
+
+  ctx.fillStyle = textColor;
+  ctx.fillText(safeText, canvas.width / 2, canvas.height / 2 + 2);
+
+  const texture = new THREE.CanvasTexture(canvas as unknown as HTMLCanvasElement);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.generateMipmaps = true;
+  texture.minFilter = THREE.LinearMipmapLinearFilter;
+  texture.magFilter = THREE.LinearFilter;
+  texture.anisotropy = 16;
+  texture.needsUpdate = true;
+  return texture;
+}
+
 export function createStripedAwningTexture(
   primaryColor = '#9a3412',
   secondaryColor = '#fef3c7'

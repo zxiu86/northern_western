@@ -1,6 +1,10 @@
 // src/elements/house/LowPolyHouseElement.js
 import * as THREE from 'three';
-import { ElementResourceTracker, countObjectMeshAndTriangleStats } from '../shared/materialUtils';
+import {
+  ElementResourceTracker,
+  countObjectMeshAndTriangleStats,
+  createUsernamePlateTexture,
+} from '../shared/materialUtils';
 
 function makeStoneTexture() {
   if (typeof document === 'undefined') {
@@ -81,31 +85,8 @@ function makeTileTexture() {
 }
 
 function makeUsernamePlateTexture(labelText) {
-  if (typeof document === 'undefined' || !labelText) return null;
-  const c = document.createElement('canvas');
-  c.width = 256;
-  c.height = 64;
-  const ctx = c.getContext('2d');
-  if (!ctx) return null;
-
-  ctx.fillStyle = 'rgba(15, 23, 42, 0.86)';
-  ctx.strokeStyle = 'rgba(56, 189, 248, 0.85)';
-  ctx.lineWidth = 4;
-  ctx.beginPath();
-  ctx.roundRect(6, 6, 244, 52, 12);
-  ctx.fill();
-  ctx.stroke();
-
-  ctx.fillStyle = '#f8fafc';
-  ctx.font = 'bold 24px system-ui, -apple-system, sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(String(labelText).slice(0, 18), 128, 33);
-
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.needsUpdate = true;
-  return tex;
+  if (!labelText) return null;
+  return createUsernamePlateTexture(labelText, '#38bdf8', '#ffffff');
 }
 
 export function createLowPolyHouseElement(manifest) {
@@ -368,11 +349,17 @@ export function createLowPolyHouseElement(manifest) {
         if (plateTex) {
           tracker.trackTex(plateTex);
           const plateMat = tracker.trackMat(
-            new THREE.SpriteMaterial({ map: plateTex, transparent: true, depthWrite: false })
+            new THREE.SpriteMaterial({
+              map: plateTex,
+              transparent: true,
+              depthWrite: false,
+              fog: false,
+              toneMapped: false,
+            })
           );
           const sprite = new THREE.Sprite(plateMat);
-          sprite.position.set(0, 5.7, 2.2);
-          sprite.scale.set(4.6, 1.15, 1);
+          sprite.position.set(0, 7.2, 1.0);
+          sprite.scale.set(9.2, 2.3, 1);
           houseRoot.add(sprite);
         }
       }
@@ -390,6 +377,7 @@ export function createLowPolyHouseElement(manifest) {
       mountTime = 0;
       if (houseRoot) {
         houseRoot.scale.set(1, 1, 1);
+        houseRoot.position.y = 0;
       }
     },
 
@@ -404,7 +392,9 @@ export function createLowPolyHouseElement(manifest) {
       if (houseRoot && riseEnabled) {
         const u = Math.min(1, Math.max(0, timeSeconds / Math.max(0.1, riseDuration)));
         const eased = 1 - Math.pow(1 - u, 3);
-        houseRoot.scale.set(1, 0.05 + 0.95 * eased, 1);
+        // Rigid vertical emergence from underground (-6.8m -> 0.0m) without squashing/folding
+        houseRoot.scale.set(1, 1, 1);
+        houseRoot.position.y = -6.8 * (1 - eased);
       }
       if (!globeLight || !matGlobe) return;
       const isNight = (env?.nightFactor ?? 0) > 0.5;

@@ -1,5 +1,7 @@
 import {
   APIResponse,
+  ClusterSearchRequest,
+  ClusterSearchResult,
   CoreReceiver,
   ElementGroupSummary,
   ElementManifest,
@@ -217,6 +219,10 @@ class WorldAPIService {
     limit?: number
   ): ValidLocationCandidate[] {
     return this.requireCore().findValidLocations(neighborhood, footprint, limit);
+  }
+
+  public findClusterLocations(request: ClusterSearchRequest): ClusterSearchResult {
+    return this.requireCore().findClusterLocations(request);
   }
 
   public listGroups(): ElementGroupSummary[] {

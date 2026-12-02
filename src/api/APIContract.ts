@@ -306,6 +306,7 @@ export interface ElementManifest {
   groupName?: string;
   role?: ElementRole;
   infrastructureSlot?: string;
+  placementMode?: 'slot' | 'cluster' | 'exact';
   variant?: string;
   footprint?: FootprintSize;
   /**
@@ -425,6 +426,21 @@ export interface ValidLocationCandidate {
   rotationY: number;
 }
 
+export interface ClusterSearchRequest {
+  neighborhood: NeighborhoodId;
+  footprint?: FootprintSize;
+  count: number;
+  edgeGapMeters?: number;
+}
+
+export interface ClusterSearchResult {
+  neighborhood: NeighborhoodId;
+  footprint: FootprintSize;
+  edgeGapMeters: number;
+  totalCandidateCapacity: number;
+  locations: ValidLocationCandidate[];
+}
+
 export interface CoordinateInspectionResult {
   x: number;
   z: number;
@@ -483,6 +499,7 @@ export interface CoreReceiver {
     footprint?: FootprintSize,
     limit?: number
   ) => ValidLocationCandidate[];
+  findClusterLocations: (request: ClusterSearchRequest) => ClusterSearchResult;
   listGroups: () => ElementGroupSummary[];
   getGroupElements: (groupId: string) => ElementSummary[];
   getErrors: () => WorldErrorRecord[];

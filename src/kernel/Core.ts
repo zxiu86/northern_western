@@ -1,5 +1,7 @@
 import {
   APIResponse,
+  ClusterSearchRequest,
+  ClusterSearchResult,
   CoreReceiver,
   ElementGroupSummary,
   ElementManifest,
@@ -311,6 +313,10 @@ export class WorldCore implements CoreReceiver {
     limit?: number
   ): ValidLocationCandidate[] {
     return this.placement.findValidLocations(neighborhood, footprint, limit);
+  }
+
+  public findClusterLocations(request: ClusterSearchRequest): ClusterSearchResult {
+    return this.placement.findClusterLocations(request);
   }
 
   public listGroups(): ElementGroupSummary[] {

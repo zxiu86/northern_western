@@ -1,6 +1,10 @@
 // src/elements/house/ModernVillaElement.js
 import * as THREE from 'three';
-import { ElementResourceTracker, countObjectMeshAndTriangleStats } from '../shared/materialUtils';
+import {
+  ElementResourceTracker,
+  countObjectMeshAndTriangleStats,
+  createUsernamePlateTexture,
+} from '../shared/materialUtils';
 
 function makeTravertineTexture() {
   if (typeof document === 'undefined') {
@@ -199,31 +203,8 @@ function makeWallWashTexture() {
 }
 
 function makeVillaLabelTexture(labelText) {
-  if (typeof document === 'undefined' || !labelText) return null;
-  const c = document.createElement('canvas');
-  c.width = 256;
-  c.height = 64;
-  const ctx = c.getContext('2d');
-  if (!ctx) return null;
-
-  ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
-  ctx.strokeStyle = 'rgba(251, 191, 36, 0.85)';
-  ctx.lineWidth = 4;
-  ctx.beginPath();
-  ctx.roundRect(6, 6, 244, 52, 12);
-  ctx.fill();
-  ctx.stroke();
-
-  ctx.fillStyle = '#fef3c7';
-  ctx.font = 'bold 24px system-ui, -apple-system, sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(String(labelText).slice(0, 18), 128, 33);
-
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.needsUpdate = true;
-  return tex;
+  if (!labelText) return null;
+  return createUsernamePlateTexture(labelText, '#fbbf24', '#fef3c7');
 }
 
 const VILLA_SCALE = 0.6;
@@ -854,11 +835,17 @@ export function createModernVillaElement(manifest) {
         if (plateTex) {
           tracker.trackTex(plateTex);
           const plateMat = tracker.trackMat(
-            new THREE.SpriteMaterial({ map: plateTex, transparent: true, depthWrite: false })
+            new THREE.SpriteMaterial({
+              map: plateTex,
+              transparent: true,
+              depthWrite: false,
+              fog: false,
+              toneMapped: false,
+            })
           );
           const sprite = new THREE.Sprite(plateMat);
-          sprite.position.set(0, 10.6, 3.5);
-          sprite.scale.set(7.2, 1.8, 1);
+          sprite.position.set(0, 12.8, 1.5);
+          sprite.scale.set(14.4, 3.6, 1);
           world.add(sprite);
         }
       }
@@ -875,6 +862,7 @@ export function createModernVillaElement(manifest) {
       mountTime = 0;
       if (world) {
         world.scale.set(VILLA_SCALE, VILLA_SCALE, VILLA_SCALE);
+        world.position.y = 0;
       }
     },
 
@@ -889,7 +877,9 @@ export function createModernVillaElement(manifest) {
       if (world && riseEnabled) {
         const u = Math.min(1, Math.max(0, timeSeconds / Math.max(0.1, riseDuration)));
         const eased = 1 - Math.pow(1 - u, 3);
-        world.scale.set(VILLA_SCALE, VILLA_SCALE * (0.05 + 0.95 * eased), VILLA_SCALE);
+        // Rigid vertical emergence from underground (-7.2m -> 0.0m) without vertical folding
+        world.scale.set(VILLA_SCALE, VILLA_SCALE, VILLA_SCALE);
+        world.position.y = -7.2 * (1 - eased);
       }
 
       const nightBoost = (env?.nightFactor ?? 0) > 0.5 ? 1.45 : 0.95;

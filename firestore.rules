@@ -1,0 +1,297 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // -------------------------------------------------------------------------
+    // Pillar 0: Global Default-Deny Catch-All
+    // -------------------------------------------------------------------------
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Reusable Hardened Helpers
+    // -------------------------------------------------------------------------
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isBootstrappedAdmin() {
+      return isSignedIn() &&
+        request.auth.token.email == 'alsaid66900@gmail.com' &&
+        request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() || (
+        isSignedIn() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidRegionOrBoth(val) {
+      return val is string && (val == 'north' || val == 'south' || val == 'both');
+    }
+
+    function isValidCityRegion(val) {
+      return val is string && (val == 'north' || val == 'south');
+    }
+
+    function isValidHouseType(val) {
+      return val is string && (val == 'house' || val == 'modern-villa');
+    }
+
+    function isValidHouseSize(val) {
+      return val is string && (val == 'small' || val == 'medium' || val == 'large');
+    }
+
+    // -------------------------------------------------------------------------
+    // Validation Blueprint: PopulationGroup
+    // -------------------------------------------------------------------------
+    function isValidPopulationGroup(data, groupId) {
+      return data.keys().hasAll([
+          'groupId',
+          'groupName',
+          'region',
+          'neighborhoods',
+          'houseType',
+          'animationDurationSeconds',
+          'splitIndex',
+          'ownerUid',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'groupId',
+          'groupName',
+          'region',
+          'neighborhoods',
+          'houseType',
+          'animationDurationSeconds',
+          'parentGroupId',
+          'splitIndex',
+          'ownerUid',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        isValidId(data.groupId) &&
+        data.groupId == groupId &&
+        data.groupName is string && data.groupName.size() >= 1 && data.groupName.size() <= 120 &&
+        isValidRegionOrBoth(data.region) &&
+        data.neighborhoods is list &&
+        data.neighborhoods.size() >= 1 &&
+        data.neighborhoods.size() <= 16 &&
+        data.neighborhoods[0] is string &&
+        data.neighborhoods[0].size() >= 1 &&
+        data.neighborhoods[0].size() <= 40 &&
+        isValidHouseType(data.houseType) &&
+        data.animationDurationSeconds is number &&
+        data.animationDurationSeconds >= 0.5 &&
+        data.animationDurationSeconds <= 120 &&
+        (!('parentGroupId' in data) || (
+          data.parentGroupId is string &&
+          data.parentGroupId.size() <= 128 &&
+          data.parentGroupId.matches('^[a-zA-Z0-9_\\-]*$')
+        )) &&
+        data.splitIndex is number &&
+        data.splitIndex >= 1 &&
+        data.splitIndex <= 100 &&
+        isValidId(data.ownerUid) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // -------------------------------------------------------------------------
+    // Validation Blueprint: ResidentHouse
+    // -------------------------------------------------------------------------
+    function isValidResidentHouse(data, houseId) {
+      return data.keys().hasAll([
+          'houseId',
+          'elementId',
+          'username',
+          'normalizedUsername',
+          'displayName',
+          'groupId',
+          'groupName',
+          'houseType',
+          'region',
+          'neighborhood',
+          'slotId',
+          'positionX',
+          'positionY',
+          'positionZ',
+          'rotationY',
+          'footprintWidth',
+          'footprintDepth',
+          'color',
+          'accentColor',
+          'size',
+          'animationDurationSeconds',
+          'ownerUid',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'houseId',
+          'elementId',
+          'username',
+          'normalizedUsername',
+          'displayName',
+          'groupId',
+          'groupName',
+          'houseType',
+          'region',
+          'neighborhood',
+          'slotId',
+          'positionX',
+          'positionY',
+          'positionZ',
+          'rotationY',
+          'footprintWidth',
+          'footprintDepth',
+          'color',
+          'accentColor',
+          'size',
+          'animationDurationSeconds',
+          'ownerUid',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        isValidId(data.houseId) &&
+        data.houseId == houseId &&
+        isValidId(data.elementId) &&
+        data.username is string && data.username.size() >= 1 && data.username.size() <= 80 &&
+        data.normalizedUsername is string && data.normalizedUsername.size() >= 1 && data.normalizedUsername.size() <= 80 &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100 &&
+        isValidId(data.groupId) &&
+        data.groupName is string && data.groupName.size() >= 1 && data.groupName.size() <= 120 &&
+        isValidHouseType(data.houseType) &&
+        isValidCityRegion(data.region) &&
+        data.neighborhood is string && data.neighborhood.size() >= 1 && data.neighborhood.size() <= 40 &&
+        data.slotId is string && data.slotId.size() >= 1 && data.slotId.size() <= 128 &&
+        data.positionX is number &&
+        data.positionY is number &&
+        data.positionZ is number &&
+        data.rotationY is number &&
+        data.footprintWidth is number && data.footprintWidth > 0 && data.footprintWidth <= 200 &&
+        data.footprintDepth is number && data.footprintDepth > 0 && data.footprintDepth <= 200 &&
+        data.color is string && data.color.size() >= 1 && data.color.size() <= 32 &&
+        data.accentColor is string && data.accentColor.size() >= 1 && data.accentColor.size() <= 32 &&
+        isValidHouseSize(data.size) &&
+        data.animationDurationSeconds is number &&
+        data.animationDurationSeconds >= 0.5 &&
+        data.animationDurationSeconds <= 120 &&
+        isValidId(data.ownerUid) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // -------------------------------------------------------------------------
+    // /admins/{userId} — Read-only self/admin marker; never client-escalatable
+    // -------------------------------------------------------------------------
+    match /admins/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if isBootstrappedAdmin();
+      allow create, update, delete: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // /population_groups/{groupId}
+    // -------------------------------------------------------------------------
+    match /population_groups/{groupId} {
+      allow get: if isSignedIn() && isValidId(groupId) && (
+        existing().ownerUid == request.auth.uid || isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        existing().ownerUid == request.auth.uid || isBootstrappedAdmin()
+      );
+
+      allow create: if isSignedIn() &&
+        isValidId(groupId) &&
+        isValidPopulationGroup(incoming(), groupId) &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isSignedIn() &&
+        isValidId(groupId) &&
+        isValidPopulationGroup(incoming(), groupId) &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().groupId == existing().groupId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (existing().ownerUid == request.auth.uid || isAdmin()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'groupName',
+          'neighborhoods',
+          'animationDurationSeconds',
+          'updatedAt'
+        ]);
+
+      allow delete: if isSignedIn() &&
+        isValidId(groupId) &&
+        (existing().ownerUid == request.auth.uid || isAdmin());
+    }
+
+    // -------------------------------------------------------------------------
+    // /resident_houses/{houseId}
+    // -------------------------------------------------------------------------
+    match /resident_houses/{houseId} {
+      allow get: if isSignedIn() && isValidId(houseId) && (
+        existing().ownerUid == request.auth.uid || isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        existing().ownerUid == request.auth.uid || isBootstrappedAdmin()
+      );
+
+      allow create: if isSignedIn() &&
+        isValidId(houseId) &&
+        isValidResidentHouse(incoming(), houseId) &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        existsAfter(/databases/$(database)/documents/population_groups/$(incoming().groupId)) &&
+        getAfter(/databases/$(database)/documents/population_groups/$(incoming().groupId)).data.ownerUid == incoming().ownerUid;
+
+      allow update: if isSignedIn() &&
+        isValidId(houseId) &&
+        isValidResidentHouse(incoming(), houseId) &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().houseId == existing().houseId &&
+        incoming().normalizedUsername == existing().normalizedUsername &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (existing().ownerUid == request.auth.uid || isAdmin()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName',
+          'groupName',
+          'neighborhood',
+          'slotId',
+          'positionX',
+          'positionY',
+          'positionZ',
+          'rotationY',
+          'color',
+          'accentColor',
+          'animationDurationSeconds',
+          'updatedAt'
+        ]);
+
+      allow delete: if isSignedIn() &&
+        isValidId(houseId) &&
+        (existing().ownerUid == request.auth.uid || isAdmin());
+    }
+  }
+}

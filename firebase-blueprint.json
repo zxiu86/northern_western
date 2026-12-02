@@ -1,0 +1,207 @@
+{
+  "entities": {
+    "PopulationGroup": {
+      "title": "PopulationGroup",
+      "description": "A named resident group distributed contiguously inside a neighborhood.",
+      "type": "object",
+      "properties": {
+        "groupId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "groupName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "region": {
+          "type": "string",
+          "enum": ["north", "south", "both"]
+        },
+        "neighborhoods": {
+          "type": "array",
+          "description": "Ordered neighborhood IDs assigned to this group (bounded <= 16)."
+        },
+        "houseType": {
+          "type": "string",
+          "enum": ["house", "modern-villa"]
+        },
+        "animationDurationSeconds": {
+          "type": "number"
+        },
+        "parentGroupId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]*$"
+        },
+        "splitIndex": {
+          "type": "number"
+        },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "groupId",
+        "groupName",
+        "region",
+        "neighborhoods",
+        "houseType",
+        "animationDurationSeconds",
+        "splitIndex",
+        "ownerUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ResidentHouse": {
+      "title": "ResidentHouse",
+      "description": "A unique resident house persisted with its exact Core placement, neighborhood, and group.",
+      "type": "object",
+      "properties": {
+        "houseId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "elementId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "username": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "normalizedUsername": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "groupId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "groupName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "houseType": {
+          "type": "string",
+          "enum": ["house", "modern-villa"]
+        },
+        "region": {
+          "type": "string",
+          "enum": ["north", "south"]
+        },
+        "neighborhood": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "slotId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "positionX": { "type": "number" },
+        "positionY": { "type": "number" },
+        "positionZ": { "type": "number" },
+        "rotationY": { "type": "number" },
+        "footprintWidth": { "type": "number" },
+        "footprintDepth": { "type": "number" },
+        "color": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "accentColor": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "size": { "type": "string", "enum": ["small", "medium", "large"] },
+        "animationDurationSeconds": { "type": "number" },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "houseId",
+        "elementId",
+        "username",
+        "normalizedUsername",
+        "displayName",
+        "groupId",
+        "groupName",
+        "houseType",
+        "region",
+        "neighborhood",
+        "slotId",
+        "positionX",
+        "positionY",
+        "positionZ",
+        "rotationY",
+        "footprintWidth",
+        "footprintDepth",
+        "color",
+        "accentColor",
+        "size",
+        "animationDurationSeconds",
+        "ownerUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Explicit admin allowlist record stored in /admins/{userId}.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "grantedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "grantedAt"]
+    }
+  },
+  "firestore": {
+    "/population_groups/{groupId}": {
+      "schema": { "$ref": "#/entities/PopulationGroup" },
+      "description": "Persistent population group metadata and ordering."
+    },
+    "/resident_houses/{houseId}": {
+      "schema": { "$ref": "#/entities/ResidentHouse" },
+      "description": "Persistent resident houses keyed deterministically by normalized username to prevent duplicates."
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Bootstrapped admin membership markers."
+    }
+  }
+}

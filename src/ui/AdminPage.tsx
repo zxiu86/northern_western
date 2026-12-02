@@ -3,8 +3,12 @@ import {
   Building2,
   CheckCircle2,
   Clapperboard,
+  Cloud,
+  CloudOff,
   Compass,
   Layers,
+  LogIn,
+  LogOut,
   MapPin,
   Play,
   ShieldAlert,
@@ -29,6 +33,7 @@ import {
   WorldConfigSectionId,
   WorldTemplate,
 } from '../config/WorldConfigTypes';
+import type { CloudSyncState } from '../persistence/ResidentCloudStore';
 import {
   DistributionStrategy,
   GroupBuildResult,
@@ -93,6 +98,11 @@ interface AdminPageProps {
   onRemoveRender: (jobId: string) => void;
   onClearFinishedRenders: () => void;
   isRenderPaused: (jobId: string) => boolean;
+  cloudSync?: CloudSyncState;
+  onSignInGoogle?: () => void;
+  onSignOutGoogle?: () => void;
+  onPersistBuiltGroup?: (result: GroupBuildResult) => void;
+  onDeletePersistedGroup?: (groupId: string) => void;
 }
 
 const IDLE_METRICS = {
@@ -144,6 +154,11 @@ export const AdminPage: React.FC<AdminPageProps> = ({
   onRemoveRender,
   onClearFinishedRenders,
   isRenderPaused,
+  cloudSync,
+  onSignInGoogle,
+  onSignOutGoogle,
+  onPersistBuiltGroup,
+  onDeletePersistedGroup,
 }) => {
   const [activeTab, setActiveTab] = useState<AdminTab>('population');
   const [preselectedRenderId, setPreselectedRenderId] = useState<string | null>(null);
@@ -152,8 +167,12 @@ export const AdminPage: React.FC<AdminPageProps> = ({
   const [groupIdInput, setGroupIdInput] = useState('grp-alpha');
   const [groupNameInput, setGroupNameInput] = useState('Alpha Residents');
   const [groupRegion, setGroupRegion] = useState<RegionId | 'both'>('both');
+  const [preferredNeighborhood, setPreferredNeighborhood] = useState<NeighborhoodId | 'auto'>(
+    'auto'
+  );
   const [distributionStrategy, setDistributionStrategy] =
-    useState<DistributionStrategy>('balanced');
+    useState<DistributionStrategy>('cluster');
+  const [maxPerNeighborhoodInput, setMaxPerNeighborhoodInput] = useState<string>('');
   const [houseType, setHouseType] = useState<PopulationHouseType>('house');
   const [groupDurationSec, setGroupDurationSec] = useState<number>(3);
   const [usernamesText, setUsernamesText] = useState('layla\nomar\nsara\ntariq');
@@ -192,22 +211,40 @@ export const AdminPage: React.FC<AdminPageProps> = ({
     [usernamesText]
   );
 
+  const eligibleNeighborhoods = useMemo(
+    () =>
+      snapshot.geography.neighborhoods.filter(
+        (n) => groupRegion === 'both' || n.region === groupRegion
+      ),
+    [snapshot.geography.neighborhoods, groupRegion]
+  );
+
   const handleBuildPopulationGroup = (e: React.FormEvent) => {
     e.preventDefault();
     if (parsedUsernames.length === 0) return;
+
+    const parsedLimit = Number(maxPerNeighborhoodInput.trim());
+    const maxHousesPerNeighborhood =
+      maxPerNeighborhoodInput.trim() && Number.isFinite(parsedLimit) && parsedLimit >= 1
+        ? Math.floor(parsedLimit)
+        : undefined;
 
     const result = PopulationSystem.buildAndDistributeGroup(
       {
         groupId: groupIdInput.trim() || undefined,
         groupName: groupNameInput.trim() || 'Resident Group',
         region: groupRegion,
+        preferredNeighborhood:
+          preferredNeighborhood !== 'auto' ? preferredNeighborhood : undefined,
         distributionStrategy,
         houseType,
         animationDurationSeconds: Math.max(0.5, groupDurationSec || 2.5),
+        maxHousesPerNeighborhood,
       },
       parsedUsernames
     );
     setLastBuildResult(result);
+    onPersistBuiltGroup?.(result);
   };
 
   const handleRemoveGroup = (groupId: string) => {
@@ -218,7 +255,11 @@ export const AdminPage: React.FC<AdminPageProps> = ({
         WorldAPI.remove(el.id);
       }
     }
-    if (lastBuildResult?.group.groupId === groupId) {
+    onDeletePersistedGroup?.(groupId);
+    if (
+      lastBuildResult?.group.groupId === groupId ||
+      lastBuildResult?.groups.some((g) => g.groupId === groupId)
+    ) {
       setLastBuildResult(null);
     }
   };
@@ -293,7 +334,62 @@ export const AdminPage: React.FC<AdminPageProps> = ({
             </p>
           </div>
 
-          <div className="flex items-center gap-2.5 shrink-0">
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            {cloudSync && (
+              <div
+                data-testid="firebase-sync-status"
+                className={`h-10 px-3 rounded-xl border text-xs inline-flex items-center gap-2 ${
+                  cloudSync.status === 'synced' && cloudSync.user
+                    ? 'border-emerald-700/70 bg-emerald-950/60 text-emerald-200'
+                    : cloudSync.status === 'error'
+                      ? 'border-rose-700/70 bg-rose-950/60 text-rose-200'
+                      : 'border-slate-700 bg-slate-900 text-slate-300'
+                }`}
+              >
+                {cloudSync.user ? (
+                  <>
+                    <Cloud className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                    <span className="max-w-[170px] truncate" title={cloudSync.user.email ?? undefined}>
+                      {cloudSync.user.email ?? cloudSync.user.displayName ?? 'Firebase Connected'}
+                    </span>
+                    <span className="font-mono-tabular text-[11px] text-emerald-300/90">
+                      ({cloudSync.cloudHouseCount} ☁)
+                    </span>
+                    {onSignOutGoogle && (
+                      <button
+                        type="button"
+                        data-testid="firebase-auth-btn"
+                        onClick={onSignOutGoogle}
+                        title="Sign out of Firebase"
+                        className="ml-1 px-2 py-1 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-200 inline-flex items-center gap-1 text-[11px]"
+                      >
+                        <LogOut className="w-3 h-3" />
+                        <span>خروج</span>
+                      </button>
+                    )}
+                  </>
+                ) : (
+                  <>
+                    <CloudOff className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                    <span className="hidden sm:inline text-[11px]">
+                      حفظ محلي ({cloudSync.localHouseCount})
+                    </span>
+                    {onSignInGoogle && (
+                      <button
+                        type="button"
+                        data-testid="firebase-auth-btn"
+                        onClick={onSignInGoogle}
+                        className="px-2.5 py-1 rounded-md bg-sky-500 hover:bg-sky-400 text-slate-950 font-semibold inline-flex items-center gap-1 text-[11px] whitespace-nowrap transition-colors"
+                      >
+                        <LogIn className="w-3 h-3" />
+                        <span>ربط Firebase (Google)</span>
+                      </button>
+                    )}
+                  </>
+                )}
+              </div>
+            )}
+
             <div className="hidden md:flex items-center gap-3 px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-xs font-mono-tabular text-slate-300">
               <span>{snapshot.stats.totalActive} active</span>
               <span className="text-slate-600">·</span>
@@ -418,7 +514,11 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                   <select
                     data-testid="pop-region-select"
                     value={groupRegion}
-                    onChange={(e) => setGroupRegion(e.target.value as RegionId | 'both')}
+                    onChange={(e) => {
+                      const nextReg = e.target.value as RegionId | 'both';
+                      setGroupRegion(nextReg);
+                      setPreferredNeighborhood('auto');
+                    }}
                     className="h-9 px-2.5 rounded-lg bg-slate-950 border border-slate-700 text-xs text-slate-100 focus:outline-none focus:border-amber-500"
                   >
                     <option value="both">Both Cities (North + South)</option>
@@ -428,18 +528,21 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 </label>
 
                 <label className="flex flex-col gap-1">
-                  <span className="text-xs text-slate-300">التوزيع · Distribution</span>
+                  <span className="text-xs text-slate-300">الحي المختار · Neighborhood</span>
                   <select
-                    data-testid="pop-strategy-select"
-                    value={distributionStrategy}
+                    data-testid="pop-neighborhood-select"
+                    value={preferredNeighborhood}
                     onChange={(e) =>
-                      setDistributionStrategy(e.target.value as DistributionStrategy)
+                      setPreferredNeighborhood(e.target.value as NeighborhoodId | 'auto')
                     }
                     className="h-9 px-2.5 rounded-lg bg-slate-950 border border-slate-700 text-xs text-slate-100 focus:outline-none focus:border-amber-500"
                   >
-                    <option value="balanced">Balanced (Fewest Occupied)</option>
-                    <option value="sequential">Sequential (Fill Order)</option>
-                    <option value="spread">Spread (Round-Robin)</option>
+                    <option value="auto">تلقائي · Auto Best Neighborhood (3m Cluster)</option>
+                    {eligibleNeighborhoods.map((n) => (
+                      <option key={n.id} value={n.id}>
+                        {n.nameAr} · {n.nameEn}
+                      </option>
+                    ))}
                   </select>
                 </label>
               </div>
@@ -470,6 +573,39 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     onChange={(e) =>
                       setGroupDurationSec(Math.max(0.5, Number(e.target.value) || 2.5))
                     }
+                    className="h-9 px-2.5 rounded-lg bg-slate-950 border border-slate-700 text-xs font-mono-tabular text-slate-100 focus:outline-none focus:border-amber-500"
+                  />
+                </label>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <label className="flex flex-col gap-1">
+                  <span className="text-xs text-slate-300">نمط التوزيع · Placement</span>
+                  <select
+                    data-testid="pop-strategy-select"
+                    value={distributionStrategy}
+                    onChange={(e) =>
+                      setDistributionStrategy(e.target.value as DistributionStrategy)
+                    }
+                    className="h-9 px-2.5 rounded-lg bg-slate-950 border border-slate-700 text-xs text-slate-100 focus:outline-none focus:border-amber-500"
+                  >
+                    <option value="cluster">تجميع متلاصق (فراغ 3m بين الحدود)</option>
+                    <option value="balanced">Balanced (Cluster + Spillover)</option>
+                    <option value="sequential">Sequential (Cluster + Spillover)</option>
+                    <option value="spread">Spread (Cluster + Spillover)</option>
+                  </select>
+                </label>
+
+                <label className="flex flex-col gap-1">
+                  <span className="text-xs text-slate-300">حد الحي (اختياري) · Split Limit</span>
+                  <input
+                    data-testid="pop-max-per-neighborhood-input"
+                    type="number"
+                    min={1}
+                    max={200}
+                    value={maxPerNeighborhoodInput}
+                    onChange={(e) => setMaxPerNeighborhoodInput(e.target.value)}
+                    placeholder="Auto (Full Neighborhood)"
                     className="h-9 px-2.5 rounded-lg bg-slate-950 border border-slate-700 text-xs font-mono-tabular text-slate-100 focus:outline-none focus:border-amber-500"
                   />
                 </label>
@@ -515,27 +651,58 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                   data-testid="pop-build-result"
                   className="p-3 rounded-lg bg-slate-950 border border-slate-800 flex flex-col gap-2 text-xs"
                 >
-                  <div className="flex items-center justify-between">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="font-semibold text-emerald-300">
                       Group {lastBuildResult.group.groupId} Built
                     </span>
                     <span className="font-mono-tabular text-slate-400">
-                      {lastBuildResult.acceptedCount} accepted ·{' '}
+                      {lastBuildResult.acceptedCount} built ·{' '}
+                      {lastBuildResult.skippedDuplicates.length} duplicates skipped ·{' '}
                       {lastBuildResult.rejectedCount} rejected
                     </span>
                   </div>
+
+                  {lastBuildResult.spilloverSplitCount > 0 && (
+                    <div
+                      data-testid="pop-spillover-notice"
+                      className="px-2.5 py-1.5 rounded bg-sky-950/70 border border-sky-700/60 text-sky-200 text-[11px]"
+                    >
+                      تم تقسيم الفائض إلى {lastBuildResult.groups.length} مجموعات برموز فريدة:{' '}
+                      <span className="font-mono-tabular font-semibold">
+                        {lastBuildResult.groups.map((g) => g.groupId).join(', ')}
+                      </span>
+                    </div>
+                  )}
+
+                  {lastBuildResult.skippedDuplicates.length > 0 && (
+                    <div
+                      data-testid="pop-duplicates-notice"
+                      className="px-2.5 py-1.5 rounded bg-amber-950/60 border border-amber-700/60 text-amber-200 text-[11px]"
+                    >
+                      ممنوع التكرار — تم تخطي الأسماء المكررة:{' '}
+                      <span className="font-mono-tabular">
+                        {lastBuildResult.skippedDuplicates.map((d) => `@${d.username}`).join(', ')}
+                      </span>
+                    </div>
+                  )}
+
                   <div className="max-h-36 overflow-y-auto world-scroll flex flex-col gap-1">
                     {lastBuildResult.residents.map((res) => (
                       <div
-                        key={res.id}
+                        key={`${res.id}-${res.groupId}`}
                         className="flex items-center justify-between gap-2 px-2 py-1 rounded bg-slate-900 border border-slate-800/80 text-[11px]"
                       >
                         <span className="font-medium text-slate-100 truncate">
-                          @{res.username}
+                          @{res.username}{' '}
+                          <span className="text-[10px] text-amber-300/90 font-mono-tabular">
+                            [{res.groupId}]
+                          </span>
                         </span>
                         <span className="font-mono-tabular text-slate-400 truncate">
                           {res.assignedNeighborhood ?? 'rejected'} ·{' '}
-                          {res.assignedSlotId ?? res.errorReason}
+                          {res.position
+                            ? `(${res.position.x.toFixed(1)}, ${res.position.z.toFixed(1)})`
+                            : res.errorReason}
                         </span>
                       </div>
                     ))}

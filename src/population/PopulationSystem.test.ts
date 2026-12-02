@@ -38,7 +38,16 @@ async function loadDiskElementsForNodeTest(): Promise<Record<string, unknown>> {
   return loaded;
 }
 
-test('PopulationSystem and AdminPage contain zero Three.js imports and PopulationSystem has zero DOM refs', () => {
+function edgeToEdgeGapMeters(
+  a: { position: { x: number; z: number }; footprint: { width: number; depth: number } },
+  b: { position: { x: number; z: number }; footprint: { width: number; depth: number } }
+): number {
+  const dx = Math.abs(a.position.x - b.position.x) - (a.footprint.width + b.footprint.width) / 2;
+  const dz = Math.abs(a.position.z - b.position.z) - (a.footprint.depth + b.footprint.depth) / 2;
+  return Math.max(dx, dz);
+}
+
+test('PopulationSystem, Persistence, and AdminPage maintain strict Three.js/DOM boundaries', () => {
   const popDir = 'src/population';
   for (const file of fs.readdirSync(popDir)) {
     if (!file.endsWith('.ts') || file.endsWith('.test.ts')) continue;
@@ -49,73 +58,289 @@ test('PopulationSystem and AdminPage contain zero Three.js imports and Populatio
 
   const adminContent = fs.readFileSync(path.resolve('src/ui/AdminPage.tsx'), 'utf-8');
   assert.equal(/from\s+['"]three/.test(adminContent), false, 'AdminPage must not import three');
+
+  const cloudContent = fs.readFileSync(
+    path.resolve('src/persistence/ResidentCloudStore.ts'),
+    'utf-8'
+  );
+  assert.equal(
+    /from\s+['"]three/.test(cloudContent),
+    false,
+    'ResidentCloudStore must not import three'
+  );
 });
 
-test('PopulationSystem creates groups, distributes houses via Core spatial inspection, assigns usernames, and removes cleanly', async () => {
+test('PopulationSystem clusters an entire group together in ONE neighborhood with exact 3m edge-to-edge spacing', async () => {
   const diskModules = await loadDiskElementsForNodeTest();
   Assist.bootstrapWorld(diskModules);
+  PopulationSystem.clearAllGroups();
 
-  const groupId = 'test-pop-grp-alpha';
-  const beforeSlotsNorth = WorldAPI.inspectSpace({
-    neighborhood: 'north-quiet',
-    footprint: { width: 15.4, depth: 11.8 },
-  }).availableSlots;
-
+  const groupId = 'test-cluster-grp';
   const res = PopulationSystem.buildAndDistributeGroup(
     {
       groupId,
-      groupName: 'Alpha Neighborhood',
+      groupName: 'Cluster Alpha',
       region: 'north',
-      neighborhoods: ['north-quiet', 'north-school'],
-      distributionStrategy: 'balanced',
+      preferredNeighborhood: 'north-quiet',
+      distributionStrategy: 'cluster',
       houseType: 'house',
-      animationDurationSeconds: 3.5,
+      animationDurationSeconds: 3.0,
     },
-    ['layla', 'omar', 'sara']
+    ['layla', 'omar', 'sara', 'tariq']
   );
 
-  assert.equal(res.acceptedCount, 3);
+  assert.equal(res.acceptedCount, 4);
   assert.equal(res.rejectedCount, 0);
-  assert.equal(res.group.groupId, groupId);
-  assert.equal(res.residents.length, 3);
+  assert.equal(res.groups.length, 1);
+  assert.equal(res.spilloverSplitCount, 0);
 
-  for (const r of res.residents) {
-    assert.equal(r.status, 'ACTIVE');
-    assert.equal(r.groupId, groupId);
-    assert.ok(r.assignedSlotId);
-    assert.equal(r.assignedRegion, 'north');
-    assert.ok(r.assignedNeighborhood === 'north-quiet' || r.assignedNeighborhood === 'north-school');
-  }
-
-  // Verify Core group aggregation matches
-  const groups = WorldAPI.listGroups();
-  const coreGroup = groups.find((g) => g.groupId === groupId);
-  assert.ok(coreGroup, 'Core.listGroups must expose created group');
-  assert.equal(coreGroup!.activeCount, 3);
-  assert.equal(coreGroup!.durationSeconds, 3.5);
+  // All 4 houses must sit in the single chosen neighborhood
+  const neighborhoods = new Set(res.residents.map((r) => r.assignedNeighborhood));
+  assert.deepEqual([...neighborhoods], ['north-quiet']);
 
   const groupElements = WorldAPI.getGroupElements(groupId);
-  assert.equal(groupElements.length, 3);
-  const usernames = groupElements.map((e) => e.metadata.username).sort();
-  assert.deepEqual(usernames, ['layla', 'omar', 'sara']);
+  assert.equal(groupElements.length, 4);
 
-  // Verify Core placement is strictly respected (none on bridges)
-  for (const el of groupElements) {
+  // Verify pairwise clearances >= 2.99m and every house sits ~3.0m edge-to-edge next to a neighbor
+  for (let i = 0; i < groupElements.length; i++) {
+    let minNeighborGap = Infinity;
+    for (let j = 0; j < groupElements.length; j++) {
+      if (i === j) continue;
+      const gap = edgeToEdgeGapMeters(
+        {
+          position: groupElements[i].placement.position,
+          footprint: groupElements[i].placement.footprint,
+        },
+        {
+          position: groupElements[j].placement.position,
+          footprint: groupElements[j].placement.footprint,
+        }
+      );
+      assert.ok(gap >= 2.99, `Expected >= 3m clearance, got ${gap.toFixed(3)}m`);
+      if (gap < minNeighborGap) minNeighborGap = gap;
+    }
+    assert.ok(
+      minNeighborGap <= 3.05,
+      `Expected adjacent neighbor at 3.0m edge gap, got ${minNeighborGap.toFixed(3)}m`
+    );
+
     assert.equal(
-      Core.geography.isPointInBridgeExclusionZone(el.placement.position.x, el.placement.position.z),
+      Core.geography.isPointInBridgeExclusionZone(
+        groupElements[i].placement.position.x,
+        groupElements[i].placement.position.z
+      ),
       null
     );
   }
 
-  // Cleanup restores slots cleanly
-  const removed = PopulationSystem.removeGroup(groupId);
-  assert.equal(removed.removedCount, 3);
-  assert.equal(WorldAPI.getGroupElements(groupId).length, 0);
-  assert.equal(PopulationSystem.getGroup(groupId), undefined);
+  PopulationSystem.removeGroup(groupId);
+});
 
-  const afterSlotsNorth = WorldAPI.inspectSpace({
-    neighborhood: 'north-quiet',
-    footprint: { width: 15.4, depth: 11.8 },
-  }).availableSlots;
-  assert.equal(afterSlotsNorth, beforeSlotsNorth);
+test('PopulationSystem splits overflow houses into another neighborhood with a new unique Group ID', async () => {
+  const diskModules = await loadDiskElementsForNodeTest();
+  Assist.bootstrapWorld(diskModules);
+  PopulationSystem.clearAllGroups();
+
+  const groupId = 'test-spillover-base';
+  const res = PopulationSystem.buildAndDistributeGroup(
+    {
+      groupId,
+      groupName: 'Spillover Group',
+      region: 'both',
+      preferredNeighborhood: 'north-quiet',
+      maxHousesPerNeighborhood: 2,
+      houseType: 'house',
+      animationDurationSeconds: 2.5,
+    },
+    ['user1', 'user2', 'user3', 'user4', 'user5']
+  );
+
+  assert.equal(res.acceptedCount, 5);
+  assert.equal(res.rejectedCount, 0);
+  assert.equal(res.groups.length, 3, '5 houses at 2/neighborhood must split into 3 unique groups');
+  assert.equal(res.spilloverSplitCount, 2);
+
+  const uniqueGroupIds = new Set(res.groups.map((g) => g.groupId));
+  assert.equal(uniqueGroupIds.size, 3);
+  assert.equal(res.groups[0].groupId, groupId);
+  assert.equal(res.groups[1].parentGroupId, groupId);
+  assert.equal(res.groups[2].parentGroupId, groupId);
+
+  // Each split group occupies strictly 1 neighborhood
+  for (const g of res.groups) {
+    const members = WorldAPI.getGroupElements(g.groupId);
+    assert.ok(members.length >= 1 && members.length <= 2);
+    const nhSet = new Set(members.map((m) => m.neighborhood));
+    assert.equal(nhSet.size, 1);
+  }
+
+  for (const g of res.groups) {
+    PopulationSystem.removeGroup(g.groupId);
+  }
+});
+
+test('PopulationSystem strictly forbids duplicate usernames within a batch and across groups', async () => {
+  const diskModules = await loadDiskElementsForNodeTest();
+  Assist.bootstrapWorld(diskModules);
+  PopulationSystem.clearAllGroups();
+
+  const res1 = PopulationSystem.buildAndDistributeGroup(
+    {
+      groupId: 'test-dedup-1',
+      groupName: 'Dedup Batch 1',
+      region: 'north',
+    },
+    ['Layla', 'layla', '@LAYLA', 'Omar', 'omar']
+  );
+
+  assert.equal(res1.acceptedCount, 2);
+  assert.equal(res1.skippedDuplicates.length, 3);
+  assert.deepEqual(
+    res1.residents.map((r) => r.normalizedUsername).sort(),
+    ['layla', 'omar']
+  );
+
+  const res2 = PopulationSystem.buildAndDistributeGroup(
+    {
+      groupId: 'test-dedup-2',
+      groupName: 'Dedup Batch 2',
+      region: 'north',
+    },
+    ['@layla', 'OMAR', 'Noor']
+  );
+
+  assert.equal(res2.acceptedCount, 1);
+  assert.equal(res2.skippedDuplicates.length, 2);
+  assert.deepEqual(
+    res2.residents.map((r) => r.normalizedUsername),
+    ['noor']
+  );
+
+  PopulationSystem.removeGroup('test-dedup-1');
+  PopulationSystem.removeGroup('test-dedup-2');
+});
+
+test('PopulationSystem.hydratePersistedWorld restores saved coordinates, slots, neighborhoods, and groups', async () => {
+  const diskModules = await loadDiskElementsForNodeTest();
+  Assist.bootstrapWorld(diskModules);
+  PopulationSystem.clearAllGroups();
+
+  const buildRes = PopulationSystem.buildAndDistributeGroup(
+    {
+      groupId: 'test-hydrate-grp',
+      groupName: 'Hydrated Residents',
+      region: 'south',
+      preferredNeighborhood: 'south-palms',
+      animationDurationSeconds: 4.0,
+    },
+    ['khaled', 'mona']
+  );
+  assert.equal(buildRes.acceptedCount, 2);
+
+  const savedGroups = buildRes.groups.map((g) => ({
+    groupId: g.groupId,
+    groupName: g.groupName,
+    region: g.region,
+    neighborhoods: g.neighborhoods,
+    houseType: g.houseType,
+    animationDurationSeconds: g.animationDurationSeconds,
+    ...(g.parentGroupId ? { parentGroupId: g.parentGroupId } : {}),
+    splitIndex: g.splitIndex,
+    createdAt: g.createdAt,
+  }));
+
+  const savedHouses = buildRes.residents.map((r) => ({
+    houseId: r.id,
+    elementId: r.elementId,
+    username: r.username,
+    normalizedUsername: r.normalizedUsername,
+    displayName: r.displayName,
+    groupId: r.groupId,
+    groupName: buildRes.group.groupName,
+    houseType: r.houseType,
+    region: r.assignedRegion!,
+    neighborhood: r.assignedNeighborhood!,
+    slotId: r.assignedSlotId!,
+    positionX: r.position!.x,
+    positionY: r.position!.y,
+    positionZ: r.position!.z,
+    rotationY: r.rotationY ?? 0,
+    footprintWidth: r.footprint!.width,
+    footprintDepth: r.footprint!.depth,
+    color: r.color || '#dcc3a6',
+    accentColor: r.accentColor || '#764523',
+    size: r.size,
+    animationDurationSeconds: 4.0,
+    createdAt: r.createdAt,
+  }));
+
+  // Simulate full reset / reload
+  PopulationSystem.removeGroup('test-hydrate-grp');
+  assert.equal(WorldAPI.getGroupElements('test-hydrate-grp').length, 0);
+
+  const hydrated = PopulationSystem.hydratePersistedWorld(savedGroups, savedHouses);
+  assert.equal(hydrated.restoredGroups, 1);
+  assert.equal(hydrated.restoredHouses, 2);
+
+  const restoredElements = WorldAPI.getGroupElements('test-hydrate-grp');
+  assert.equal(restoredElements.length, 2);
+  for (const saved of savedHouses) {
+    const el = restoredElements.find((e) => e.id === saved.elementId);
+    assert.ok(el, `Restored element ${saved.elementId} missing`);
+    assert.equal(el!.neighborhood, saved.neighborhood);
+    assert.equal(el!.placement.slotId, saved.slotId);
+    assert.ok(Math.abs(el!.placement.position.x - saved.positionX) < 0.01);
+    assert.ok(Math.abs(el!.placement.position.z - saved.positionZ) < 0.01);
+  }
+
+  PopulationSystem.removeGroup('test-hydrate-grp');
+});
+
+test('LowPolyHouseElement and ModernVillaElement rise rigidly from underground without vertical squashing', async () => {
+  const { createLowPolyHouseElement } = await import(
+    pathToFileURL(path.resolve('src/elements/house/LowPolyHouseElement.js')).href
+  );
+  const { createModernVillaElement } = await import(
+    pathToFileURL(path.resolve('src/elements/house/ModernVillaElement.js')).href
+  );
+
+  // 1. Low-Poly House
+  const lpInstance = createLowPolyHouseElement({ id: 'test-lp-rise' });
+  const lpRoot = lpInstance.build({
+    settings: { label: 'Layla', color: '#dcc3a6', accentColor: '#9b948e' },
+    animation: { riseOnMount: true, durationSeconds: 2.0 },
+  });
+  const lpHouseBody = lpRoot.children[0];
+  assert.ok(lpHouseBody, 'LowPolyHouse root must hold rigid houseRoot child');
+
+  lpInstance.evaluateAt(0.05, { isNight: false, nightFactor: 0, cameraDistance: 20 });
+  assert.equal(lpHouseBody.scale.y, 1, 'LowPolyHouse must NOT squash/fold scale.y during rise');
+  assert.ok(lpHouseBody.position.y < -5.0, `Expected underground start, got y=${lpHouseBody.position.y}`);
+
+  lpInstance.evaluateAt(2.0, { isNight: false, nightFactor: 0, cameraDistance: 20 });
+  assert.equal(lpHouseBody.scale.y, 1);
+  assert.ok(Math.abs(lpHouseBody.position.y) < 0.001);
+  lpInstance.dispose();
+
+  // 2. Modern Villa
+  const mvInstance = createModernVillaElement({ id: 'test-mv-rise' });
+  const mvRoot = mvInstance.build({
+    settings: { label: 'Omar', color: '#ffffff', accentColor: '#764523' },
+    animation: { riseOnMount: true, durationSeconds: 2.0 },
+  });
+  const mvWorld = mvRoot.children[0];
+  assert.ok(mvWorld, 'ModernVilla root must hold rigid world child');
+  const expectedScale = 0.6;
+
+  mvInstance.evaluateAt(0.05, { isNight: false, nightFactor: 0, cameraDistance: 20 });
+  assert.ok(
+    Math.abs(mvWorld.scale.y - expectedScale) < 0.0001,
+    `ModernVilla must keep rigid scale ${expectedScale}, got ${mvWorld.scale.y}`
+  );
+  assert.ok(mvWorld.position.y < -5.0, `Expected underground start, got y=${mvWorld.position.y}`);
+
+  mvInstance.evaluateAt(2.0, { isNight: false, nightFactor: 0, cameraDistance: 20 });
+  assert.ok(Math.abs(mvWorld.scale.y - expectedScale) < 0.0001);
+  assert.ok(Math.abs(mvWorld.position.y) < 0.001);
+  mvInstance.dispose();
 });

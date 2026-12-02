@@ -20,6 +20,8 @@ import {
 } from './config/WorldConfigTypes';
 import { WorldTemplatesManager } from './config/WorldTemplates';
 import { Core } from './kernel/Core';
+import { CloudSyncState, ResidentCloudStore } from './persistence/ResidentCloudStore';
+import { GroupBuildResult } from './population/PopulationSystem';
 import { renderAnimationJob } from './rendering/OfflineWorldRenderer';
 import { detectSystemCapabilities } from './rendering/RenderCapabilities';
 import { RenderPersistenceStore } from './rendering/RenderPersistenceStore';
@@ -113,6 +115,9 @@ export default function App() {
   const [livePlayer, setLivePlayer] = useState<LiveAnimationPlayerState>(() =>
     createInitialLivePlayerState()
   );
+  const [cloudSync, setCloudSync] = useState<CloudSyncState>(() =>
+    ResidentCloudStore.getState()
+  );
   const livePlayerRef = useRef<LiveAnimationPlayerState>(livePlayer);
   livePlayerRef.current = livePlayer;
 
@@ -137,8 +142,12 @@ export default function App() {
       setActiveTemplateId(tplMgr.getActiveTemplateId());
     });
 
-    // Hydrate world via Assist -> WorldAPI -> Core
+    // Hydrate world via Assist -> WorldAPI -> Core, then restore persisted houses (Local + Firebase)
     Assist.bootstrapWorld();
+    const unsubCloud = ResidentCloudStore.subscribe((nextCloud) => {
+      setCloudSync(nextCloud);
+    });
+    ResidentCloudStore.start();
     setSnapshot(WorldAPI.getSnapshot());
     setReceipts(Assist.getReceipts());
 
@@ -278,6 +287,8 @@ export default function App() {
       unsubAssist();
       unsubConfig();
       unsubTemplates();
+      unsubCloud();
+      ResidentCloudStore.stop();
     };
   }, []);
 
@@ -544,9 +555,28 @@ export default function App() {
       if (ok && selectedElementId === elementId) {
         setSelectedElementId(null);
       }
+      if (ok) {
+        void ResidentCloudStore.deletePersistedResidentByElementId(elementId);
+      }
     },
     [selectedElementId]
   );
+
+  const handlePersistBuiltGroup = useCallback((result: GroupBuildResult) => {
+    void ResidentCloudStore.persistBuiltGroupsAndResidents(result.groups, result.residents);
+  }, []);
+
+  const handleDeletePersistedGroup = useCallback((groupId: string) => {
+    void ResidentCloudStore.deletePersistedGroup(groupId);
+  }, []);
+
+  const handleSignInGoogle = useCallback(() => {
+    void ResidentCloudStore.signInWithGoogle();
+  }, []);
+
+  const handleSignOutGoogle = useCallback(() => {
+    void ResidentCloudStore.signOut();
+  }, []);
 
   const handleDisableElement = useCallback(
     (elementId: string) => {
@@ -767,6 +797,11 @@ export default function App() {
           onRemoveRender={handleRemoveRender}
           onClearFinishedRenders={handleClearFinishedRenders}
           isRenderPaused={isRenderPaused}
+          cloudSync={cloudSync}
+          onSignInGoogle={handleSignInGoogle}
+          onSignOutGoogle={handleSignOutGoogle}
+          onPersistBuiltGroup={handlePersistBuiltGroup}
+          onDeletePersistedGroup={handleDeletePersistedGroup}
         />
       ) : (
         <>
