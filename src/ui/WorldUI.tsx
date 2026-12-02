@@ -7,6 +7,7 @@ import {
   Crosshair,
   Film,
   Layers,
+  LayoutDashboard,
   Moon,
   PauseCircle,
   Play,
@@ -21,6 +22,7 @@ import {
   X,
 } from 'lucide-react';
 import {
+  ElementGroupSummary,
   ElementSummary,
   NeighborhoodId,
   RegionId,
@@ -41,6 +43,7 @@ import {
   LiveAnimationPlayerState,
   LivePlayerCameraMode,
   LivePlayerLightingMode,
+  LivePlayerTargetKind,
 } from '../elements/shared/LiveAnimationPlayer';
 import {
   RenderJob,
@@ -68,6 +71,7 @@ type DockTab =
 
 interface WorldUIProps {
   snapshot: WorldSnapshot;
+  groups?: ElementGroupSummary[];
   receipts: SubmissionReceipt[];
   catalog: DiscoveredPluginDescriptor[];
   metrics: WorldPerformanceMetrics;
@@ -136,6 +140,8 @@ interface WorldUIProps {
       name: string;
       isCameraDirector: boolean;
       durationSeconds: number;
+      targetKind?: LivePlayerTargetKind;
+      groupId?: string | null;
     },
     autoPlay?: boolean
   ) => void;
@@ -147,10 +153,12 @@ interface WorldUIProps {
   onToggleLiveLoop: (loop: boolean) => void;
   onChangeLiveCameraMode: (mode: LivePlayerCameraMode) => void;
   onChangeLiveLightingMode: (mode: LivePlayerLightingMode) => void;
+  onOpenAdmin?: () => void;
 }
 
 export const WorldUI: React.FC<WorldUIProps> = ({
   snapshot,
+  groups = [],
   receipts,
   catalog,
   metrics,
@@ -216,6 +224,7 @@ export const WorldUI: React.FC<WorldUIProps> = ({
   onToggleLiveLoop,
   onChangeLiveCameraMode,
   onChangeLiveLightingMode,
+  onOpenAdmin,
 }) => {
   const [dockOpen, setDockOpen] = useState(true);
   const [activeTab, setActiveTab] = useState<DockTab>('explore');
@@ -242,6 +251,13 @@ export const WorldUI: React.FC<WorldUIProps> = ({
     setActiveTab('player');
     setDockOpen(true);
   };
+
+  useEffect(() => {
+    if (livePlayer.active && livePlayer.targetKind === 'group') {
+      setActiveTab('player');
+      setDockOpen(true);
+    }
+  }, [livePlayer.active, livePlayer.targetKind, livePlayer.groupId]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -370,6 +386,19 @@ export const WorldUI: React.FC<WorldUIProps> = ({
             <RotateCcw className="w-4 h-4 text-slate-300" />
             <span className="hidden sm:inline">Reset View</span>
           </button>
+
+          {onOpenAdmin && (
+            <button
+              type="button"
+              data-testid="open-admin-page-btn"
+              onClick={onOpenAdmin}
+              aria-label="Open standalone Admin Console"
+              className="h-10 px-3 rounded-xl bg-amber-500 hover:bg-amber-400 border border-amber-400 text-slate-950 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shadow-lg transition-colors"
+            >
+              <LayoutDashboard className="w-4 h-4" />
+              <span className="hidden sm:inline">صفحة الإدارة · Admin</span>
+            </button>
+          )}
 
           <button
             type="button"
@@ -679,6 +708,7 @@ export const WorldUI: React.FC<WorldUIProps> = ({
               {activeTab === 'player' && (
                 <AnimationPlayerPanel
                   elements={snapshot.elements}
+                  groups={groups}
                   playerState={livePlayer}
                   onSelectTarget={(target, autoPlay) => onSelectLiveTarget(target, autoPlay ?? true)}
                   onTogglePlayPause={onToggleLivePlayPause}
@@ -699,6 +729,7 @@ export const WorldUI: React.FC<WorldUIProps> = ({
               {activeTab === 'render' && (
                 <RenderStudioPanel
                   elements={snapshot.elements}
+                  groups={groups}
                   jobs={renderJobs}
                   systemCapabilities={systemCapabilities}
                   preselectedTargetId={preselectedRenderId}

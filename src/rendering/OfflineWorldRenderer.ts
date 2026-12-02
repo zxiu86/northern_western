@@ -3,6 +3,7 @@ import {
   CameraPose,
   ElementCameraBridge,
   ElementContext,
+  ElementGroupSummary,
   ElementInstance,
   ElementManifest,
   ElementSummary,
@@ -13,6 +14,7 @@ import { discoverViteElementModules, processDiscoveredModules } from '../assist/
 import {
   DEFAULT_WORLD_CONFIG,
   applyTimeOfDayToConfig,
+  cloneWorldConfig,
 } from '../config/WorldConfigDefaults';
 import { WorldConfig } from '../config/WorldConfigTypes';
 import { Core } from '../kernel/Core';
@@ -52,6 +54,7 @@ import {
   calculateTargetBitrate,
   calculateTotalFrames,
   computeElementShowcaseCamera,
+  computeGroupShowcaseCamera,
   computeProgressMetrics,
   createEnvironmentForTime,
   getFrameDurationMicroseconds,
@@ -308,6 +311,7 @@ interface ParallelGopParams {
   allElementSummaries: ElementSummary[];
   manifestExtrasById: Record<string, Record<string, unknown>>;
   targetSummary: ElementSummary;
+  groupSummary: ElementGroupSummary | null;
   poseTable: PrecomputedPoseTable | null;
   usedAnimWorker: boolean;
   startWallMs: number;
@@ -340,6 +344,7 @@ async function tryRunParallelGopPipeline(
     allElementSummaries,
     manifestExtrasById,
     targetSummary,
+    groupSummary,
     poseTable,
     usedAnimWorker,
     startWallMs,
@@ -539,6 +544,10 @@ async function tryRunParallelGopPipeline(
                       poseTableBuffer: clonedPoseBuf,
                       poseStride: poseTable?.stride ?? 7,
                       targetId: settings.targetId,
+                      targetKind: settings.targetKind ?? 'element',
+                      targetGroupId: settings.targetGroupId,
+                      groupCentroid: groupSummary?.centroid,
+                      groupBoundingRadius: groupSummary?.boundingRadius,
                       isCameraDirector: settings.isCameraDirector,
                       durationSeconds: settings.durationSeconds,
                       startOffsetSeconds: settings.startOffsetSeconds,
@@ -857,17 +866,68 @@ async function tryRunParallelGopPipeline(
 }
 
 export async function renderAnimationJob(
-  worldScene: WorldScene,
+  worldScene: WorldScene | null,
   settings: RenderSettings,
   controls: RenderExecutionControls,
-  onProgress: (progress: RenderJobProgress) => void
+  onProgress: (progress: RenderJobProgress) => void,
+  fallbackWorldConfig?: WorldConfig
 ): Promise<RenderJobResult> {
   const startWallMs = performance.now();
   const totalFrames = calculateTotalFrames(settings.durationSeconds, settings.fps);
   const perfMode: PerformanceMode = settings.performanceMode ?? 'performance';
 
-  const liveRenderer = worldScene.renderer;
-  const sysCaps = detectSystemCapabilities(liveRenderer, worldScene.isSoftwareGl);
+  let ownedFallbackRenderer: THREE.WebGLRenderer | null = null;
+  const createStandaloneRenderer = (w: number, h: number): THREE.WebGLRenderer => {
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const r = new THREE.WebGLRenderer({
+      canvas,
+      alpha: false,
+      antialias: false,
+      powerPreference: 'high-performance',
+    });
+    r.setPixelRatio(1);
+    r.setSize(w, h, false);
+    r.outputColorSpace = THREE.SRGBColorSpace;
+    r.toneMapping = THREE.ACESFilmicToneMapping;
+    r.shadowMap.type = THREE.PCFShadowMap;
+    r.shadowMap.autoUpdate = false;
+    return r;
+  };
+  const disposeStandaloneRenderer = () => {
+    if (!ownedFallbackRenderer) return;
+    try {
+      const gl = ownedFallbackRenderer.getContext();
+      ownedFallbackRenderer.dispose();
+      gl?.getExtension('WEBGL_lose_context')?.loseContext();
+    } catch {
+      // Ignore standalone renderer cleanup error
+    }
+    ownedFallbackRenderer = null;
+  };
+
+  let liveRenderer: THREE.WebGLRenderer;
+  let detectedSoftwareGl = false;
+  if (worldScene) {
+    liveRenderer = worldScene.renderer;
+    detectedSoftwareGl = worldScene.isSoftwareGl;
+  } else {
+    ownedFallbackRenderer = createStandaloneRenderer(64, 64);
+    liveRenderer = ownedFallbackRenderer;
+    try {
+      const gl = liveRenderer.getContext();
+      const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+      const rendererStr = dbg
+        ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || '')
+        : String(gl.getParameter(gl.RENDERER) || '');
+      detectedSoftwareGl = /SwiftShader|llvmpipe|Software|Subzero/i.test(rendererStr);
+    } catch {
+      detectedSoftwareGl = false;
+    }
+  }
+
+  const sysCaps = detectSystemCapabilities(liveRenderer, detectedSoftwareGl);
   const maxDim = Math.min(4096, sysCaps.maxTextureSize, sysCaps.maxRenderbufferSize);
   const { width, height } = resolveRenderDimensions(
     settings.resolutionPreset,
@@ -1019,7 +1079,7 @@ export async function renderAnimationJob(
     await waitWithPauseAndCancel();
 
     // Pause idle background live viewport renders so GPU serves export cleanly
-    worldScene.setOfflineRenderBusy(true);
+    worldScene?.setOfflineRenderBusy(true);
 
     const codecCap = await probeCodecSupport(
       settings.format,
@@ -1039,8 +1099,24 @@ export async function renderAnimationJob(
     }
 
     const allElementSummaries = WorldAPI.listElements();
-    const targetSummary =
-      allElementSummaries.find((s) => s.id === settings.targetId && s.active) ?? null;
+    const isGroupTarget = settings.targetKind === 'group' && Boolean(settings.targetGroupId);
+    const groupSummary: ElementGroupSummary | null =
+      isGroupTarget && settings.targetGroupId
+        ? WorldAPI.listGroups().find((g) => g.groupId === settings.targetGroupId) ?? null
+        : null;
+
+    if (isGroupTarget && (!groupSummary || groupSummary.activeCount === 0)) {
+      throw new RenderPhaseError(
+        'Preparation',
+        `Target group "${settings.targetName}" (${settings.targetGroupId}) has no active elements.`,
+        { jobId: controls.jobId, elementId: settings.targetId, filename: settings.filename }
+      );
+    }
+
+    const targetSummary = isGroupTarget && groupSummary
+      ? allElementSummaries.find((s) => s.active && s.groupId === groupSummary.groupId) ?? null
+      : allElementSummaries.find((s) => s.id === settings.targetId && s.active) ?? null;
+
     if (!targetSummary) {
       throw new RenderPhaseError(
         'Preparation',
@@ -1049,7 +1125,9 @@ export async function renderAnimationJob(
       );
     }
 
-    const liveCfg = worldScene.getWorldConfig();
+    const liveCfg = worldScene
+      ? worldScene.getWorldConfig()
+      : cloneWorldConfig(fallbackWorldConfig ?? DEFAULT_WORLD_CONFIG);
     const baseCfg = liveCfg.rendering.syncOfflineLightingWithWorld
       ? liveCfg
       : DEFAULT_WORLD_CONFIG;
@@ -1084,6 +1162,7 @@ export async function renderAnimationJob(
     // for any custom Camera Director plugin, bake poses directly from its ElementInstance without altering protocols.
     let precomputedPosesPromise: Promise<PrecomputedPoseTable | null> = Promise.resolve(null);
     const isCustomDirector =
+      !isGroupTarget &&
       settings.isCameraDirector &&
       targetSummary.type !== 'cinematic-camera' &&
       targetSummary.type !== 'night-battle-cinematic' &&
@@ -1198,7 +1277,10 @@ export async function renderAnimationJob(
           w.onerror = () => resolve(null);
           w.postMessage({
             type: 'init',
-            isCameraDirector: settings.isCameraDirector,
+            targetKind: settings.targetKind ?? 'element',
+            groupCentroid: groupSummary?.centroid,
+            groupBoundingRadius: groupSummary?.boundingRadius,
+            isCameraDirector: !isGroupTarget && settings.isCameraDirector,
             directorType: targetSummary.type,
             elements: allElementSummaries,
             targetPlacement: targetSummary.placement,
@@ -1256,6 +1338,7 @@ export async function renderAnimationJob(
         allElementSummaries,
         manifestExtrasById,
         targetSummary,
+        groupSummary,
         poseTable,
         usedAnimWorker,
         startWallMs,
@@ -1453,6 +1536,10 @@ export async function renderAnimationJob(
       activeRenderer = offscreenRenderer;
     }
 
+    if (!useZeroCopy && ownedFallbackRenderer) {
+      ownedFallbackRenderer.setSize(width, height, false);
+    }
+
     // 3. Build isolated offline Three.js scene
     const offlineScene = new THREE.Scene();
     offlineScene.background = new THREE.Color(offlineCfg.environment.skyHorizonColor);
@@ -1463,6 +1550,7 @@ export async function renderAnimationJob(
     offlineScene.fog = offlineCfg.atmosphere.fogEnabled ? fog : null;
 
     if (
+      worldScene &&
       !useZeroCopy &&
       settings.lightingMode === 'live' &&
       liveCfg.rendering.syncOfflineLightingWithWorld
@@ -1611,7 +1699,9 @@ export async function renderAnimationJob(
       if (!statusRes.ok || !statusRes.data || !statusRes.data.active) continue;
       const summary = statusRes.data;
       const isTargetDirector =
-        manifest.id === settings.targetId && Boolean(summary.interaction?.isCameraDirector);
+        !isGroupTarget &&
+        manifest.id === settings.targetId &&
+        Boolean(summary.interaction?.isCameraDirector);
 
       const manifestForFactory: ElementManifest = {
         ...manifest,
@@ -1665,9 +1755,11 @@ export async function renderAnimationJob(
       applyElementTextureAnisotropy(renderable, aniso);
 
       const isInactiveDirector =
-        Boolean(summary.interaction?.isCameraDirector) && manifest.id !== settings.targetId;
-      const isAnimated =
-        !isInactiveDirector && (Boolean(summary.animation?.hasAnimation) || isTargetDirector);
+        Boolean(summary.interaction?.isCameraDirector) &&
+        (isGroupTarget || manifest.id !== settings.targetId);
+      const isAnimated = isGroupTarget
+        ? summary.groupId === settings.targetGroupId
+        : !isInactiveDirector && (Boolean(summary.animation?.hasAnimation) || isTargetDirector);
       offlineElements.push({
         manifest: manifestForFactory,
         summary,
@@ -1858,6 +1950,7 @@ export async function renderAnimationJob(
         offlineRoads.updateNight(env.nightFactor);
         for (const el of staticElements) {
           if (el.isInactiveDirector) continue;
+          if (isGroupTarget && el.summary.animation?.hasAnimation) continue;
           evaluateElementDeterministic(el, t, env);
         }
       }
@@ -1885,14 +1978,21 @@ export async function renderAnimationJob(
           offlineCamera.updateProjectionMatrix();
         }
       } else {
-        const activePose: CameraPose = settings.isCameraDirector
+        const activePose: CameraPose = !isGroupTarget && settings.isCameraDirector
           ? directorPose
-          : computeElementShowcaseCamera(
-              targetSummary.placement,
-              t - settings.startOffsetSeconds,
-              settings.durationSeconds,
-              targetSummary.animation.boundingRadius ?? 10
-            );
+          : isGroupTarget && groupSummary
+            ? computeGroupShowcaseCamera(
+                groupSummary.centroid,
+                groupSummary.boundingRadius,
+                t - settings.startOffsetSeconds,
+                settings.durationSeconds
+              )
+            : computeElementShowcaseCamera(
+                targetSummary.placement,
+                t - settings.startOffsetSeconds,
+                settings.durationSeconds,
+                targetSummary.animation.boundingRadius ?? 10
+              );
         offlineCamera.position.set(activePose.position.x, activePose.position.y, activePose.position.z);
         offlineCamera.lookAt(activePose.target.x, activePose.target.y, activePose.target.z);
         if (activePose.fov && Math.abs(offlineCamera.fov - activePose.fov) > 0.01) {
@@ -2141,7 +2241,8 @@ export async function renderAnimationJob(
       }
     );
   } finally {
-    worldScene.setOfflineRenderBusy(false);
+    worldScene?.setOfflineRenderBusy(false);
+    disposeStandaloneRenderer();
 
     try {
       animationWorker?.terminate();

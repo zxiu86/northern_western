@@ -9,17 +9,19 @@ import {
   Square,
   Video,
 } from 'lucide-react';
-import { ElementSummary } from '../api/APIContract';
+import { ElementGroupSummary, ElementSummary } from '../api/APIContract';
 import {
   LIVE_PLAYER_SPEED_OPTIONS,
   LiveAnimationPlayerState,
   LivePlayerCameraMode,
   LivePlayerLightingMode,
+  LivePlayerTargetKind,
 } from '../elements/shared/LiveAnimationPlayer';
 import { buildAnimationCatalog } from '../rendering/RenderTimeline';
 
 interface AnimationPlayerPanelProps {
   elements: ElementSummary[];
+  groups?: ElementGroupSummary[];
   playerState: LiveAnimationPlayerState;
   onSelectTarget: (
     target: {
@@ -27,6 +29,8 @@ interface AnimationPlayerPanelProps {
       name: string;
       isCameraDirector: boolean;
       durationSeconds: number;
+      targetKind?: LivePlayerTargetKind;
+      groupId?: string | null;
     },
     autoPlay?: boolean
   ) => void;
@@ -43,6 +47,7 @@ interface AnimationPlayerPanelProps {
 
 export const AnimationPlayerPanel: React.FC<AnimationPlayerPanelProps> = ({
   elements,
+  groups = [],
   playerState,
   onSelectTarget,
   onTogglePlayPause,
@@ -55,7 +60,9 @@ export const AnimationPlayerPanel: React.FC<AnimationPlayerPanelProps> = ({
   onChangeLightingMode,
   onOpenExportForTarget,
 }) => {
-  const catalog = useMemo(() => buildAnimationCatalog(elements), [elements]);
+  const catalog = useMemo(() => buildAnimationCatalog(elements, groups), [elements, groups]);
+  const groupCatalog = useMemo(() => catalog.filter((c) => c.kind === 'group'), [catalog]);
+  const elementCatalog = useMemo(() => catalog.filter((c) => c.kind !== 'group'), [catalog]);
 
   const activeEntry = useMemo(
     () => catalog.find((c) => c.id === playerState.targetId) ?? catalog[0] ?? null,
@@ -100,6 +107,8 @@ export const AnimationPlayerPanel: React.FC<AnimationPlayerPanelProps> = ({
                   name: found.name,
                   isCameraDirector: found.isCameraDirector,
                   durationSeconds: found.defaultDurationSeconds,
+                  targetKind: found.kind ?? 'element',
+                  groupId: found.groupId ?? null,
                 });
               }
             }}
@@ -108,11 +117,26 @@ export const AnimationPlayerPanel: React.FC<AnimationPlayerPanelProps> = ({
             {catalog.length === 0 ? (
               <option value="">No animated elements active</option>
             ) : (
-              catalog.map((entry) => (
-                <option key={entry.id} value={entry.id}>
-                  {entry.label}
-                </option>
-              ))
+              <>
+                {groupCatalog.length > 0 && (
+                  <optgroup label="Groups (Group ID — Isolated Group Playback)">
+                    {groupCatalog.map((entry) => (
+                      <option key={entry.id} value={entry.id}>
+                        {entry.label}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+                {elementCatalog.length > 0 && (
+                  <optgroup label="World Elements">
+                    {elementCatalog.map((entry) => (
+                      <option key={entry.id} value={entry.id}>
+                        {entry.label}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+              </>
             )}
           </select>
         </label>
@@ -144,6 +168,8 @@ export const AnimationPlayerPanel: React.FC<AnimationPlayerPanelProps> = ({
                     name: activeEntry.name,
                     isCameraDirector: activeEntry.isCameraDirector,
                     durationSeconds: activeEntry.defaultDurationSeconds,
+                    targetKind: activeEntry.kind ?? 'element',
+                    groupId: activeEntry.groupId ?? null,
                   },
                   false
                 );
@@ -170,6 +196,8 @@ export const AnimationPlayerPanel: React.FC<AnimationPlayerPanelProps> = ({
                       name: activeEntry.name,
                       isCameraDirector: activeEntry.isCameraDirector,
                       durationSeconds: activeEntry.defaultDurationSeconds,
+                      targetKind: activeEntry.kind ?? 'element',
+                      groupId: activeEntry.groupId ?? null,
                     },
                     true
                   );
@@ -204,6 +232,8 @@ export const AnimationPlayerPanel: React.FC<AnimationPlayerPanelProps> = ({
                       name: activeEntry.name,
                       isCameraDirector: activeEntry.isCameraDirector,
                       durationSeconds: activeEntry.defaultDurationSeconds,
+                      targetKind: activeEntry.kind ?? 'element',
+                      groupId: activeEntry.groupId ?? null,
                     },
                     true
                   );

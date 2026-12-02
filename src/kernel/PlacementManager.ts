@@ -1,8 +1,12 @@
 import {
+  CoordinateInspectionResult,
   ElementManifest,
   FootprintSize,
   NeighborhoodId,
   PlacementAssignment,
+  SpaceCheckRequest,
+  SpaceInspectionReport,
+  ValidLocationCandidate,
 } from '../api/APIContract';
 import { Geography, PlacementSlot } from './Geography';
 
@@ -257,6 +261,105 @@ export class PlacementManager {
       counts.set(assignment.neighborhood, (counts.get(assignment.neighborhood) ?? 0) + 1);
     }
     return counts;
+  }
+
+  public findValidLocations(
+    neighborhood: NeighborhoodId,
+    footprint: FootprintSize = { width: 12, depth: 10 },
+    limit = 24
+  ): ValidLocationCandidate[] {
+    const slots = this.geography.getSlotsForNeighborhood(neighborhood);
+    if (slots.length === 0) return [];
+    const safeFootprint: FootprintSize = {
+      width: Math.max(1, footprint.width),
+      depth: Math.max(1, footprint.depth),
+    };
+    const halfMax = Math.max(safeFootprint.width, safeFootprint.depth) / 2;
+    const candidates: ValidLocationCandidate[] = [];
+
+    for (const slot of slots) {
+      if (this.occupiedSlots.has(slot.slotId)) continue;
+      if (this.geography.isPointInBridgeExclusionZone(slot.x, slot.z, halfMax)) continue;
+      if (!this.geography.isFootprintInsideNeighborhood(slot.neighborhood, slot.x, slot.z, safeFootprint)) {
+        continue;
+      }
+      if (this.overlapsAnyAssigned(slot.x, slot.z, safeFootprint)) continue;
+
+      candidates.push({
+        slotId: slot.slotId,
+        region: slot.region,
+        neighborhood: slot.neighborhood,
+        position: {
+          x: slot.x,
+          y: this.geography.getGroundHeightAt(slot.x, slot.z),
+          z: slot.z,
+        },
+        rotationY: slot.rotationY,
+      });
+
+      if (candidates.length >= limit) break;
+    }
+
+    return candidates;
+  }
+
+  public inspectSpace(request: SpaceCheckRequest): SpaceInspectionReport {
+    const footprint: FootprintSize = {
+      width: Math.max(1, request.footprint?.width ?? 12),
+      depth: Math.max(1, request.footprint?.depth ?? 10),
+    };
+    const neighborhood = request.neighborhood ?? null;
+    const allSlots = neighborhood ? this.geography.getSlotsForNeighborhood(neighborhood) : [];
+    const occupiedCount = neighborhood
+      ? this.getOccupancyCounts().get(neighborhood) ?? 0
+      : 0;
+    const validLocations = neighborhood
+      ? this.findValidLocations(neighborhood, footprint, request.limit ?? 24)
+      : [];
+
+    let coordinateCheck: CoordinateInspectionResult | undefined;
+    if (request.coordinates) {
+      const { x, z } = request.coordinates;
+      const pointRules = this.geography.inspectPointRules(
+        x,
+        z,
+        footprint,
+        neighborhood ?? undefined
+      );
+      const overlapsExistingElement = this.overlapsAnyAssigned(x, z, footprint);
+      const valid =
+        !pointRules.inRiver &&
+        pointRules.inBridgeZone === null &&
+        !pointRules.nearRoadOrInfra &&
+        pointRules.insideRequestedNeighborhood &&
+        !overlapsExistingElement;
+      const reason = overlapsExistingElement && valid === false
+        ? 'Blocked: overlaps an already occupied element footprint.'
+        : pointRules.reason;
+
+      coordinateCheck = {
+        x,
+        z,
+        valid,
+        groundHeight: pointRules.groundHeight,
+        inRiver: pointRules.inRiver,
+        inBridgeZone: pointRules.inBridgeZone,
+        nearRoadOrInfra: pointRules.nearRoadOrInfra,
+        insideRequestedNeighborhood: pointRules.insideRequestedNeighborhood,
+        overlapsExistingElement,
+        reason,
+      };
+    }
+
+    return {
+      neighborhood,
+      footprint,
+      totalSlots: allSlots.length,
+      occupiedSlots: occupiedCount,
+      availableSlots: validLocations.length,
+      validLocations,
+      coordinateCheck,
+    };
   }
 
   private findAvailableSlot(

@@ -1,13 +1,20 @@
 import {
   APIResponse,
   CoreReceiver,
+  ElementGroupSummary,
   ElementManifest,
   ElementSettings,
   ElementSummary,
   EnvironmentUpdateState,
   ErrorCategory,
+  FootprintSize,
   GeographySnapshot,
+  NeighborhoodId,
+  RegionId,
+  SpaceCheckRequest,
+  SpaceInspectionReport,
   SubmissionReceipt,
+  ValidLocationCandidate,
   WORLD_API_VERSION,
   WorldChangeListener,
   WorldErrorRecord,
@@ -294,6 +301,90 @@ export class WorldCore implements CoreReceiver {
     return this.geography.getSnapshot(this.placement.getOccupancyCounts());
   }
 
+  public inspectSpace(request: SpaceCheckRequest): SpaceInspectionReport {
+    return this.placement.inspectSpace(request);
+  }
+
+  public findValidLocations(
+    neighborhood: NeighborhoodId,
+    footprint?: FootprintSize,
+    limit?: number
+  ): ValidLocationCandidate[] {
+    return this.placement.findValidLocations(neighborhood, footprint, limit);
+  }
+
+  public listGroups(): ElementGroupSummary[] {
+    const grouped = new Map<string, ElementSummary[]>();
+    for (const summary of this.registry.listSummaries()) {
+      const groupId = summary.groupId?.trim();
+      if (!groupId) continue;
+      const list = grouped.get(groupId) ?? [];
+      list.push(summary);
+      grouped.set(groupId, list);
+    }
+
+    const result: ElementGroupSummary[] = [];
+    for (const [groupId, items] of grouped.entries()) {
+      const regions = Array.from(new Set(items.map((item) => item.region))) as RegionId[];
+      const neighborhoods = Array.from(
+        new Set(items.map((item) => item.neighborhood))
+      ) as NeighborhoodId[];
+
+      let sumX = 0;
+      let sumY = 0;
+      let sumZ = 0;
+      let activeCount = 0;
+      let animatedCount = 0;
+      let maxDuration = 2.0;
+
+      for (const item of items) {
+        sumX += item.placement.position.x;
+        sumY += item.placement.position.y;
+        sumZ += item.placement.position.z;
+        if (item.active) activeCount += 1;
+        if (item.animation?.hasAnimation) animatedCount += 1;
+        if (typeof item.animation?.durationSeconds === 'number') {
+          maxDuration = Math.max(maxDuration, item.animation.durationSeconds);
+        }
+      }
+
+      const cx = sumX / items.length;
+      const cy = sumY / items.length;
+      const cz = sumZ / items.length;
+      let maxDist = 14;
+      for (const item of items) {
+        const radiusPad = Math.max(item.placement.footprint.width, item.placement.footprint.depth) * 0.5;
+        const d = Math.hypot(item.placement.position.x - cx, item.placement.position.z - cz) + radiusPad;
+        if (d > maxDist) maxDist = d;
+      }
+
+      result.push({
+        groupId,
+        groupName: items.find((i) => i.groupName)?.groupName || groupId,
+        elementIds: items.map((i) => i.id),
+        activeCount,
+        animatedCount,
+        regions,
+        neighborhoods,
+        centroid: {
+          x: Number(cx.toFixed(2)),
+          y: Number(cy.toFixed(2)),
+          z: Number(cz.toFixed(2)),
+        },
+        boundingRadius: Number(maxDist.toFixed(2)),
+        durationSeconds: Number(maxDuration.toFixed(2)),
+      });
+    }
+
+    return result;
+  }
+
+  public getGroupElements(groupId: string): ElementSummary[] {
+    const normalized = groupId.trim();
+    if (!normalized) return [];
+    return this.registry.listSummaries().filter((el) => el.groupId === normalized);
+  }
+
   public getErrors(): WorldErrorRecord[] {
     return this.errors.list();
   }
@@ -372,6 +463,18 @@ export class WorldCore implements CoreReceiver {
     this.worldManager.setLivePlayerManaged(elementId, managed);
   }
 
+  public setActiveAnimationGroup(groupId: string | null): void {
+    this.worldManager.setActiveAnimationGroup(groupId);
+  }
+
+  public getActiveAnimationGroup(): string | null {
+    return this.worldManager.getActiveAnimationGroup();
+  }
+
+  public setLivePlayerManagedGroup(groupId: string | null): void {
+    this.worldManager.setLivePlayerManagedGroup(groupId);
+  }
+
   public evaluateElementAt(
     elementId: string,
     timeSeconds: number,
@@ -379,6 +482,15 @@ export class WorldCore implements CoreReceiver {
     cameraPos?: { x: number; y: number; z: number }
   ): boolean {
     return this.worldManager.evaluateElementAt(elementId, timeSeconds, env, cameraPos);
+  }
+
+  public evaluateGroupAt(
+    groupId: string,
+    timeSeconds: number,
+    env: EnvironmentUpdateState,
+    cameraPos?: { x: number; y: number; z: number }
+  ): number {
+    return this.worldManager.evaluateGroupAt(groupId, timeSeconds, env, cameraPos);
   }
 
   private notifyListeners(): void {

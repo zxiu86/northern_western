@@ -36,6 +36,9 @@ export interface CustomElementSubmissionInput {
   neighborhood: NeighborhoodId;
   role?: ElementRole;
   infrastructureSlot?: string;
+  groupId?: string;
+  groupName?: string;
+  username?: string;
   variant?: string;
   color?: string;
   accentColor?: string;
@@ -125,6 +128,13 @@ class AssistHub {
       this.discoverElements();
     }
     return Object.values(this.catalog);
+  }
+
+  public getDescriptor(type: string): DiscoveredPluginDescriptor | undefined {
+    if (!this.discovered) {
+      this.discoverElements();
+    }
+    return this.catalog[type];
   }
 
   public getDiscoveredModules(): DiscoveredModuleRecord[] {
@@ -506,6 +516,8 @@ class AssistHub {
       name: input.name.trim(),
       region: input.region,
       neighborhood: input.neighborhood,
+      groupId: input.groupId,
+      groupName: input.groupName,
       role: input.role ?? descriptor.role,
       infrastructureSlot: input.infrastructureSlot ?? descriptor.infrastructureSlot,
       variant: input.variant || descriptor.defaultVariant,
@@ -517,9 +529,11 @@ class AssistHub {
         size: input.size || 'medium',
         color: input.color || descriptor.defaultColor,
         accentColor: input.accentColor || descriptor.defaultAccentColor,
+        label: input.username,
       },
       metadata: {
         createdBy: 'assist-user',
+        username: input.username,
         source: input.source || `Submitted via Assist Hub to ${input.neighborhood}`,
         filename: descriptor.filename,
         language: descriptor.language,

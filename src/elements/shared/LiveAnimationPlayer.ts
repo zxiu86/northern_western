@@ -3,9 +3,13 @@ export type LivePlayerLightingMode = 'live' | 'daylight' | 'night';
 
 export const LIVE_PLAYER_SPEED_OPTIONS = [0.25, 0.5, 1, 1.5, 2, 4] as const;
 
+export type LivePlayerTargetKind = 'element' | 'group';
+
 export interface LiveAnimationPlayerState {
   active: boolean;
+  targetKind: LivePlayerTargetKind;
   targetId: string | null;
+  groupId: string | null;
   targetName: string;
   isCameraDirector: boolean;
   playing: boolean;
@@ -20,7 +24,9 @@ export interface LiveAnimationPlayerState {
 export function createInitialLivePlayerState(): LiveAnimationPlayerState {
   return {
     active: false,
+    targetKind: 'element',
     targetId: null,
+    groupId: null,
     targetName: '',
     isCameraDirector: false,
     playing: false,
@@ -46,16 +52,52 @@ export function selectLivePlayerTarget(
     name: string;
     isCameraDirector: boolean;
     durationSeconds: number;
+    targetKind?: LivePlayerTargetKind;
+    groupId?: string | null;
   },
   autoPlay = false
 ): LiveAnimationPlayerState {
-  const safeDuration = Math.max(0.5, target.durationSeconds || (target.isCameraDirector ? 68 : 8));
+  const targetKind: LivePlayerTargetKind = target.targetKind ?? 'element';
+  const groupId =
+    targetKind === 'group'
+      ? (target.groupId ?? (target.id.startsWith('group:') ? target.id.slice(6) : target.id))
+      : null;
+  const safeDuration = Math.max(
+    0.5,
+    target.durationSeconds || (target.isCameraDirector ? 68 : targetKind === 'group' ? 2.2 : 8)
+  );
   return {
     ...state,
     active: true,
-    targetId: target.id,
+    targetKind,
+    targetId: targetKind === 'group' && groupId ? `group:${groupId}` : target.id,
+    groupId,
     targetName: target.name,
-    isCameraDirector: target.isCameraDirector,
+    isCameraDirector: targetKind === 'group' ? false : target.isCameraDirector,
+    durationSeconds: safeDuration,
+    currentTimeSeconds: 0,
+    playing: autoPlay,
+  };
+}
+
+export function selectLiveGroupTarget(
+  state: LiveAnimationPlayerState,
+  target: {
+    groupId: string;
+    name: string;
+    durationSeconds?: number;
+  },
+  autoPlay = false
+): LiveAnimationPlayerState {
+  const safeDuration = Math.max(0.5, target.durationSeconds ?? 2.2);
+  return {
+    ...state,
+    active: true,
+    targetKind: 'group',
+    targetId: `group:${target.groupId}`,
+    groupId: target.groupId,
+    targetName: target.name,
+    isCameraDirector: false,
     durationSeconds: safeDuration,
     currentTimeSeconds: 0,
     playing: autoPlay,

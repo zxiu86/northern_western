@@ -78,6 +78,8 @@ export class KernelElementRegistry {
       type: record.manifest.type,
       name: record.manifest.name,
       variant: record.variant,
+      groupId: record.manifest.groupId,
+      groupName: record.manifest.groupName,
       region: record.placement.region,
       neighborhood: record.placement.neighborhood,
       stage: record.stage,

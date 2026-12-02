@@ -5,6 +5,7 @@ import {
   ElementManifest,
   ElementSummary,
   EnvironmentUpdateState,
+  WorldPosition,
 } from '../../api/APIContract';
 import {
   discoverViteElementModules,
@@ -26,6 +27,7 @@ import {
 } from '../../elements/shared/materialUtils';
 import {
   computeElementShowcaseCamera,
+  computeGroupShowcaseCamera,
   createEnvironmentForTime,
   getFrameDurationMicroseconds,
   getFramePtsMicroseconds,
@@ -59,6 +61,10 @@ export interface RenderEncodeInitMessage {
   poseTableBuffer: ArrayBuffer | null;
   poseStride: number;
   targetId: string;
+  targetKind?: 'element' | 'group';
+  targetGroupId?: string;
+  groupCentroid?: WorldPosition;
+  groupBoundingRadius?: number;
   isCameraDirector: boolean;
   durationSeconds: number;
   startOffsetSeconds: number;
@@ -223,6 +229,10 @@ let configSnapshot: {
   targetSummary: ElementSummary;
   poseTable: Float64Array | null;
   poseStride: number;
+  targetKind: 'element' | 'group';
+  targetGroupId?: string;
+  groupCentroid?: WorldPosition;
+  groupBoundingRadius?: number;
   isCameraDirector: boolean;
   durationSeconds: number;
   startOffsetSeconds: number;
@@ -340,6 +350,10 @@ workerSelf.onmessage = async (ev: MessageEvent<RenderEncodeWorkerRequest>) => {
         targetSummary: msg.targetSummary,
         poseTable,
         poseStride: msg.poseStride,
+        targetKind: msg.targetKind ?? 'element',
+        targetGroupId: msg.targetGroupId,
+        groupCentroid: msg.groupCentroid,
+        groupBoundingRadius: msg.groupBoundingRadius,
         isCameraDirector: msg.isCameraDirector,
         durationSeconds: msg.durationSeconds,
         startOffsetSeconds: msg.startOffsetSeconds,
@@ -487,6 +501,7 @@ workerSelf.onmessage = async (ev: MessageEvent<RenderEncodeWorkerRequest>) => {
       });
 
       // Instantiate discovered elements using shared catalog
+      const isGroupMode = msg.targetKind === 'group' && Boolean(msg.targetGroupId);
       const discovery = processDiscoveredModules(discoverViteElementModules());
       for (const summary of msg.elementsSnapshot) {
         if (!summary.active) continue;
@@ -496,7 +511,9 @@ workerSelf.onmessage = async (ev: MessageEvent<RenderEncodeWorkerRequest>) => {
         }
 
         const isTargetDirector =
-          summary.id === msg.targetId && Boolean(summary.interaction?.isCameraDirector);
+          !isGroupMode &&
+          summary.id === msg.targetId &&
+          Boolean(summary.interaction?.isCameraDirector);
 
         const inferredRole =
           descriptor.role ??
@@ -568,9 +585,11 @@ workerSelf.onmessage = async (ev: MessageEvent<RenderEncodeWorkerRequest>) => {
         applyElementTextureAnisotropy(renderable, aniso);
 
         const isInactiveDirector =
-          Boolean(summary.interaction?.isCameraDirector) && summary.id !== msg.targetId;
-        const isAnimated =
-          !isInactiveDirector && (Boolean(summary.animation?.hasAnimation) || isTargetDirector);
+          Boolean(summary.interaction?.isCameraDirector) &&
+          (isGroupMode || summary.id !== msg.targetId);
+        const isAnimated = isGroupMode
+          ? summary.groupId === msg.targetGroupId
+          : !isInactiveDirector && (Boolean(summary.animation?.hasAnimation) || isTargetDirector);
         mountedElements.push({
           summary,
           instance: inst,
@@ -728,6 +747,7 @@ workerSelf.onmessage = async (ev: MessageEvent<RenderEncodeWorkerRequest>) => {
           offlineRoads?.updateNight(env.nightFactor);
           for (const el of staticElements) {
             if (el.isInactiveDirector) continue;
+            if (cfg.targetKind === 'group' && el.summary.animation?.hasAnimation) continue;
             evaluateElementDeterministic(el, t, env);
           }
         }
@@ -755,12 +775,20 @@ workerSelf.onmessage = async (ev: MessageEvent<RenderEncodeWorkerRequest>) => {
             offlineCamera.updateProjectionMatrix();
           }
         } else {
-          const activePose = computeElementShowcaseCamera(
-            cfg.targetSummary.placement,
-            t - cfg.startOffsetSeconds,
-            cfg.durationSeconds,
-            cfg.targetSummary.animation.boundingRadius ?? 10
-          );
+          const activePose =
+            cfg.targetKind === 'group' && cfg.groupCentroid
+              ? computeGroupShowcaseCamera(
+                  cfg.groupCentroid,
+                  cfg.groupBoundingRadius ?? 22,
+                  t - cfg.startOffsetSeconds,
+                  cfg.durationSeconds
+                )
+              : computeElementShowcaseCamera(
+                  cfg.targetSummary.placement,
+                  t - cfg.startOffsetSeconds,
+                  cfg.durationSeconds,
+                  cfg.targetSummary.animation.boundingRadius ?? 10
+                );
           offlineCamera.position.set(
             activePose.position.x,
             activePose.position.y,

@@ -1,8 +1,12 @@
-import { ElementSummary, PlacementAssignment } from '../../api/APIContract';
+import { ElementSummary, PlacementAssignment, WorldPosition } from '../../api/APIContract';
 import { CinematicTourSpline } from '../../elements/shared/CinematicTourPlanner';
 import { evaluateNightBattleTimeline } from '../../elements/shared/nightBattle/NightBattleTimeline';
 import { evaluateTwinPoleTimeline } from '../../elements/shared/twinPole/TwinPoleTimeline';
-import { computeElementShowcaseCamera, getFrameTimestampSeconds } from '../RenderTimeline';
+import {
+  computeElementShowcaseCamera,
+  computeGroupShowcaseCamera,
+  getFrameTimestampSeconds,
+} from '../RenderTimeline';
 
 interface WorkerScope {
   onmessage: ((ev: MessageEvent<AnimationEvalRequest>) => void) | null;
@@ -13,6 +17,9 @@ const workerSelf = self as unknown as WorkerScope;
 
 export interface AnimationEvalInitMessage {
   type: 'init';
+  targetKind?: 'element' | 'group';
+  groupCentroid?: WorldPosition;
+  groupBoundingRadius?: number;
   isCameraDirector: boolean;
   directorType?: string;
   elements: ElementSummary[];
@@ -81,6 +88,25 @@ workerSelf.onmessage = (ev: MessageEvent<AnimationEvalRequest>) => {
         poses[base + 4] = sample.target.y;
         poses[base + 5] = sample.target.z;
         poses[base + 6] = sample.fov;
+      }
+    } else if (msg.targetKind === 'group' && msg.groupCentroid) {
+      const radius = msg.groupBoundingRadius ?? 22;
+      for (let i = 0; i < msg.totalFrames; i++) {
+        const t = getFrameTimestampSeconds(i, msg.fps, msg.startOffsetSeconds);
+        const pose = computeGroupShowcaseCamera(
+          msg.groupCentroid,
+          radius,
+          t - msg.startOffsetSeconds,
+          msg.durationSeconds
+        );
+        const base = i * STRIDE;
+        poses[base] = pose.position.x;
+        poses[base + 1] = pose.position.y;
+        poses[base + 2] = pose.position.z;
+        poses[base + 3] = pose.target.x;
+        poses[base + 4] = pose.target.y;
+        poses[base + 5] = pose.target.z;
+        poses[base + 6] = pose.fov ?? 45;
       }
     } else {
       for (let i = 0; i < msg.totalFrames; i++) {

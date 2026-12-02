@@ -1,13 +1,19 @@
 import {
   APIResponse,
   CoreReceiver,
+  ElementGroupSummary,
   ElementManifest,
   ElementSettings,
   ElementSummary,
   ErrorCategory,
   ErrorStage,
+  FootprintSize,
   GeographySnapshot,
+  NeighborhoodId,
+  SpaceCheckRequest,
+  SpaceInspectionReport,
   SubmissionReceipt,
+  ValidLocationCandidate,
   WORLD_API_VERSION,
   WorldChangeListener,
   WorldErrorRecord,
@@ -199,6 +205,26 @@ class WorldAPIService {
 
   public getGeography(): GeographySnapshot {
     return this.requireCore().getGeography();
+  }
+
+  public inspectSpace(request: SpaceCheckRequest): SpaceInspectionReport {
+    return this.requireCore().inspectSpace(request);
+  }
+
+  public findValidLocations(
+    neighborhood: NeighborhoodId,
+    footprint?: FootprintSize,
+    limit?: number
+  ): ValidLocationCandidate[] {
+    return this.requireCore().findValidLocations(neighborhood, footprint, limit);
+  }
+
+  public listGroups(): ElementGroupSummary[] {
+    return this.requireCore().listGroups();
+  }
+
+  public getGroupElements(groupId: string): ElementSummary[] {
+    return this.requireCore().getGroupElements(groupId);
   }
 
   public getErrors(): WorldErrorRecord[] {

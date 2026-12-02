@@ -704,6 +704,7 @@ export class WorldScene {
 
     if (!next.active || !next.targetId) {
       Core.setLivePlayerManaged(null, false);
+      Core.setActiveAnimationGroup(null);
       if (prev.active && prev.targetId && this.cameraController.isCinematicOwner(prev.targetId)) {
         this.cameraController.releaseCinematic(prev.targetId);
       }
@@ -713,7 +714,13 @@ export class WorldScene {
       return;
     }
 
-    Core.setLivePlayerManaged(next.targetId, true);
+    const isGroupTarget = next.targetKind === 'group' && Boolean(next.groupId);
+    if (isGroupTarget && next.groupId) {
+      Core.setLivePlayerManagedGroup(next.groupId);
+    } else {
+      Core.setActiveAnimationGroup(null);
+      Core.setLivePlayerManaged(next.targetId, true);
+    }
 
     if (prev.lightingMode !== next.lightingMode || !prev.active) {
       this.applyLivePlayerLightingVisuals(next.lightingMode, true);
@@ -721,6 +728,42 @@ export class WorldScene {
 
     const switchedTarget = prev.targetId !== next.targetId || !prev.active;
     const switchedToFollow = next.cameraMode === 'follow' && prev.cameraMode !== 'follow';
+
+    if (isGroupTarget && next.groupId) {
+      if (prev.active && prev.targetId && this.cameraController.isCinematicOwner(prev.targetId)) {
+        this.cameraController.releaseCinematic(prev.targetId);
+      }
+      if ((switchedTarget || switchedToFollow) && next.cameraMode === 'follow') {
+        const groupSummary = Core.listGroups().find((g) => g.groupId === next.groupId);
+        if (groupSummary) {
+          const leadId = groupSummary.elementIds[0] ?? null;
+          const leadStatus = leadId ? Core.getElementStatus(leadId) : null;
+          this.highlightElement(leadId);
+          this.onSelectElement?.(null);
+
+          if (groupSummary.boundingRadius <= 95) {
+            this.cameraController.focusPosition(
+              groupSummary.centroid,
+              Math.max(24, Math.min(58, groupSummary.boundingRadius * 1.45)),
+              0.35
+            );
+          } else if (leadStatus?.ok && leadStatus.data) {
+            this.cameraController.focusPosition(
+              leadStatus.data.placement.position,
+              28,
+              leadStatus.data.placement.rotationY
+            );
+          } else {
+            this.cameraController.focusPosition(groupSummary.centroid, 32, 0.35);
+          }
+        }
+      }
+      const env = this.getEffectiveLiveLighting();
+      Core.evaluateGroupAt(next.groupId, next.currentTimeSeconds, env, this.camera.position);
+      this.shadowMapDirty = true;
+      this.userCameraDirty = true;
+      return;
+    }
 
     if (next.isCameraDirector) {
       if (next.cameraMode === 'free' && this.cameraController.isCinematicOwner(next.targetId)) {
@@ -1104,12 +1147,21 @@ export class WorldScene {
           shouldEvalLive = true;
         }
         if (shouldEvalLive) {
-          Core.evaluateElementAt(
-            liveTargetId,
-            this.livePlayer.currentTimeSeconds,
-            effectiveEnv,
-            this.camera.position
-          );
+          if (this.livePlayer.targetKind === 'group' && this.livePlayer.groupId) {
+            Core.evaluateGroupAt(
+              this.livePlayer.groupId,
+              this.livePlayer.currentTimeSeconds,
+              effectiveEnv,
+              this.camera.position
+            );
+          } else {
+            Core.evaluateElementAt(
+              liveTargetId,
+              this.livePlayer.currentTimeSeconds,
+              effectiveEnv,
+              this.camera.position
+            );
+          }
         }
       }
 
@@ -1243,6 +1295,11 @@ export class WorldScene {
     this.renderer.domElement.removeEventListener('pointerup', this.handlePointerUp);
     this.renderer.domElement.removeEventListener('webglcontextlost', this.handleContextLost);
 
+    for (const id of Array.from(this.mounted.keys())) {
+      this.unmountElement(id);
+    }
+    Core.setLivePlayerManaged(null, false);
+    Core.setActiveAnimationGroup(null);
     Core.detachSceneAdapter();
     this.cameraController.dispose();
     this.terrain.dispose();

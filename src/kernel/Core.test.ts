@@ -717,3 +717,132 @@ test('Placement allows arbitrary large footprints beyond 12x12 with no maxFootpr
 
   assert.equal(WorldAPI.remove(largeManifest.id).ok, true);
 });
+
+test('WorldAPI.inspectSpace rejects bridge/river zones, finds valid neighborhood slots, and Core runs headless without scene adapter', () => {
+  Core.detachSceneAdapter();
+
+  const centerBridge = BRIDGE_ZONES.find((b) => b.id === 'bridge-center')!;
+  const bridgeCheck = WorldAPI.inspectSpace({
+    neighborhood: 'north-market',
+    footprint: { width: 15, depth: 12 },
+    coordinates: { x: centerBridge.centerX, z: centerBridge.centerZ },
+    limit: 6,
+  });
+  assert.ok(bridgeCheck.coordinateCheck);
+  assert.equal(bridgeCheck.coordinateCheck!.valid, false);
+  assert.equal(bridgeCheck.coordinateCheck!.inBridgeZone, 'bridge-center');
+  assert.ok(bridgeCheck.validLocations.length > 0);
+
+  const riverZ = getRiverCenterZ(200);
+  const riverCheck = WorldAPI.inspectSpace({
+    neighborhood: 'north-quiet',
+    coordinates: { x: 200, z: riverZ },
+  });
+  assert.equal(riverCheck.coordinateCheck!.valid, false);
+  assert.equal(riverCheck.coordinateCheck!.inRiver, true);
+
+  const validSlot = bridgeCheck.validLocations[0];
+  const validCheck = WorldAPI.inspectSpace({
+    neighborhood: 'north-market',
+    footprint: { width: 15, depth: 12 },
+    coordinates: { x: validSlot.position.x, z: validSlot.position.z },
+  });
+  assert.equal(validCheck.coordinateCheck!.valid, true);
+});
+
+test('Core isolates tick() and evaluateGroupAt() strictly to requested Group ID', () => {
+  let groupAUpdates = 0;
+  let groupBUpdates = 0;
+  let ungroupedAlwaysUpdates = 0;
+  let evalTimesA: number[] = [];
+  let evalTimesB: number[] = [];
+
+  const aManifest: ElementManifest = {
+    id: 'grp-iso-a1',
+    type: 'house',
+    name: 'Group A House 1',
+    region: 'north',
+    neighborhood: 'north-quiet',
+    groupId: 'grp-a',
+    groupName: 'Group A',
+    animation: { hasAnimation: true, durationSeconds: 3, visibilityPolicy: 'always-active' },
+    implementation: (m) => ({
+      id: m.id,
+      build: () => ({}),
+      update: () => {
+        groupAUpdates += 1;
+      },
+      evaluateAt: (t) => {
+        evalTimesA.push(t);
+      },
+      dispose: () => {},
+    }),
+  };
+
+  const bManifest: ElementManifest = {
+    id: 'grp-iso-b1',
+    type: 'house',
+    name: 'Group B House 1',
+    region: 'south',
+    neighborhood: 'south-palms',
+    groupId: 'grp-b',
+    groupName: 'Group B',
+    animation: { hasAnimation: true, durationSeconds: 4, visibilityPolicy: 'always-active' },
+    implementation: (m) => ({
+      id: m.id,
+      build: () => ({}),
+      update: () => {
+        groupBUpdates += 1;
+      },
+      evaluateAt: (t) => {
+        evalTimesB.push(t);
+      },
+      dispose: () => {},
+    }),
+  };
+
+  const alwaysManifest: ElementManifest = {
+    id: 'grp-iso-other',
+    type: 'house',
+    name: 'Ungrouped Always Active',
+    region: 'north',
+    neighborhood: 'north-school',
+    animation: { hasAnimation: true, visibilityPolicy: 'always-active' },
+    implementation: (m) => ({
+      id: m.id,
+      build: () => ({}),
+      update: () => {
+        ungroupedAlwaysUpdates += 1;
+      },
+      dispose: () => {},
+    }),
+  };
+
+  assert.equal(WorldAPI.submit(aManifest).ok, true);
+  assert.equal(WorldAPI.submit(bManifest).ok, true);
+  assert.equal(WorldAPI.submit(alwaysManifest).ok, true);
+
+  // Without group filter, all three tick
+  Core.setActiveAnimationGroup(null);
+  Core.tick(0.016, 1, { isNight: false, nightFactor: 0 });
+  assert.equal(groupAUpdates, 1);
+  assert.equal(groupBUpdates, 1);
+  assert.equal(ungroupedAlwaysUpdates, 1);
+
+  // With Group ID = 'grp-a' isolated, ONLY Group A ticks
+  Core.setActiveAnimationGroup('grp-a');
+  Core.tick(0.016, 2, { isNight: false, nightFactor: 0 });
+  assert.equal(groupAUpdates, 2);
+  assert.equal(groupBUpdates, 1);
+  assert.equal(ungroupedAlwaysUpdates, 1);
+
+  // evaluateGroupAt evaluates ONLY Group A
+  Core.evaluateGroupAt('grp-a', 1.25, { isNight: false, nightFactor: 0 });
+  assert.deepEqual(evalTimesA, [1.25]);
+  assert.deepEqual(evalTimesB, []);
+
+  Core.setActiveAnimationGroup(null);
+  WorldAPI.remove('grp-iso-a1');
+  WorldAPI.remove('grp-iso-b1');
+  WorldAPI.remove('grp-iso-other');
+});

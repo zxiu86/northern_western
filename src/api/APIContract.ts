@@ -111,6 +111,7 @@ export interface ElementMetadata {
   version?: string;
   tags?: string[];
   followerName?: string;
+  username?: string;
   filename?: string;
   language?: 'ts' | 'js';
   [key: string]: unknown;
@@ -197,6 +198,8 @@ export interface ElementContext {
   readonly type: string;
   readonly name: string;
   readonly variant: string;
+  readonly groupId?: string;
+  readonly groupName?: string;
   readonly placement: PlacementAssignment;
   readonly settings: Readonly<ElementSettings>;
   readonly metadata: Readonly<ElementMetadata>;
@@ -299,6 +302,8 @@ export interface ElementManifest {
   name: string;
   region: RegionId;
   neighborhood: NeighborhoodId;
+  groupId?: string;
+  groupName?: string;
   role?: ElementRole;
   infrastructureSlot?: string;
   variant?: string;
@@ -325,6 +330,8 @@ export interface ElementSummary {
   type: string;
   name: string;
   variant: string;
+  groupId?: string;
+  groupName?: string;
   region: RegionId;
   neighborhood: NeighborhoodId;
   stage: LifecycleStage;
@@ -403,6 +410,57 @@ export interface WorldSnapshot {
 
 export type WorldChangeListener = (snapshot: WorldSnapshot) => void;
 
+export interface SpaceCheckRequest {
+  neighborhood?: NeighborhoodId;
+  footprint?: FootprintSize;
+  coordinates?: { x: number; z: number };
+  limit?: number;
+}
+
+export interface ValidLocationCandidate {
+  slotId: string;
+  region: RegionId;
+  neighborhood: NeighborhoodId;
+  position: WorldPosition;
+  rotationY: number;
+}
+
+export interface CoordinateInspectionResult {
+  x: number;
+  z: number;
+  valid: boolean;
+  groundHeight: number;
+  inRiver: boolean;
+  inBridgeZone: BridgeId | null;
+  nearRoadOrInfra: boolean;
+  insideRequestedNeighborhood: boolean;
+  overlapsExistingElement: boolean;
+  reason: string;
+}
+
+export interface SpaceInspectionReport {
+  neighborhood: NeighborhoodId | null;
+  footprint: FootprintSize;
+  totalSlots: number;
+  occupiedSlots: number;
+  availableSlots: number;
+  validLocations: ValidLocationCandidate[];
+  coordinateCheck?: CoordinateInspectionResult;
+}
+
+export interface ElementGroupSummary {
+  groupId: string;
+  groupName: string;
+  elementIds: string[];
+  activeCount: number;
+  animatedCount: number;
+  regions: RegionId[];
+  neighborhoods: NeighborhoodId[];
+  centroid: WorldPosition;
+  boundingRadius: number;
+  durationSeconds: number;
+}
+
 export interface CoreReceiver {
   ingestSubmission: (manifest: ElementManifest) => APIResponse<SubmissionReceipt>;
   replaceElement: (manifest: ElementManifest) => APIResponse<SubmissionReceipt>;
@@ -419,6 +477,14 @@ export interface CoreReceiver {
   getManifest: (elementId: string) => ElementManifest | undefined;
   listManifests: () => ElementManifest[];
   getGeography: () => GeographySnapshot;
+  inspectSpace: (request: SpaceCheckRequest) => SpaceInspectionReport;
+  findValidLocations: (
+    neighborhood: NeighborhoodId,
+    footprint?: FootprintSize,
+    limit?: number
+  ) => ValidLocationCandidate[];
+  listGroups: () => ElementGroupSummary[];
+  getGroupElements: (groupId: string) => ElementSummary[];
   getErrors: () => WorldErrorRecord[];
   getSnapshot: () => WorldSnapshot;
   subscribe: (listener: WorldChangeListener) => () => void;

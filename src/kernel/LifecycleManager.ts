@@ -643,6 +643,8 @@ export class LifecycleManager {
       type: manifest.type,
       name: manifest.name,
       variant,
+      groupId: manifest.groupId,
+      groupName: manifest.groupName,
       placement,
       settings,
       metadata: { ...(manifest.metadata ?? {}) },

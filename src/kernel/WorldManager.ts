@@ -54,6 +54,7 @@ export class WorldManager {
   private readonly livePlayerManagedIds = new Set<string>();
   private readonly touchedVisibleIds = new Set<string>();
   private readonly scratchCandidates: string[] = [];
+  private activeAnimationGroupId: string | null = null;
   private readonly scratchEnv: EnvironmentUpdateState = {
     isNight: false,
     nightFactor: 0,
@@ -85,7 +86,7 @@ export class WorldManager {
           rec.manifest.id,
           rec.renderableHandle,
           rec.placement,
-          Boolean(rec.manifest.animation?.riseOnMount ?? true)
+          false
         );
         this.syncRecordScheduling(rec);
       }
@@ -190,6 +191,32 @@ export class WorldManager {
     }
   }
 
+  public setActiveAnimationGroup(groupId: string | null): void {
+    const normalized = groupId ? groupId.trim() : null;
+    this.activeAnimationGroupId = normalized && normalized.length > 0 ? normalized : null;
+  }
+
+  public getActiveAnimationGroup(): string | null {
+    return this.activeAnimationGroupId;
+  }
+
+  public setLivePlayerManagedGroup(groupId: string | null): void {
+    this.livePlayerManagedIds.clear();
+    const normalized = groupId ? groupId.trim() : null;
+    this.activeAnimationGroupId = normalized && normalized.length > 0 ? normalized : null;
+    if (!this.activeAnimationGroupId) return;
+
+    for (const rec of this.registry.values()) {
+      if (
+        rec.active &&
+        rec.stage === 'ACTIVE' &&
+        rec.manifest.groupId === this.activeAnimationGroupId
+      ) {
+        this.livePlayerManagedIds.add(rec.manifest.id);
+      }
+    }
+  }
+
   public evaluateElementAt(
     elementId: string,
     timeSeconds: number,
@@ -230,6 +257,52 @@ export class WorldManager {
       });
       return false;
     }
+  }
+
+  public evaluateGroupAt(
+    groupId: string,
+    timeSeconds: number,
+    env: EnvironmentUpdateState,
+    cameraPos?: { x: number; y: number; z: number }
+  ): number {
+    const normalized = groupId.trim();
+    if (!normalized) return 0;
+
+    let count = 0;
+    for (const rec of this.registry.values()) {
+      if (!rec.active || rec.stage !== 'ACTIVE') continue;
+      if (rec.manifest.groupId !== normalized) continue;
+
+      const dist = cameraPos
+        ? Math.hypot(rec.placement.position.x - cameraPos.x, rec.placement.position.z - cameraPos.z)
+        : 0;
+
+      this.scratchEnv.isNight = env.isNight;
+      this.scratchEnv.nightFactor = env.nightFactor;
+      this.scratchEnv.cameraDistance = dist;
+      rec.anim.lastNightFactor = env.nightFactor;
+
+      try {
+        if (typeof rec.instance.evaluateAt === 'function') {
+          rec.instance.evaluateAt(timeSeconds, this.scratchEnv);
+          count += 1;
+        } else if (typeof rec.instance.update === 'function') {
+          rec.instance.update(1 / 60, timeSeconds, this.scratchEnv);
+          count += 1;
+        }
+      } catch (err) {
+        this.errors.fromUnknown(err, {
+          elementId: rec.manifest.id,
+          filename: rec.manifest.metadata?.filename,
+          module: `Element:${rec.manifest.type}`,
+          stage: 'Update',
+          category: 'Update error',
+          severity: 'warning',
+          fallbackReason: `Group "${normalized}" element evaluation threw an exception; isolated.`,
+        });
+      }
+    }
+    return count;
   }
 
   private removeFromScheduling(elementId: string): void {
@@ -281,6 +354,11 @@ export class WorldManager {
       const rec = this.registry.get(id);
       if (!rec || !rec.active || rec.stage !== 'ACTIVE' || !rec.instance.update) continue;
 
+      if (this.activeAnimationGroupId !== null && rec.manifest.groupId !== this.activeAnimationGroupId) {
+        pausedSkipped += 1;
+        continue;
+      }
+
       if (!this.isRecordPlaying(rec)) {
         pausedSkipped += 1;
         continue;
@@ -316,6 +394,11 @@ export class WorldManager {
         const rec = this.registry.get(id);
         if (!rec || !rec.active || rec.stage !== 'ACTIVE' || !rec.instance.update) continue;
         spatialProcessed += 1;
+
+        if (this.activeAnimationGroupId !== null && rec.manifest.groupId !== this.activeAnimationGroupId) {
+          pausedSkipped += 1;
+          continue;
+        }
 
         if (!this.isRecordPlaying(rec)) {
           pausedSkipped += 1;
@@ -404,6 +487,11 @@ export class WorldManager {
         const rec = this.registry.get(id);
         if (!rec || !rec.active || rec.stage !== 'ACTIVE' || !rec.instance.update) continue;
 
+        if (this.activeAnimationGroupId !== null && rec.manifest.groupId !== this.activeAnimationGroupId) {
+          pausedSkipped += 1;
+          continue;
+        }
+
         if (!this.isRecordPlaying(rec)) {
           pausedSkipped += 1;
           continue;
@@ -418,6 +506,9 @@ export class WorldManager {
     for (const id of this.envReactiveIds) {
       const rec = this.registry.get(id);
       if (!rec || !rec.active || rec.stage !== 'ACTIVE' || !rec.instance.update) continue;
+      if (this.activeAnimationGroupId !== null && rec.manifest.groupId !== this.activeAnimationGroupId) {
+        continue;
+      }
       if (Math.abs(env.nightFactor - rec.anim.lastNightFactor) > 0.002) {
         this.invokeElementUpdate(rec, 0, elapsedSeconds, env, 0);
         updatedCount += 1;

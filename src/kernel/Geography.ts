@@ -190,7 +190,7 @@ export class Geography {
     };
   }
 
-  private isClearOfRoadsAndInfra(x: number, z: number, pad = 9.5): boolean {
+  public isClearOfRoadsAndInfra(x: number, z: number, pad = 9.5): boolean {
     if (this.isPointInRiver(x, z)) return false;
     const rz = getRiverCenterZ(x);
     if (Math.abs(z - rz) < getRiverBankHalfWidth(x) + pad) return false;
@@ -217,6 +217,53 @@ export class Geography {
       }
     }
     return true;
+  }
+
+  public inspectPointRules(
+    x: number,
+    z: number,
+    footprint: FootprintSize = { width: 8, depth: 8 },
+    neighborhood?: NeighborhoodId
+  ): {
+    groundHeight: number;
+    inRiver: boolean;
+    inBridgeZone: BridgeId | null;
+    nearRoadOrInfra: boolean;
+    insideRequestedNeighborhood: boolean;
+    reason: string;
+  } {
+    const pad = Math.max(footprint.width, footprint.depth) * 0.5;
+    const groundHeight = Number(this.getGroundHeightAt(x, z).toFixed(2));
+    const inRiver =
+      this.isPointInRiver(x, z) ||
+      Math.abs(z - getRiverCenterZ(x)) < getRiverBankHalfWidth(x) + pad;
+    const bridgeHit = this.isPointInBridgeExclusionZone(x, z, pad);
+    const inBridgeZone = bridgeHit ? bridgeHit.id : null;
+    const clearOfRoads = this.isClearOfRoadsAndInfra(x, z, Math.max(6, pad));
+    const nearRoadOrInfra = !clearOfRoads && !inRiver && !inBridgeZone;
+    const insideRequestedNeighborhood = neighborhood
+      ? this.isFootprintInsideNeighborhood(neighborhood, x, z, footprint)
+      : true;
+
+    let reason = 'Valid ground point clear of river, bridges, roads, and checkpoints.';
+    if (inRiver) {
+      reason = 'Blocked: point or footprint falls inside the river channel exclusion corridor.';
+    } else if (bridgeHit) {
+      reason = `Blocked: protected bridge zone "${bridgeHit.name}" (${bridgeHit.id}).`;
+    } else if (nearRoadOrInfra) {
+      reason = 'Blocked: intersects road corridor, roundabout, or military checkpoint pad.';
+    } else if (neighborhood && !insideRequestedNeighborhood) {
+      reason = `Blocked: footprint (${footprint.width}x${footprint.depth}) extends outside neighborhood "${neighborhood}".`;
+    }
+
+    return {
+      groundHeight,
+      inRiver,
+      inBridgeZone,
+      nearRoadOrInfra,
+      insideRequestedNeighborhood,
+      reason,
+    };
   }
 
   private buildSlotsForNeighborhood(def: NeighborhoodDefinition): PlacementSlot[] {

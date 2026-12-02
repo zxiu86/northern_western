@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ElementSummary,
   NeighborhoodId,
@@ -31,15 +31,18 @@ import {
 } from './rendering/RenderTypes';
 import { ScreenWakeLockManager } from './rendering/WakeLockManager';
 import type { SerializedEncodedChunk } from './rendering/workers/renderEncode.worker';
+import { AdminPage } from './ui/AdminPage';
 import { WorldUI } from './ui/WorldUI';
 import { WorldPerformanceMetrics, WorldScene } from './world/WorldScene';
 import {
   LiveAnimationPlayerState,
   LivePlayerCameraMode,
   LivePlayerLightingMode,
+  LivePlayerTargetKind,
   createInitialLivePlayerState,
   restartLivePlayer,
   seekLivePlayer,
+  selectLiveGroupTarget,
   selectLivePlayerTarget,
   setLivePlaybackSpeed,
   setLivePlayerCameraMode,
@@ -73,6 +76,14 @@ export default function App() {
     templatesManagerRef.current = new WorldTemplatesManager();
   }
 
+  const [viewMode, setViewMode] = useState<'world' | 'admin'>(() => {
+    if (typeof window !== 'undefined') {
+      const mode = new URLSearchParams(window.location.search).get('mode');
+      if (mode === 'admin') return 'admin';
+    }
+    return 'world';
+  });
+  const pendingFocusElementRef = useRef<ElementSummary | null>(null);
   const [snapshot, setSnapshot] = useState<WorldSnapshot>(() => WorldAPI.getSnapshot());
   const [receipts, setReceipts] = useState<SubmissionReceipt[]>(() => Assist.getReceipts());
   const [selectedElementId, setSelectedElementId] = useState<string | null>(null);
@@ -104,6 +115,8 @@ export default function App() {
   );
   const livePlayerRef = useRef<LiveAnimationPlayerState>(livePlayer);
   livePlayerRef.current = livePlayer;
+
+  const groups = useMemo(() => WorldAPI.listGroups(), [snapshot]);
 
   useEffect(() => {
     const store = configStoreRef.current!;
@@ -215,36 +228,15 @@ export default function App() {
     window.addEventListener('pagehide', flushActiveJobsToStorage);
     document.addEventListener('visibilitychange', handleVisibilityOrHide);
 
-    let unsubCinematic: (() => void) | undefined;
-    if (mountRef.current && !sceneRef.current) {
-      const initialConfig = store.getConfig();
-      const worldScene = new WorldScene(mountRef.current, {
-        initialConfig,
-        onSelectElement: (id) => setSelectedElementId(id),
-        onMetrics: (m) => setMetrics(m),
-        onLivePlayerUpdate: (nextLive) => {
-          livePlayerRef.current = nextLive;
-          setLivePlayer(nextLive);
-        },
-      });
-      sceneRef.current = worldScene;
-      setMetrics((prev) => ({
-        ...prev,
-        isSoftwareGl: worldScene.isSoftwareGl,
-        maxTextureSize: worldScene.maxTextureSize,
-        antialiasActive: worldScene.antialiasActive,
-      }));
-      setCinematicOwnerId(worldScene.cameraController.getActiveCinematicOwner());
-      setSystemCapabilities(
-        detectSystemCapabilities(worldScene.renderer, worldScene.isSoftwareGl)
-      );
-      queue.setExecutor((settings, controls, onProgress) =>
-        renderAnimationJob(worldScene, settings, controls, onProgress)
-      );
-      unsubCinematic = worldScene.cameraController.subscribeCinematicState((_active, ownerId) => {
-        setCinematicOwnerId(ownerId);
-      });
-    }
+    queue.setExecutor((settings, controls, onProgress) =>
+      renderAnimationJob(
+        sceneRef.current,
+        settings,
+        controls,
+        onProgress,
+        configStoreRef.current?.getConfig()
+      )
+    );
 
     // Hydrate persisted completed renders + interrupted GOP checkpoints across reloads
     void persistence.hydrateAll().then((hydrated) => {
@@ -276,7 +268,6 @@ export default function App() {
       effectDisposed = true;
       window.removeEventListener('pagehide', flushActiveJobsToStorage);
       document.removeEventListener('visibilitychange', handleVisibilityOrHide);
-      unsubCinematic?.();
       unsubQueue();
       queue.dispose();
       wakeLock.dispose();
@@ -287,10 +278,72 @@ export default function App() {
       unsubAssist();
       unsubConfig();
       unsubTemplates();
-      sceneRef.current?.dispose();
-      sceneRef.current = null;
     };
   }, []);
+
+  // Mount Three.js WorldScene ONLY when viewMode === 'world'.
+  // Leaving to Admin Page disposes WorldScene completely so 0 Three.js / WebGL / rAF runs in background.
+  useEffect(() => {
+    if (viewMode !== 'world') {
+      return;
+    }
+
+    const container = mountRef.current;
+    if (!container) return;
+
+    const initialConfig = configStoreRef.current!.getConfig();
+    const worldScene = new WorldScene(container, {
+      initialConfig,
+      onSelectElement: (id) => setSelectedElementId(id),
+      onMetrics: (m) => setMetrics(m),
+      onLivePlayerUpdate: (nextLive) => {
+        livePlayerRef.current = nextLive;
+        setLivePlayer(nextLive);
+      },
+    });
+    sceneRef.current = worldScene;
+    worldScene.setShowBridgeZones(showBridgeZones);
+    setMetrics((prev) => ({
+      ...prev,
+      isSoftwareGl: worldScene.isSoftwareGl,
+      maxTextureSize: worldScene.maxTextureSize,
+      antialiasActive: worldScene.antialiasActive,
+    }));
+    setCinematicOwnerId(worldScene.cameraController.getActiveCinematicOwner());
+    setSystemCapabilities(
+      detectSystemCapabilities(worldScene.renderer, worldScene.isSoftwareGl)
+    );
+
+    if (livePlayerRef.current.active && livePlayerRef.current.targetId) {
+      worldScene.setLivePlayerState(livePlayerRef.current);
+    }
+
+    if (pendingFocusElementRef.current) {
+      const targetEl = pendingFocusElementRef.current;
+      pendingFocusElementRef.current = null;
+      worldScene.highlightElement(targetEl.id);
+      worldScene.cameraController.focusPosition(
+        targetEl.placement.position,
+        targetEl.interaction.focusZoomDistance ?? 16,
+        targetEl.placement.rotationY
+      );
+    }
+
+    const unsubCinematic = worldScene.cameraController.subscribeCinematicState(
+      (_active, ownerId) => {
+        setCinematicOwnerId(ownerId);
+      }
+    );
+
+    return () => {
+      unsubCinematic();
+      setCinematicOwnerId(null);
+      worldScene.dispose();
+      if (sceneRef.current === worldScene) {
+        sceneRef.current = null;
+      }
+    };
+  }, [viewMode]);
 
   const isNight = worldConfig.lighting.nightEmissiveFactor >= 0.5;
   const shadowsEnabled = !metrics.isSoftwareGl && worldConfig.lighting.shadowsEnabled;
@@ -569,6 +622,8 @@ export default function App() {
         name: string;
         isCameraDirector: boolean;
         durationSeconds: number;
+        targetKind?: LivePlayerTargetKind;
+        groupId?: string | null;
       },
       autoPlay = false
     ) => {
@@ -576,6 +631,47 @@ export default function App() {
     },
     [applyLivePlayerUpdate]
   );
+
+  const handlePlayGroupAnimation = useCallback(
+    (groupId: string, groupName: string, durationSeconds: number) => {
+      setSelectedElementId(null);
+      pendingFocusElementRef.current = null;
+      applyLivePlayerUpdate((prev) =>
+        selectLiveGroupTarget(prev, { groupId, name: groupName, durationSeconds }, true)
+      );
+      setViewMode('world');
+    },
+    [applyLivePlayerUpdate]
+  );
+
+  const handlePlayElementFromAdmin = useCallback(
+    (el: ElementSummary) => {
+      const isDir = Boolean(el.interaction?.isCameraDirector);
+      applyLivePlayerUpdate((prev) =>
+        selectLivePlayerTarget(
+          prev,
+          {
+            id: el.id,
+            name: el.name,
+            isCameraDirector: isDir,
+            durationSeconds: el.animation?.durationSeconds ?? (isDir ? 68 : 8),
+            targetKind: 'element',
+            groupId: null,
+          },
+          true
+        )
+      );
+      setSelectedElementId(el.id);
+      setViewMode('world');
+    },
+    [applyLivePlayerUpdate]
+  );
+
+  const handleFocusElementFromAdmin = useCallback((el: ElementSummary) => {
+    setSelectedElementId(el.id);
+    pendingFocusElementRef.current = el;
+    setViewMode('world');
+  }, []);
 
   const handleToggleLivePlayPause = useCallback(() => {
     applyLivePlayerUpdate((prev) => toggleLivePlayPause(prev));
@@ -625,84 +721,136 @@ export default function App() {
   );
 
   return (
-    <main className="relative w-full h-full overflow-hidden bg-slate-950">
-      {/* Dedicated isolated WebGL canvas container */}
-      <div
-        ref={mountRef}
-        data-testid="world-canvas-container"
-        aria-label="Interactive 3D Twin-Bank World Viewport"
-        className="absolute inset-0 w-full h-full"
-      />
+    <main
+      data-view-mode={viewMode}
+      data-three-active={viewMode === 'world' ? 'true' : 'false'}
+      className="relative w-full h-full overflow-hidden bg-slate-950"
+    >
+      {viewMode === 'admin' ? (
+        <AdminPage
+          snapshot={snapshot}
+          groups={groups}
+          selectedElementId={selectedElementId}
+          renderJobs={renderJobs}
+          systemCapabilities={systemCapabilities}
+          worldConfig={worldConfig}
+          templates={templates}
+          activeTemplateId={activeTemplateId}
+          previewTemplateName={previewTemplateName}
+          onEnterWorldView={() => setViewMode('world')}
+          onPlayGroupAnimation={handlePlayGroupAnimation}
+          onPlayElementInWorld={handlePlayElementFromAdmin}
+          onFocusElementInWorld={handleFocusElementFromAdmin}
+          onSelectElement={handleSelectElement}
+          onDisableElement={handleDisableElement}
+          onEnableElement={handleEnableElement}
+          onRemoveElement={handleRemoveElement}
+          onClearErrors={() => Core.clearErrors()}
+          onUpdateWorldSection={handleUpdateWorldSection}
+          onResetWorldSetting={handleResetWorldSetting}
+          onResetWorldSection={handleResetWorldSection}
+          onResetAllWorld={handleResetAllWorld}
+          onPreviewTemplate={handlePreviewTemplate}
+          onCommitPreview={handleCommitPreview}
+          onRevertPreview={handleRevertPreview}
+          onApplyTemplate={handleApplyTemplate}
+          onSaveEditsToTemplate={handleSaveEditsToTemplate}
+          onSaveAsNewTemplate={handleSaveAsNewTemplate}
+          onRenameTemplate={handleRenameTemplate}
+          onDeleteTemplate={handleDeleteTemplate}
+          onResetBuiltInTemplate={handleResetBuiltInTemplate}
+          onEnqueueRender={handleEnqueueRender}
+          onPauseRender={handlePauseRender}
+          onResumeRender={handleResumeRender}
+          onCancelRender={handleCancelRender}
+          onRetryRender={handleRetryRender}
+          onRemoveRender={handleRemoveRender}
+          onClearFinishedRenders={handleClearFinishedRenders}
+          isRenderPaused={isRenderPaused}
+        />
+      ) : (
+        <>
+          {/* Dedicated isolated WebGL canvas container (mounted ONLY in 3D World view) */}
+          <div
+            ref={mountRef}
+            data-testid="world-canvas-container"
+            aria-label="Interactive 3D Twin-Bank World Viewport"
+            className="absolute inset-0 w-full h-full"
+          />
 
-      {/* Semantic Management HUD */}
-      <WorldUI
-        snapshot={snapshot}
-        receipts={receipts}
-        catalog={Assist.getCatalog()}
-        metrics={metrics}
-        selectedElementId={selectedElementId}
-        isNight={isNight}
-        shadowsEnabled={shadowsEnabled}
-        showBridgeZones={showBridgeZones}
-        hasCameraDirector={Boolean(directorElement)}
-        cinematicActive={cinematicActive}
-        renderJobs={renderJobs}
-        systemCapabilities={systemCapabilities}
-        worldConfig={worldConfig}
-        templates={templates}
-        activeTemplateId={activeTemplateId}
-        previewTemplateName={previewTemplateName}
-        onUpdateWorldSection={handleUpdateWorldSection}
-        onResetWorldSetting={handleResetWorldSetting}
-        onResetWorldSection={handleResetWorldSection}
-        onResetAllWorld={handleResetAllWorld}
-        onPreviewTemplate={handlePreviewTemplate}
-        onCommitPreview={handleCommitPreview}
-        onRevertPreview={handleRevertPreview}
-        onApplyTemplate={handleApplyTemplate}
-        onSaveEditsToTemplate={handleSaveEditsToTemplate}
-        onSaveAsNewTemplate={handleSaveAsNewTemplate}
-        onRenameTemplate={handleRenameTemplate}
-        onDeleteTemplate={handleDeleteTemplate}
-        onResetBuiltInTemplate={handleResetBuiltInTemplate}
-        onToggleCinematicTour={handleToggleCinematicTour}
-        onInteractElement={handleInteractElement}
-        onToggleNight={handleToggleNight}
-        onToggleShadows={handleToggleShadows}
-        onToggleBridgeZones={handleToggleBridgeZones}
-        onResetCamera={handleResetCamera}
-        onFocusRegion={handleFocusRegion}
-        onFocusNeighborhood={handleFocusNeighborhood}
-        onSelectElement={handleSelectElement}
-        onFocusElement={handleFocusElement}
-        onRemoveElement={handleRemoveElement}
-        onDisableElement={handleDisableElement}
-        onEnableElement={handleEnableElement}
-        onSubmitElement={(input) => Assist.submitElement(input)}
-        onAddFollower={(follower) => Assist.addFollowerAndSync(follower)}
-        onSyncFollowers={() => Assist.syncFollowers()}
-        onTestBridgeRejection={() => Assist.testBridgePlacementRejection()}
-        onTestMismatchRejection={() => Assist.testRegionMismatchRejection()}
-        onClearErrors={() => Core.clearErrors()}
-        onEnqueueRender={handleEnqueueRender}
-        onPauseRender={handlePauseRender}
-        onResumeRender={handleResumeRender}
-        onCancelRender={handleCancelRender}
-        onRetryRender={handleRetryRender}
-        onRemoveRender={handleRemoveRender}
-        onClearFinishedRenders={handleClearFinishedRenders}
-        isRenderPaused={isRenderPaused}
-        livePlayer={livePlayer}
-        onSelectLiveTarget={handleSelectLiveTarget}
-        onToggleLivePlayPause={handleToggleLivePlayPause}
-        onSeekLivePlayer={handleSeekLivePlayer}
-        onRestartLivePlayer={handleRestartLivePlayer}
-        onStopLivePlayer={handleStopLivePlayer}
-        onChangeLiveSpeed={handleChangeLiveSpeed}
-        onToggleLiveLoop={handleToggleLiveLoop}
-        onChangeLiveCameraMode={handleChangeLiveCameraMode}
-        onChangeLiveLightingMode={handleChangeLiveLightingMode}
-      />
+          {/* Semantic Management HUD */}
+          <WorldUI
+            snapshot={snapshot}
+            groups={groups}
+            receipts={receipts}
+            catalog={Assist.getCatalog()}
+            metrics={metrics}
+            selectedElementId={selectedElementId}
+            isNight={isNight}
+            shadowsEnabled={shadowsEnabled}
+            showBridgeZones={showBridgeZones}
+            hasCameraDirector={Boolean(directorElement)}
+            cinematicActive={cinematicActive}
+            renderJobs={renderJobs}
+            systemCapabilities={systemCapabilities}
+            worldConfig={worldConfig}
+            templates={templates}
+            activeTemplateId={activeTemplateId}
+            previewTemplateName={previewTemplateName}
+            onUpdateWorldSection={handleUpdateWorldSection}
+            onResetWorldSetting={handleResetWorldSetting}
+            onResetWorldSection={handleResetWorldSection}
+            onResetAllWorld={handleResetAllWorld}
+            onPreviewTemplate={handlePreviewTemplate}
+            onCommitPreview={handleCommitPreview}
+            onRevertPreview={handleRevertPreview}
+            onApplyTemplate={handleApplyTemplate}
+            onSaveEditsToTemplate={handleSaveEditsToTemplate}
+            onSaveAsNewTemplate={handleSaveAsNewTemplate}
+            onRenameTemplate={handleRenameTemplate}
+            onDeleteTemplate={handleDeleteTemplate}
+            onResetBuiltInTemplate={handleResetBuiltInTemplate}
+            onToggleCinematicTour={handleToggleCinematicTour}
+            onInteractElement={handleInteractElement}
+            onToggleNight={handleToggleNight}
+            onToggleShadows={handleToggleShadows}
+            onToggleBridgeZones={handleToggleBridgeZones}
+            onResetCamera={handleResetCamera}
+            onFocusRegion={handleFocusRegion}
+            onFocusNeighborhood={handleFocusNeighborhood}
+            onSelectElement={handleSelectElement}
+            onFocusElement={handleFocusElement}
+            onRemoveElement={handleRemoveElement}
+            onDisableElement={handleDisableElement}
+            onEnableElement={handleEnableElement}
+            onSubmitElement={(input) => Assist.submitElement(input)}
+            onAddFollower={(follower) => Assist.addFollowerAndSync(follower)}
+            onSyncFollowers={() => Assist.syncFollowers()}
+            onTestBridgeRejection={() => Assist.testBridgePlacementRejection()}
+            onTestMismatchRejection={() => Assist.testRegionMismatchRejection()}
+            onClearErrors={() => Core.clearErrors()}
+            onEnqueueRender={handleEnqueueRender}
+            onPauseRender={handlePauseRender}
+            onResumeRender={handleResumeRender}
+            onCancelRender={handleCancelRender}
+            onRetryRender={handleRetryRender}
+            onRemoveRender={handleRemoveRender}
+            onClearFinishedRenders={handleClearFinishedRenders}
+            isRenderPaused={isRenderPaused}
+            livePlayer={livePlayer}
+            onSelectLiveTarget={handleSelectLiveTarget}
+            onToggleLivePlayPause={handleToggleLivePlayPause}
+            onSeekLivePlayer={handleSeekLivePlayer}
+            onRestartLivePlayer={handleRestartLivePlayer}
+            onStopLivePlayer={handleStopLivePlayer}
+            onChangeLiveSpeed={handleChangeLiveSpeed}
+            onToggleLiveLoop={handleToggleLiveLoop}
+            onChangeLiveCameraMode={handleChangeLiveCameraMode}
+            onChangeLiveLightingMode={handleChangeLiveLightingMode}
+            onOpenAdmin={() => setViewMode('admin')}
+          />
+        </>
+      )}
     </main>
   );
 }

@@ -1,8 +1,10 @@
 import {
   CameraPose,
+  ElementGroupSummary,
   ElementSummary,
   EnvironmentUpdateState,
   PlacementAssignment,
+  WorldPosition,
 } from '../api/APIContract';
 import {
   AnimationCatalogEntry,
@@ -225,7 +227,34 @@ export function sanitizeFilename(raw: string, format: 'webm' | 'mp4'): string {
   return `${stem}.${format}`;
 }
 
-export function buildAnimationCatalog(elements: ElementSummary[]): AnimationCatalogEntry[] {
+export function buildGroupAnimationCatalog(
+  groups: ElementGroupSummary[]
+): AnimationCatalogEntry[] {
+  const sorted = groups
+    .filter((g) => g.activeCount > 0)
+    .slice()
+    .sort((a, b) => a.groupName.localeCompare(b.groupName));
+
+  return sorted.map((g) => ({
+    id: `group:${g.groupId}`,
+    elementId: g.elementIds[0] ?? g.groupId,
+    kind: 'group',
+    groupId: g.groupId,
+    name: g.groupName,
+    type: 'population-group',
+    region: g.regions.join('/'),
+    neighborhood: g.neighborhoods.join(', '),
+    isCameraDirector: false,
+    defaultDurationSeconds: g.durationSeconds,
+    label: `[Group: ${g.groupId}] ${g.groupName} (${g.activeCount} elements · ${g.durationSeconds}s)`,
+  }));
+}
+
+export function buildAnimationCatalog(
+  elements: ElementSummary[],
+  groups: ElementGroupSummary[] = []
+): AnimationCatalogEntry[] {
+  const groupEntries = buildGroupAnimationCatalog(groups);
   const animated = elements.filter(
     (el) => el.active && (el.animation?.hasAnimation === true || el.interaction?.isCameraDirector === true)
   );
@@ -237,7 +266,7 @@ export function buildAnimationCatalog(elements: ElementSummary[]): AnimationCata
     return a.name.localeCompare(b.name);
   });
 
-  return animated.map((el) => {
+  const elementEntries: AnimationCatalogEntry[] = animated.map((el) => {
     const isDir = Boolean(el.interaction?.isCameraDirector);
     const rawDuration = el.animation?.durationSeconds;
     const defaultDurationSeconds =
@@ -249,6 +278,8 @@ export function buildAnimationCatalog(elements: ElementSummary[]): AnimationCata
     return {
       id: el.id,
       elementId: el.id,
+      kind: 'element',
+      groupId: el.groupId,
       name: el.name,
       type: el.type,
       region: el.region,
@@ -260,6 +291,36 @@ export function buildAnimationCatalog(elements: ElementSummary[]): AnimationCata
         : `${el.name} (${el.type} · ${el.neighborhood} · ${defaultDurationSeconds}s)`,
     };
   });
+
+  return [...groupEntries, ...elementEntries];
+}
+
+export function computeGroupShowcaseCamera(
+  centroid: WorldPosition,
+  boundingRadius: number,
+  timeSeconds: number,
+  durationSeconds: number
+): CameraPose {
+  const safeDur = Math.max(0.1, durationSeconds);
+  const u = Math.max(0, Math.min(1, timeSeconds / safeDur));
+  const safeRadius = Math.max(12, boundingRadius || 24);
+  const sweepAngle = Math.PI * 0.22 + u * Math.PI * 1.1;
+  const dist = Math.max(28, safeRadius * 1.85);
+  const height = Math.max(16, safeRadius * 0.65) + Math.sin(u * Math.PI) * Math.max(8, safeRadius * 0.25);
+
+  return {
+    position: {
+      x: centroid.x + Math.sin(sweepAngle) * dist,
+      y: centroid.y + height,
+      z: centroid.z + Math.cos(sweepAngle) * dist,
+    },
+    target: {
+      x: centroid.x,
+      y: centroid.y + 3.5,
+      z: centroid.z,
+    },
+    fov: 45,
+  };
 }
 
 export function computeElementShowcaseCamera(

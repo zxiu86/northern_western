@@ -6,6 +6,7 @@ import {
   createInitialLivePlayerState,
   restartLivePlayer,
   seekLivePlayer,
+  selectLiveGroupTarget,
   selectLivePlayerTarget,
   setLivePlaybackSpeed,
   setLivePlayerCameraMode,
@@ -78,4 +79,36 @@ test('LiveAnimationPlayer handles camera/lighting toggles, restart, and stop cle
   assert.equal(state.active, false);
   assert.equal(state.playing, false);
   assert.equal(state.currentTimeSeconds, 0);
+});
+
+test('LiveAnimationPlayer selects Group ID targets cleanly and steps/seeks/stops without collision', () => {
+  let state = createInitialLivePlayerState();
+  state = selectLiveGroupTarget(
+    state,
+    { groupId: 'grp-alpha', name: 'Alpha Residents', durationSeconds: 4 },
+    true
+  );
+
+  assert.equal(state.active, true);
+  assert.equal(state.targetKind, 'group');
+  assert.equal(state.groupId, 'grp-alpha');
+  assert.equal(state.targetId, 'group:grp-alpha');
+  assert.equal(state.isCameraDirector, false);
+  assert.equal(state.durationSeconds, 4);
+  assert.equal(state.playing, true);
+
+  state = stepLivePlayback(state, 0.25);
+  assert.ok(Math.abs(state.currentTimeSeconds - 0.25) < 1e-6);
+
+  state = seekLivePlayer(state, 2.5);
+  assert.equal(state.currentTimeSeconds, 2.5);
+
+  state = selectLivePlayerTarget(
+    state,
+    { id: 'fountain-01', name: 'Main Fountain', isCameraDirector: false, durationSeconds: 6 },
+    false
+  );
+  assert.equal(state.targetKind, 'element');
+  assert.equal(state.groupId, null);
+  assert.equal(state.targetId, 'fountain-01');
 });

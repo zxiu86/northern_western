@@ -1,0 +1,990 @@
+import React, { useMemo, useState } from 'react';
+import {
+  Building2,
+  CheckCircle2,
+  Clapperboard,
+  Compass,
+  Layers,
+  MapPin,
+  Play,
+  ShieldAlert,
+  ShieldCheck,
+  Sliders,
+  Trash2,
+  Users,
+  XCircle,
+} from 'lucide-react';
+import {
+  ElementGroupSummary,
+  ElementSummary,
+  NeighborhoodId,
+  RegionId,
+  SpaceInspectionReport,
+  WorldSnapshot,
+} from '../api/APIContract';
+import { WorldAPI } from '../api/WorldAPI';
+import { getRiverCenterZ } from '../data/worldConfig';
+import {
+  WorldConfig,
+  WorldConfigSectionId,
+  WorldTemplate,
+} from '../config/WorldConfigTypes';
+import {
+  DistributionStrategy,
+  GroupBuildResult,
+  PopulationHouseType,
+  PopulationSystem,
+} from '../population/PopulationSystem';
+import {
+  RenderJob,
+  RenderSettings,
+  RenderSystemCapabilities,
+} from '../rendering/RenderTypes';
+import { ElementPanel } from './ElementPanel';
+import { ErrorPanel } from './ErrorPanel';
+import { RenderStudioPanel } from './RenderStudioPanel';
+import { WorldConfigPanel } from './WorldConfigPanel';
+
+type AdminTab = 'population' | 'spatial' | 'render' | 'elements' | 'config' | 'diagnostics';
+
+interface AdminPageProps {
+  snapshot: WorldSnapshot;
+  groups: ElementGroupSummary[];
+  selectedElementId: string | null;
+  renderJobs: RenderJob[];
+  systemCapabilities: RenderSystemCapabilities | null;
+  worldConfig: WorldConfig;
+  templates: WorldTemplate[];
+  activeTemplateId: string | null;
+  previewTemplateName: string | null;
+  onEnterWorldView: () => void;
+  onPlayGroupAnimation: (groupId: string, groupName: string, durationSeconds: number) => void;
+  onPlayElementInWorld: (element: ElementSummary) => void;
+  onFocusElementInWorld: (element: ElementSummary) => void;
+  onSelectElement: (id: string | null) => void;
+  onDisableElement: (elementId: string) => void;
+  onEnableElement: (elementId: string) => void;
+  onRemoveElement: (elementId: string) => void;
+  onClearErrors: () => void;
+  onUpdateWorldSection: <S extends WorldConfigSectionId>(
+    section: S,
+    patch: Partial<WorldConfig[S]>
+  ) => void;
+  onResetWorldSetting: <S extends WorldConfigSectionId, K extends keyof WorldConfig[S]>(
+    section: S,
+    key: K
+  ) => void;
+  onResetWorldSection: (section: WorldConfigSectionId) => void;
+  onResetAllWorld: () => void;
+  onPreviewTemplate: (templateId: string) => void;
+  onCommitPreview: () => void;
+  onRevertPreview: () => void;
+  onApplyTemplate: (templateId: string) => void;
+  onSaveEditsToTemplate: (templateId: string, name?: string, description?: string) => void;
+  onSaveAsNewTemplate: (name: string, description: string) => void;
+  onRenameTemplate: (templateId: string, newName: string) => void;
+  onDeleteTemplate: (templateId: string) => void;
+  onResetBuiltInTemplate: (templateId: string) => void;
+  onEnqueueRender: (settings: RenderSettings) => void;
+  onPauseRender: (jobId: string) => void;
+  onResumeRender: (jobId: string) => void;
+  onCancelRender: (jobId: string) => void;
+  onRetryRender: (jobId: string) => void;
+  onRemoveRender: (jobId: string) => void;
+  onClearFinishedRenders: () => void;
+  isRenderPaused: (jobId: string) => boolean;
+}
+
+const IDLE_METRICS = {
+  fps: 0,
+  drawCalls: 0,
+  triangles: 0,
+  isSoftwareGl: false,
+  maxTextureSize: 4096,
+  antialiasActive: false,
+};
+
+export const AdminPage: React.FC<AdminPageProps> = ({
+  snapshot,
+  groups,
+  selectedElementId,
+  renderJobs,
+  systemCapabilities,
+  worldConfig,
+  templates,
+  activeTemplateId,
+  previewTemplateName,
+  onEnterWorldView,
+  onPlayGroupAnimation,
+  onPlayElementInWorld,
+  onFocusElementInWorld,
+  onSelectElement,
+  onDisableElement,
+  onEnableElement,
+  onRemoveElement,
+  onClearErrors,
+  onUpdateWorldSection,
+  onResetWorldSetting,
+  onResetWorldSection,
+  onResetAllWorld,
+  onPreviewTemplate,
+  onCommitPreview,
+  onRevertPreview,
+  onApplyTemplate,
+  onSaveEditsToTemplate,
+  onSaveAsNewTemplate,
+  onRenameTemplate,
+  onDeleteTemplate,
+  onResetBuiltInTemplate,
+  onEnqueueRender,
+  onPauseRender,
+  onResumeRender,
+  onCancelRender,
+  onRetryRender,
+  onRemoveRender,
+  onClearFinishedRenders,
+  isRenderPaused,
+}) => {
+  const [activeTab, setActiveTab] = useState<AdminTab>('population');
+  const [preselectedRenderId, setPreselectedRenderId] = useState<string | null>(null);
+
+  // Population Group Builder state
+  const [groupIdInput, setGroupIdInput] = useState('grp-alpha');
+  const [groupNameInput, setGroupNameInput] = useState('Alpha Residents');
+  const [groupRegion, setGroupRegion] = useState<RegionId | 'both'>('both');
+  const [distributionStrategy, setDistributionStrategy] =
+    useState<DistributionStrategy>('balanced');
+  const [houseType, setHouseType] = useState<PopulationHouseType>('house');
+  const [groupDurationSec, setGroupDurationSec] = useState<number>(3);
+  const [usernamesText, setUsernamesText] = useState('layla\nomar\nsara\ntariq');
+  const [lastBuildResult, setLastBuildResult] = useState<GroupBuildResult | null>(null);
+
+  // Core Spatial Inspector state
+  const [inspectNeighborhood, setInspectNeighborhood] =
+    useState<NeighborhoodId>('north-quiet');
+  const [inspectX, setInspectX] = useState<number>(0);
+  const [inspectZ, setInspectZ] = useState<number>(0);
+  const [inspectWidth, setInspectWidth] = useState<number>(15.4);
+  const [inspectDepth, setInspectDepth] = useState<number>(11.8);
+  const [spatialReport, setSpatialReport] = useState<SpaceInspectionReport>(() =>
+    WorldAPI.inspectSpace({
+      neighborhood: 'north-quiet',
+      footprint: { width: 15.4, depth: 11.8 },
+      coordinates: { x: 0, z: 0 },
+      limit: 12,
+    })
+  );
+
+  const populationGroupsMap = useMemo(() => {
+    const map = new Map<string, ReturnType<typeof PopulationSystem.listGroups>[number]>();
+    for (const pg of PopulationSystem.listGroups()) {
+      map.set(pg.groupId, pg);
+    }
+    return map;
+  }, [groups, lastBuildResult]);
+
+  const parsedUsernames = useMemo(
+    () =>
+      usernamesText
+        .split(/[\n,]+/)
+        .map((u) => u.trim().replace(/^@+/, ''))
+        .filter((u) => u.length > 0),
+    [usernamesText]
+  );
+
+  const handleBuildPopulationGroup = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (parsedUsernames.length === 0) return;
+
+    const result = PopulationSystem.buildAndDistributeGroup(
+      {
+        groupId: groupIdInput.trim() || undefined,
+        groupName: groupNameInput.trim() || 'Resident Group',
+        region: groupRegion,
+        distributionStrategy,
+        houseType,
+        animationDurationSeconds: Math.max(0.5, groupDurationSec || 2.5),
+      },
+      parsedUsernames
+    );
+    setLastBuildResult(result);
+  };
+
+  const handleRemoveGroup = (groupId: string) => {
+    const popRemoved = PopulationSystem.removeGroup(groupId);
+    if (popRemoved.removedCount === 0) {
+      const members = WorldAPI.getGroupElements(groupId);
+      for (const el of members) {
+        WorldAPI.remove(el.id);
+      }
+    }
+    if (lastBuildResult?.group.groupId === groupId) {
+      setLastBuildResult(null);
+    }
+  };
+
+  const runSpatialCheck = (
+    override?: Partial<{
+      neighborhood: NeighborhoodId;
+      x: number;
+      z: number;
+      width: number;
+      depth: number;
+    }>
+  ) => {
+    const nh = override?.neighborhood ?? inspectNeighborhood;
+    const x = override?.x ?? inspectX;
+    const z = override?.z ?? inspectZ;
+    const width = override?.width ?? inspectWidth;
+    const depth = override?.depth ?? inspectDepth;
+
+    if (override?.neighborhood !== undefined) setInspectNeighborhood(override.neighborhood);
+    if (override?.x !== undefined) setInspectX(override.x);
+    if (override?.z !== undefined) setInspectZ(override.z);
+    if (override?.width !== undefined) setInspectWidth(override.width);
+    if (override?.depth !== undefined) setInspectDepth(override.depth);
+
+    const report = WorldAPI.inspectSpace({
+      neighborhood: nh,
+      footprint: { width: Math.max(2, width), depth: Math.max(2, depth) },
+      coordinates: { x, z },
+      limit: 12,
+    });
+    setSpatialReport(report);
+  };
+
+  const handleOpenGroupRender = (groupId: string) => {
+    setPreselectedRenderId(`group:${groupId}`);
+    setActiveTab('render');
+  };
+
+  const totalCapacity = useMemo(
+    () => snapshot.geography.neighborhoods.reduce((sum, n) => sum + n.capacity, 0),
+    [snapshot.geography.neighborhoods]
+  );
+  const totalOccupied = useMemo(
+    () => snapshot.geography.neighborhoods.reduce((sum, n) => sum + n.occupiedCount, 0),
+    [snapshot.geography.neighborhoods]
+  );
+
+  return (
+    <div
+      data-testid="admin-page-root"
+      className="h-full w-full overflow-y-auto world-scroll bg-slate-950 text-slate-100"
+    >
+      {/* Top Admin Header */}
+      <header className="sticky top-0 z-20 border-b border-slate-800 bg-slate-950/95 px-4 sm:px-6 py-3.5">
+        <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <h1 className="font-display text-base sm:text-lg font-semibold text-slate-50">
+                لوحة إدارة العالم · World Admin Console
+              </h1>
+              <span
+                data-testid="admin-three-stopped-badge"
+                className="px-2.5 py-0.5 rounded-md border border-emerald-700/70 bg-emerald-950/70 text-emerald-300 text-[11px] font-medium inline-flex items-center gap-1.5"
+              >
+                <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                <span>Three.js متوقف · وضع Core المستقل</span>
+              </span>
+            </div>
+            <p className="text-xs text-slate-400 mt-0.5">
+              إدارة السكان والمجموعات وفحص مساحات Core بدون تشغيل المشهد ثلاثي الأبعاد في الخلفية
+            </p>
+          </div>
+
+          <div className="flex items-center gap-2.5 shrink-0">
+            <div className="hidden md:flex items-center gap-3 px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-xs font-mono-tabular text-slate-300">
+              <span>{snapshot.stats.totalActive} active</span>
+              <span className="text-slate-600">·</span>
+              <span>{groups.length} groups</span>
+              <span className="text-slate-600">·</span>
+              <span>
+                {totalOccupied}/{totalCapacity} slots
+              </span>
+            </div>
+
+            <button
+              type="button"
+              data-testid="enter-world-view-btn"
+              onClick={onEnterWorldView}
+              className="h-10 px-4 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs sm:text-sm font-semibold inline-flex items-center gap-2 whitespace-nowrap shadow-lg transition-colors"
+            >
+              <Compass className="w-4 h-4 shrink-0" />
+              <span>فتح المشهد ثلاثي الأبعاد · Open 3D World</span>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 py-5 flex flex-col gap-5">
+        {/* Section Tabs */}
+        <nav
+          role="tablist"
+          aria-label="Admin sections"
+          className="flex items-center gap-1.5 p-1.5 rounded-xl bg-slate-900 border border-slate-800 overflow-x-auto world-scroll"
+        >
+          <AdminTabBtn
+            active={activeTab === 'population'}
+            testId="admin-tab-population"
+            onClick={() => setActiveTab('population')}
+            icon={<Users className="w-4 h-4 shrink-0" />}
+            label={`السكان والمجموعات · Population (${groups.length})`}
+          />
+          <AdminTabBtn
+            active={activeTab === 'spatial'}
+            testId="admin-tab-spatial"
+            onClick={() => setActiveTab('spatial')}
+            icon={<MapPin className="w-4 h-4 shrink-0" />}
+            label="فحص المساحات · Spatial Check"
+          />
+          <AdminTabBtn
+            active={activeTab === 'render'}
+            testId="admin-tab-render"
+            onClick={() => setActiveTab('render')}
+            icon={<Clapperboard className="w-4 h-4 shrink-0" />}
+            label={`رندرة المجموعات · Render (${renderJobs.length})`}
+          />
+          <AdminTabBtn
+            active={activeTab === 'elements'}
+            testId="admin-tab-elements"
+            onClick={() => setActiveTab('elements')}
+            icon={<Layers className="w-4 h-4 shrink-0" />}
+            label={`العناصر · Elements (${snapshot.stats.totalActive})`}
+          />
+          <AdminTabBtn
+            active={activeTab === 'config'}
+            testId="admin-tab-config"
+            onClick={() => setActiveTab('config')}
+            icon={<Sliders className="w-4 h-4 shrink-0" />}
+            label="الإعدادات · World Config"
+          />
+          <AdminTabBtn
+            active={activeTab === 'diagnostics'}
+            testId="admin-tab-diagnostics"
+            onClick={() => setActiveTab('diagnostics')}
+            icon={<ShieldAlert className="w-4 h-4 shrink-0" />}
+            label={`التشخيص · Diagnostics (${snapshot.errors.length})`}
+          />
+        </nav>
+
+        {/* Tab 1: Population & Groups */}
+        {activeTab === 'population' && (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+            {/* Builder Form */}
+            <form
+              onSubmit={handleBuildPopulationGroup}
+              className="lg:col-span-5 p-4 rounded-xl bg-slate-900 border border-slate-800 flex flex-col gap-3.5"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-sm font-semibold text-slate-100 flex items-center gap-2">
+                  <Building2 className="w-4 h-4 text-amber-400" />
+                  <span>نظام بناء السكان · Population Builder</span>
+                </h2>
+                <span className="text-[11px] font-mono-tabular text-slate-400">
+                  Core-Validated
+                </span>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <label className="flex flex-col gap-1">
+                  <span className="text-xs text-slate-300">Group ID</span>
+                  <input
+                    data-testid="pop-group-id-input"
+                    type="text"
+                    value={groupIdInput}
+                    onChange={(e) => setGroupIdInput(e.target.value)}
+                    placeholder="grp-alpha"
+                    className="h-9 px-2.5 rounded-lg bg-slate-950 border border-slate-700 text-xs font-mono-tabular text-slate-100 focus:outline-none focus:border-amber-500"
+                  />
+                </label>
+
+                <label className="flex flex-col gap-1">
+                  <span className="text-xs text-slate-300">اسم المجموعة · Group Name</span>
+                  <input
+                    data-testid="pop-group-name-input"
+                    type="text"
+                    value={groupNameInput}
+                    onChange={(e) => setGroupNameInput(e.target.value)}
+                    placeholder="Alpha Residents"
+                    className="h-9 px-2.5 rounded-lg bg-slate-950 border border-slate-700 text-xs text-slate-100 focus:outline-none focus:border-amber-500"
+                  />
+                </label>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <label className="flex flex-col gap-1">
+                  <span className="text-xs text-slate-300">المنطقة · Region</span>
+                  <select
+                    data-testid="pop-region-select"
+                    value={groupRegion}
+                    onChange={(e) => setGroupRegion(e.target.value as RegionId | 'both')}
+                    className="h-9 px-2.5 rounded-lg bg-slate-950 border border-slate-700 text-xs text-slate-100 focus:outline-none focus:border-amber-500"
+                  >
+                    <option value="both">Both Cities (North + South)</option>
+                    <option value="north">North City Only</option>
+                    <option value="south">South City Only</option>
+                  </select>
+                </label>
+
+                <label className="flex flex-col gap-1">
+                  <span className="text-xs text-slate-300">التوزيع · Distribution</span>
+                  <select
+                    data-testid="pop-strategy-select"
+                    value={distributionStrategy}
+                    onChange={(e) =>
+                      setDistributionStrategy(e.target.value as DistributionStrategy)
+                    }
+                    className="h-9 px-2.5 rounded-lg bg-slate-950 border border-slate-700 text-xs text-slate-100 focus:outline-none focus:border-amber-500"
+                  >
+                    <option value="balanced">Balanced (Fewest Occupied)</option>
+                    <option value="sequential">Sequential (Fill Order)</option>
+                    <option value="spread">Spread (Round-Robin)</option>
+                  </select>
+                </label>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <label className="flex flex-col gap-1">
+                  <span className="text-xs text-slate-300">نوع المنزل · House Type</span>
+                  <select
+                    data-testid="pop-house-type-select"
+                    value={houseType}
+                    onChange={(e) => setHouseType(e.target.value as PopulationHouseType)}
+                    className="h-9 px-2.5 rounded-lg bg-slate-950 border border-slate-700 text-xs text-slate-100 focus:outline-none focus:border-amber-500"
+                  >
+                    <option value="house">Low-Poly House (15.4×11.8m)</option>
+                    <option value="modern-villa">Modern Villa (21.0×12.6m)</option>
+                  </select>
+                </label>
+
+                <label className="flex flex-col gap-1">
+                  <span className="text-xs text-slate-300">مدة الأنيميشن (ثانية)</span>
+                  <input
+                    data-testid="pop-duration-input"
+                    type="number"
+                    min={0.5}
+                    max={60}
+                    step={0.5}
+                    value={groupDurationSec}
+                    onChange={(e) =>
+                      setGroupDurationSec(Math.max(0.5, Number(e.target.value) || 2.5))
+                    }
+                    className="h-9 px-2.5 rounded-lg bg-slate-950 border border-slate-700 text-xs font-mono-tabular text-slate-100 focus:outline-none focus:border-amber-500"
+                  />
+                </label>
+              </div>
+
+              <label className="flex flex-col gap-1">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="text-slate-300">
+                    أسماء المستخدمين · Usernames ({parsedUsernames.length})
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setUsernamesText('noor\nkhalid\namira\nzaid\nreem\nhassan')
+                    }
+                    className="text-[11px] text-amber-400 hover:text-amber-300"
+                  >
+                    Load 6 Sample Users
+                  </button>
+                </div>
+                <textarea
+                  data-testid="pop-usernames-input"
+                  rows={4}
+                  value={usernamesText}
+                  onChange={(e) => setUsernamesText(e.target.value)}
+                  placeholder="One username per line or comma-separated..."
+                  className="p-2.5 rounded-lg bg-slate-950 border border-slate-700 text-xs font-mono-tabular text-slate-100 focus:outline-none focus:border-amber-500"
+                />
+              </label>
+
+              <button
+                type="submit"
+                data-testid="pop-build-group-btn"
+                disabled={parsedUsernames.length === 0}
+                className="h-10 px-4 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:bg-slate-800 disabled:text-slate-500 text-slate-950 text-xs font-semibold inline-flex items-center justify-center gap-2 transition-colors"
+              >
+                <Users className="w-4 h-4" />
+                <span>بناء وتوزيع المجموعة · Build & Distribute Group</span>
+              </button>
+
+              {lastBuildResult && (
+                <div
+                  data-testid="pop-build-result"
+                  className="p-3 rounded-lg bg-slate-950 border border-slate-800 flex flex-col gap-2 text-xs"
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="font-semibold text-emerald-300">
+                      Group {lastBuildResult.group.groupId} Built
+                    </span>
+                    <span className="font-mono-tabular text-slate-400">
+                      {lastBuildResult.acceptedCount} accepted ·{' '}
+                      {lastBuildResult.rejectedCount} rejected
+                    </span>
+                  </div>
+                  <div className="max-h-36 overflow-y-auto world-scroll flex flex-col gap-1">
+                    {lastBuildResult.residents.map((res) => (
+                      <div
+                        key={res.id}
+                        className="flex items-center justify-between gap-2 px-2 py-1 rounded bg-slate-900 border border-slate-800/80 text-[11px]"
+                      >
+                        <span className="font-medium text-slate-100 truncate">
+                          @{res.username}
+                        </span>
+                        <span className="font-mono-tabular text-slate-400 truncate">
+                          {res.assignedNeighborhood ?? 'rejected'} ·{' '}
+                          {res.assignedSlotId ?? res.errorReason}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </form>
+
+            {/* Existing Groups List */}
+            <div className="lg:col-span-7 p-4 rounded-xl bg-slate-900 border border-slate-800 flex flex-col gap-3">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-sm font-semibold text-slate-100">
+                  المجموعات النشطة · Active Groups ({groups.length})
+                </h2>
+                <span className="text-[11px] font-mono-tabular text-slate-400">
+                  Select a Group ID to isolate animation & rendering
+                </span>
+              </div>
+
+              {groups.length === 0 ? (
+                <div className="p-8 rounded-lg border border-dashed border-slate-800 text-center text-xs text-slate-400">
+                  <p className="text-slate-300 font-medium mb-1">
+                    لا توجد مجموعات سكانية بعد · No groups created yet
+                  </p>
+                  <p>
+                    Create a population group on the left to spawn resident houses via Core
+                    validation, then trigger isolated Group ID animation or export.
+                  </p>
+                </div>
+              ) : (
+                <div className="flex flex-col gap-2.5">
+                  {groups.map((g) => {
+                    const members = WorldAPI.getGroupElements(g.groupId);
+                    const popMeta = populationGroupsMap.get(g.groupId);
+                    return (
+                      <div
+                        key={g.groupId}
+                        data-testid={`admin-group-card-${g.groupId}`}
+                        className="p-3.5 rounded-xl bg-slate-950 border border-slate-800 flex flex-col gap-2.5"
+                      >
+                        <div className="flex flex-wrap items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2">
+                              <span className="px-2 py-0.5 rounded bg-amber-500/15 border border-amber-500/40 text-amber-300 text-[11px] font-mono-tabular">
+                                {g.groupId}
+                              </span>
+                              <h3 className="text-sm font-semibold text-slate-100 truncate">
+                                {g.groupName}
+                              </h3>
+                            </div>
+                            <div className="text-[11px] font-mono-tabular text-slate-400 mt-1 flex flex-wrap gap-x-3 gap-y-0.5">
+                              <span>{g.activeCount} active elements</span>
+                              <span>{g.durationSeconds}s cycle</span>
+                              <span>
+                                Neighborhoods: {g.neighborhoods.join(', ') || 'none'}
+                              </span>
+                              {popMeta && <span>Strategy: {popMeta.distributionStrategy}</span>}
+                            </div>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                            <button
+                              type="button"
+                              data-testid={`play-group-${g.groupId}`}
+                              onClick={() =>
+                                onPlayGroupAnimation(
+                                  g.groupId,
+                                  g.groupName,
+                                  g.durationSeconds
+                                )
+                              }
+                              className="h-8 px-3 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
+                            >
+                              <Play className="w-3.5 h-3.5" />
+                              <span>تشغيل أنيميشن المجموعة</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              data-testid={`render-group-${g.groupId}`}
+                              onClick={() => handleOpenGroupRender(g.groupId)}
+                              className="h-8 px-3 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/50 text-amber-200 text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
+                            >
+                              <Clapperboard className="w-3.5 h-3.5" />
+                              <span>رندرة فيديو</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              data-testid={`remove-group-${g.groupId}`}
+                              onClick={() => handleRemoveGroup(g.groupId)}
+                              aria-label={`Remove group ${g.groupName}`}
+                              className="h-8 px-2.5 rounded-lg bg-rose-950/80 hover:bg-rose-900 border border-rose-800/60 text-rose-200 text-xs inline-flex items-center gap-1 transition-colors"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                              <span>حذف</span>
+                            </button>
+                          </div>
+                        </div>
+
+                        {members.length > 0 && (
+                          <div className="flex flex-wrap gap-1.5 pt-1 border-t border-slate-800/80">
+                            {members.map((m) => (
+                              <span
+                                key={m.id}
+                                className="px-2 py-0.5 rounded bg-slate-900 border border-slate-800 text-[11px] text-slate-300 font-mono-tabular"
+                              >
+                                {m.metadata?.username ? `@${m.metadata.username}` : m.name} ·{' '}
+                                {m.placement.slotId}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Tab 2: Core Spatial Inspection */}
+        {activeTab === 'spatial' && (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+            <div className="lg:col-span-6 p-4 rounded-xl bg-slate-900 border border-slate-800 flex flex-col gap-3.5">
+              <div className="flex items-center justify-between">
+                <h2 className="text-sm font-semibold text-slate-100 flex items-center gap-2">
+                  <MapPin className="w-4 h-4 text-amber-400" />
+                  <span>فحص المساحات والمواقع عبر Core · Core Space Inspector</span>
+                </h2>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                <label className="flex flex-col gap-1 col-span-2 sm:col-span-1">
+                  <span className="text-xs text-slate-300">الحي · Neighborhood</span>
+                  <select
+                    data-testid="spatial-neighborhood-select"
+                    value={inspectNeighborhood}
+                    onChange={(e) => setInspectNeighborhood(e.target.value as NeighborhoodId)}
+                    className="h-9 px-2 rounded-lg bg-slate-950 border border-slate-700 text-xs text-slate-100"
+                  >
+                    {snapshot.geography.neighborhoods.map((n) => (
+                      <option key={n.id} value={n.id}>
+                        {n.nameEn} ({n.occupiedCount}/{n.capacity})
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label className="flex flex-col gap-1">
+                  <span className="text-xs text-slate-300">X (m)</span>
+                  <input
+                    data-testid="spatial-x-input"
+                    type="number"
+                    value={inspectX}
+                    onChange={(e) => setInspectX(Number(e.target.value) || 0)}
+                    className="h-9 px-2.5 rounded-lg bg-slate-950 border border-slate-700 text-xs font-mono-tabular text-slate-100"
+                  />
+                </label>
+
+                <label className="flex flex-col gap-1">
+                  <span className="text-xs text-slate-300">Z (m)</span>
+                  <input
+                    data-testid="spatial-z-input"
+                    type="number"
+                    value={inspectZ}
+                    onChange={(e) => setInspectZ(Number(e.target.value) || 0)}
+                    className="h-9 px-2.5 rounded-lg bg-slate-950 border border-slate-700 text-xs font-mono-tabular text-slate-100"
+                  />
+                </label>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <label className="flex flex-col gap-1">
+                  <span className="text-xs text-slate-300">Footprint Width (m)</span>
+                  <input
+                    type="number"
+                    min={2}
+                    step={0.5}
+                    value={inspectWidth}
+                    onChange={(e) => setInspectWidth(Number(e.target.value) || 12)}
+                    className="h-9 px-2.5 rounded-lg bg-slate-950 border border-slate-700 text-xs font-mono-tabular text-slate-100"
+                  />
+                </label>
+
+                <label className="flex flex-col gap-1">
+                  <span className="text-xs text-slate-300">Footprint Depth (m)</span>
+                  <input
+                    type="number"
+                    min={2}
+                    step={0.5}
+                    value={inspectDepth}
+                    onChange={(e) => setInspectDepth(Number(e.target.value) || 12)}
+                    className="h-9 px-2.5 rounded-lg bg-slate-950 border border-slate-700 text-xs font-mono-tabular text-slate-100"
+                  />
+                </label>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  data-testid="spatial-check-btn"
+                  onClick={() => runSpatialCheck()}
+                  className="h-9 px-4 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-semibold"
+                >
+                  فحص الصلاحية عبر Core · Check Space
+                </button>
+                <button
+                  type="button"
+                  data-testid="spatial-preset-bridge"
+                  onClick={() => {
+                    const mainBridge =
+                      snapshot.geography.bridges[1] ?? snapshot.geography.bridges[0];
+                    const pt = mainBridge
+                      ? {
+                          x: Math.round((mainBridge.bounds.minX + mainBridge.bounds.maxX) / 2),
+                          z: Math.round((mainBridge.bounds.minZ + mainBridge.bounds.maxZ) / 2),
+                        }
+                      : { x: 20, z: Math.round(getRiverCenterZ(20)) };
+                    runSpatialCheck(pt);
+                  }}
+                  className="h-9 px-3 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs"
+                >
+                  Test Protected Bridge
+                </button>
+                <button
+                  type="button"
+                  data-testid="spatial-preset-river"
+                  onClick={() =>
+                    runSpatialCheck({ x: 200, z: Math.round(getRiverCenterZ(200)) })
+                  }
+                  className="h-9 px-3 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs"
+                >
+                  Test River Channel
+                </button>
+              </div>
+
+              {spatialReport.coordinateCheck && (
+                <div
+                  data-testid="spatial-verdict"
+                  className={`p-3.5 rounded-lg border flex flex-col gap-2 text-xs ${
+                    spatialReport.coordinateCheck.valid
+                      ? 'bg-emerald-950/50 border-emerald-700/60 text-emerald-100'
+                      : 'bg-rose-950/50 border-rose-800/70 text-rose-100'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold inline-flex items-center gap-1.5">
+                      {spatialReport.coordinateCheck.valid ? (
+                        <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+                      ) : (
+                        <XCircle className="w-4 h-4 text-rose-400" />
+                      )}
+                      <span>
+                        {spatialReport.coordinateCheck.valid
+                          ? 'VALID BUILDABLE LOCATION'
+                          : 'REJECTED BY CORE RULES'}
+                      </span>
+                    </span>
+                    <span className="font-mono-tabular text-[11px]">
+                      ({spatialReport.coordinateCheck.x}, {spatialReport.coordinateCheck.z}) · y=
+                      {spatialReport.coordinateCheck.groundHeight.toFixed(2)}m
+                    </span>
+                  </div>
+                  <p className="text-[11px] opacity-90">
+                    {spatialReport.coordinateCheck.reason}
+                  </p>
+                  <div className="flex flex-wrap gap-2 text-[10px] font-mono-tabular opacity-85">
+                    <span>inRiver: {String(spatialReport.coordinateCheck.inRiver)}</span>
+                    <span>
+                      inBridge: {spatialReport.coordinateCheck.inBridgeZone ?? 'null'}
+                    </span>
+                    <span>
+                      nearRoad: {String(spatialReport.coordinateCheck.nearRoadOrInfra)}
+                    </span>
+                    <span>
+                      inNeighborhood:{' '}
+                      {String(spatialReport.coordinateCheck.insideRequestedNeighborhood)}
+                    </span>
+                    <span>
+                      overlaps: {String(spatialReport.coordinateCheck.overlapsExistingElement)}
+                    </span>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="lg:col-span-6 p-4 rounded-xl bg-slate-900 border border-slate-800 flex flex-col gap-3">
+              <div className="flex items-center justify-between">
+                <h2 className="text-sm font-semibold text-slate-100">
+                  المواقع الصالحة المتاحة · Valid Candidate Slots (
+                  {spatialReport.availableSlots} free / {spatialReport.totalSlots} total)
+                </h2>
+              </div>
+
+              <div className="max-h-64 overflow-y-auto world-scroll flex flex-col gap-1.5">
+                {spatialReport.validLocations.length === 0 ? (
+                  <div className="p-4 rounded-lg bg-slate-950 border border-slate-800 text-xs text-slate-400">
+                    No free candidate slots fit this footprint in {inspectNeighborhood}.
+                  </div>
+                ) : (
+                  spatialReport.validLocations.map((loc) => (
+                    <div
+                      key={loc.slotId}
+                      className="px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 flex items-center justify-between gap-2 text-xs"
+                    >
+                      <span className="font-mono-tabular text-amber-300">{loc.slotId}</span>
+                      <span className="text-slate-300">{loc.neighborhood}</span>
+                      <span className="font-mono-tabular text-slate-400">
+                        ({loc.position.x.toFixed(1)}, {loc.position.y.toFixed(2)},{' '}
+                        {loc.position.z.toFixed(1)})
+                      </span>
+                    </div>
+                  ))
+                )}
+              </div>
+
+              <div className="pt-2 border-t border-slate-800">
+                <h3 className="text-xs font-semibold text-slate-300 mb-2">
+                  Protected Infrastructure Zones (Non-Buildable)
+                </h3>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  {snapshot.geography.bridges.map((b) => (
+                    <div
+                      key={b.id}
+                      className="p-2 rounded-lg bg-slate-950 border border-slate-800 text-[11px]"
+                    >
+                      <div className="font-semibold text-amber-300">{b.name}</div>
+                      <div className="font-mono-tabular text-slate-400 mt-0.5">
+                        X [{b.bounds.minX}, {b.bounds.maxX}] · Z [{b.bounds.minZ},{' '}
+                        {b.bounds.maxZ}]
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Tab 3: Offline Group / Element Render Studio (No background 3D scene) */}
+        {activeTab === 'render' && (
+          <div className="p-4 rounded-xl bg-slate-900 border border-slate-800">
+            <RenderStudioPanel
+              elements={snapshot.elements}
+              groups={groups}
+              jobs={renderJobs}
+              systemCapabilities={systemCapabilities}
+              preselectedTargetId={preselectedRenderId}
+              onClearPreselectedTarget={() => setPreselectedRenderId(null)}
+              onEnqueueRender={onEnqueueRender}
+              onPauseJob={onPauseRender}
+              onResumeJob={onResumeRender}
+              onCancelJob={onCancelRender}
+              onRetryJob={onRetryRender}
+              onRemoveJob={onRemoveRender}
+              onClearFinished={onClearFinishedRenders}
+              isJobPaused={isRenderPaused}
+            />
+          </div>
+        )}
+
+        {/* Tab 4: World Elements Management */}
+        {activeTab === 'elements' && (
+          <div className="p-4 rounded-xl bg-slate-900 border border-slate-800">
+            <ElementPanel
+              elements={snapshot.elements}
+              neighborhoods={snapshot.geography.neighborhoods}
+              selectedElementId={selectedElementId}
+              onSelectElement={(el) => onSelectElement(el.id)}
+              onFocusElement={onFocusElementInWorld}
+              onPlayLiveAnimation={onPlayElementInWorld}
+              onExportAnimation={(el) => {
+                setPreselectedRenderId(el.id);
+                setActiveTab('render');
+              }}
+              onDisableElement={onDisableElement}
+              onEnableElement={onEnableElement}
+              onRemoveElement={onRemoveElement}
+            />
+          </div>
+        )}
+
+        {/* Tab 5: World Config */}
+        {activeTab === 'config' && (
+          <div className="p-4 rounded-xl bg-slate-900 border border-slate-800">
+            <WorldConfigPanel
+              config={worldConfig}
+              templates={templates}
+              activeTemplateId={activeTemplateId}
+              previewTemplateName={previewTemplateName}
+              metrics={IDLE_METRICS}
+              onUpdateSection={onUpdateWorldSection}
+              onResetSetting={onResetWorldSetting}
+              onResetSection={onResetWorldSection}
+              onResetAll={onResetAllWorld}
+              onPreviewTemplate={onPreviewTemplate}
+              onCommitPreview={onCommitPreview}
+              onRevertPreview={onRevertPreview}
+              onApplyTemplate={onApplyTemplate}
+              onSaveEditsToTemplate={onSaveEditsToTemplate}
+              onSaveAsNewTemplate={onSaveAsNewTemplate}
+              onRenameTemplate={onRenameTemplate}
+              onDeleteTemplate={onDeleteTemplate}
+              onResetBuiltInTemplate={onResetBuiltInTemplate}
+            />
+          </div>
+        )}
+
+        {/* Tab 6: Diagnostics */}
+        {activeTab === 'diagnostics' && (
+          <div className="p-4 rounded-xl bg-slate-900 border border-slate-800">
+            <ErrorPanel errors={snapshot.errors} onClearErrors={onClearErrors} />
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
+
+interface AdminTabBtnProps {
+  active: boolean;
+  onClick: () => void;
+  icon: React.ReactNode;
+  label: string;
+  testId?: string;
+}
+
+const AdminTabBtn: React.FC<AdminTabBtnProps> = ({
+  active,
+  onClick,
+  icon,
+  label,
+  testId,
+}) => (
+  <button
+    type="button"
+    role="tab"
+    aria-selected={active}
+    data-testid={testId}
+    onClick={onClick}
+    className={`h-9 px-3 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap transition-colors ${
+      active
+        ? 'bg-amber-500 text-slate-950 font-semibold'
+        : 'text-slate-300 hover:text-white hover:bg-slate-800'
+    }`}
+  >
+    {icon}
+    <span>{label}</span>
+  </button>
+);

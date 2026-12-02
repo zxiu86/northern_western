@@ -14,7 +14,7 @@ import {
   Trash2,
   XCircle,
 } from 'lucide-react';
-import { ElementSummary } from '../api/APIContract';
+import { ElementGroupSummary, ElementSummary } from '../api/APIContract';
 import { computeAdaptivePipelinePlan } from '../rendering/AdaptiveScheduler';
 import { probeCodecSupport } from '../rendering/RenderCapabilities';
 import {
@@ -45,6 +45,7 @@ import {
 
 interface RenderStudioPanelProps {
   elements: ElementSummary[];
+  groups?: ElementGroupSummary[];
   jobs: RenderJob[];
   systemCapabilities: RenderSystemCapabilities | null;
   preselectedTargetId: string | null;
@@ -75,6 +76,7 @@ function formatDuration(seconds: number): string {
 
 export const RenderStudioPanel: React.FC<RenderStudioPanelProps> = ({
   elements,
+  groups = [],
   jobs,
   systemCapabilities,
   preselectedTargetId,
@@ -88,7 +90,9 @@ export const RenderStudioPanel: React.FC<RenderStudioPanelProps> = ({
   onClearFinished,
   isJobPaused,
 }) => {
-  const catalog = useMemo(() => buildAnimationCatalog(elements), [elements]);
+  const catalog = useMemo(() => buildAnimationCatalog(elements, groups), [elements, groups]);
+  const groupCatalog = useMemo(() => catalog.filter((c) => c.kind === 'group'), [catalog]);
+  const elementCatalog = useMemo(() => catalog.filter((c) => c.kind !== 'group'), [catalog]);
 
   const [targetId, setTargetId] = useState<string>(() => catalog[0]?.id ?? '');
   const [durationSeconds, setDurationSeconds] = useState<number>(
@@ -245,6 +249,8 @@ export const RenderStudioPanel: React.FC<RenderStudioPanelProps> = ({
     return {
       targetId: selectedEntry.id,
       targetName: selectedEntry.name,
+      targetKind: selectedEntry.kind ?? 'element',
+      targetGroupId: selectedEntry.groupId,
       isCameraDirector: selectedEntry.isCameraDirector,
       durationSeconds: Math.max(0.2, durationSeconds),
       startOffsetSeconds: Math.max(0, startOffsetSeconds),
@@ -256,7 +262,10 @@ export const RenderStudioPanel: React.FC<RenderStudioPanelProps> = ({
       quality,
       format,
       lightingMode,
-      filename: sanitizeFilename(filename || selectedEntry.id, format),
+      filename: sanitizeFilename(
+        filename || (selectedEntry.groupId ? `group-${selectedEntry.groupId}` : selectedEntry.id),
+        format
+      ),
       performanceMode,
       workerThreads,
       shadowsOverride,
@@ -303,11 +312,26 @@ export const RenderStudioPanel: React.FC<RenderStudioPanelProps> = ({
             {catalog.length === 0 ? (
               <option value="">No animated elements active</option>
             ) : (
-              catalog.map((entry) => (
-                <option key={entry.id} value={entry.id}>
-                  {entry.label}
-                </option>
-              ))
+              <>
+                {groupCatalog.length > 0 && (
+                  <optgroup label="Groups (Group ID — Isolated Group Export)">
+                    {groupCatalog.map((entry) => (
+                      <option key={entry.id} value={entry.id}>
+                        {entry.label}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+                {elementCatalog.length > 0 && (
+                  <optgroup label="World Elements">
+                    {elementCatalog.map((entry) => (
+                      <option key={entry.id} value={entry.id}>
+                        {entry.label}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+              </>
             )}
           </select>
         </label>

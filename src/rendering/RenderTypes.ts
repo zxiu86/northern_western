@@ -45,6 +45,8 @@ export interface QualityProfileSpec {
 export interface AnimationCatalogEntry {
   id: string;
   elementId: string;
+  kind?: 'element' | 'group';
+  groupId?: string;
   name: string;
   type: string;
   region: string;
@@ -57,6 +59,8 @@ export interface AnimationCatalogEntry {
 export interface RenderSettings {
   targetId: string;
   targetName: string;
+  targetKind?: 'element' | 'group';
+  targetGroupId?: string;
   isCameraDirector: boolean;
   durationSeconds: number;
   startOffsetSeconds: number;

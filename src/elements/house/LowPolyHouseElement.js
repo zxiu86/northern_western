@@ -80,6 +80,34 @@ function makeTileTexture() {
   return tex;
 }
 
+function makeUsernamePlateTexture(labelText) {
+  if (typeof document === 'undefined' || !labelText) return null;
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 64;
+  const ctx = c.getContext('2d');
+  if (!ctx) return null;
+
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.86)';
+  ctx.strokeStyle = 'rgba(56, 189, 248, 0.85)';
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.roundRect(6, 6, 244, 52, 12);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = '#f8fafc';
+  ctx.font = 'bold 24px system-ui, -apple-system, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(String(labelText).slice(0, 18), 128, 33);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
 export function createLowPolyHouseElement(manifest) {
   const tracker = new ElementResourceTracker();
   const root = new THREE.Group();
@@ -105,11 +133,14 @@ export function createLowPolyHouseElement(manifest) {
       const stoneTex = tracker.trackTex(makeStoneTexture());
       const tileTex = tracker.trackTex(makeTileTexture());
 
+      const wallColorHex = ctx?.settings?.color || 0xdcc3a6;
+      const corniceColorHex = ctx?.settings?.accentColor || 0xcab193;
+
       const matWallBeige = tracker.trackMat(
-        new THREE.MeshStandardMaterial({ color: 0xdcc3a6, roughness: 0.85, flatShading: true })
+        new THREE.MeshStandardMaterial({ color: wallColorHex, roughness: 0.85, flatShading: true })
       );
       const matCornice = tracker.trackMat(
-        new THREE.MeshStandardMaterial({ color: 0xcab193, roughness: 0.8, flatShading: true })
+        new THREE.MeshStandardMaterial({ color: corniceColorHex, roughness: 0.8, flatShading: true })
       );
       const matStone = tracker.trackMat(
         new THREE.MeshStandardMaterial({ map: stoneTex, roughness: 0.9, flatShading: true })
@@ -327,6 +358,25 @@ export function createLowPolyHouseElement(manifest) {
       globeGroup.add(globeLight);
 
       houseRoot.add(globeGroup);
+
+      const residentLabel =
+        ctx?.metadata?.username ||
+        ctx?.metadata?.followerName ||
+        ctx?.settings?.label;
+      if (residentLabel) {
+        const plateTex = makeUsernamePlateTexture(residentLabel);
+        if (plateTex) {
+          tracker.trackTex(plateTex);
+          const plateMat = tracker.trackMat(
+            new THREE.SpriteMaterial({ map: plateTex, transparent: true, depthWrite: false })
+          );
+          const sprite = new THREE.Sprite(plateMat);
+          sprite.position.set(0, 5.7, 2.2);
+          sprite.scale.set(4.6, 1.15, 1);
+          houseRoot.add(sprite);
+        }
+      }
+
       root.add(houseRoot);
 
       const stats = countObjectMeshAndTriangleStats(root);
@@ -338,8 +388,8 @@ export function createLowPolyHouseElement(manifest) {
 
     mount() {
       mountTime = 0;
-      if (riseEnabled && houseRoot) {
-        houseRoot.scale.set(1, 0.05, 1);
+      if (houseRoot) {
+        houseRoot.scale.set(1, 1, 1);
       }
     },
 
