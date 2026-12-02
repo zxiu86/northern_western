@@ -12,14 +12,16 @@ const PROJECT_SITE = { x: -115, z: 225 };
 const CHART_SITE_LANDSCAPE = { x: -70, z: 254 };
 const CHART_SITE_PORTRAIT = { x: -150, z: 294 };
 
-// Consistent pole color identity throughout all 4 acts
+// Consistent pole color identity throughout all 4 acts (North = Royal Blue, South = Blood Red)
 const POLE_COLORS = {
-  northHex: '#38bdf8',
-  northDeep: '#0284c7',
-  northGlow: '#7dd3fc',
-  southHex: '#f59e0b',
-  southDeep: '#d97706',
-  southGlow: '#fcd34d',
+  northHex: '#2563eb',
+  northBright: '#3b82f6',
+  northDeep: '#1d4ed8',
+  northGlow: '#60a5fa',
+  southHex: '#dc2626',
+  southBright: '#ef4444',
+  southDeep: '#7f1d1d',
+  southGlow: '#f87171',
   profitHex: '#10b981',
   profitGlow: '#34d399',
   riskHex: '#f43f5e',
@@ -204,27 +206,27 @@ const CAMERA_KEYFRAMES_LANDSCAPE = [
 
 const CAMERA_KEYFRAMES_PORTRAIT = [
   // Act 1: Hero low-angle vertical approach centering full North Monument in 9:16
-  { t: 0.0, pos: [-194, 108, -28], target: [-105, 11, -220], fov: 62 },
-  { t: 2.3, pos: [-116, 48, -104], target: [-105, 13, -220], fov: 60 },
-  { t: 4.5, pos: [-74, 29, -132], target: [-105, 14, -220], fov: 60 },
+  { t: 0.0, pos: [-194, 108, -28], target: [-105, 11, -220], fov: 60 },
+  { t: 2.3, pos: [-114, 44, -110], target: [-106, 13, -220], fov: 58 },
+  { t: 4.5, pos: [-78, 27, -142], target: [-106, 14, -220], fov: 56 },
 
   // Act 2: Sweeping cross-river flight & vertical reveal centered on South Monument + pillar
-  { t: 5.8, pos: [-16, 54, -40], target: [48, 14, 72], fov: 63 },
-  { t: 7.4, pos: [92, 42, 108], target: [124, 15, 248], fov: 62 },
-  { t: 8.4, pos: [148, 31, 168], target: [124, 14, 265], fov: 62 },
-  { t: 9.05, pos: [142, 32, 170], target: [124, 14, 264], fov: 62 },
+  { t: 5.8, pos: [-16, 54, -40], target: [48, 14, 72], fov: 62 },
+  { t: 7.4, pos: [96, 40, 116], target: [130, 14, 248], fov: 60 },
+  { t: 8.4, pos: [148, 30, 174], target: [132, 14, 265], fov: 59 },
+  { t: 9.05, pos: [144, 30, 174], target: [132, 14, 264], fov: 59 },
 
-  // Act 3: Vertical two-tier composition (North Monument upper third, Comment Card lower third)
-  { t: 10.6, pos: [42, 54, 42], target: [-105, 8, -180], fov: 62 },
-  { t: 12.6, pos: [-74, 34, -118], target: [-105, -1, -218], fov: 62 },
-  { t: 14.5, pos: [-82, 32, -112], target: [-105, 1, -218], fov: 61 },
+  // Act 3: Vertical two-tier composition (North Monument upper half, 1.6:1 Comment Card lower half)
+  { t: 10.6, pos: [42, 54, 42], target: [-105, 6, -180], fov: 62 },
+  { t: 12.6, pos: [-74, 35, -116], target: [-105, -2.5, -218], fov: 62 },
+  { t: 14.5, pos: [-82, 33, -110], target: [-105, -0.5, -218], fov: 61 },
   { t: 15.8, pos: [-118, 46, 36], target: [-112, 10, 120], fov: 63 },
 
   // Act 4: Stacked vertical framing (Construction Tower & Lattice Crane cleanly above Profit Chart)
-  { t: 17.2, pos: [-162, 38, 174], target: [-116, 12, 226], fov: 63 },
-  { t: 19.2, pos: [-170, 36, 344], target: [-116, 9.5, 228], fov: 64 },
-  { t: 21.4, pos: [-174, 40, 352], target: [-114, 10, 220], fov: 64 },
-  { t: 23.0, pos: [-178, 46, 358], target: [-112, 10, 206], fov: 65 },
+  { t: 17.2, pos: [-160, 36, 178], target: [-116, 12, 226], fov: 62 },
+  { t: 19.2, pos: [-166, 35, 336], target: [-116, 9.8, 228], fov: 62 },
+  { t: 21.4, pos: [-170, 38, 344], target: [-114, 10.2, 220], fov: 63 },
+  { t: 23.0, pos: [-174, 44, 350], target: [-112, 10.2, 206], fov: 64 },
 ];
 
 function sampleKeyframeTrack(frames, t) {
@@ -413,128 +415,128 @@ function drawPoleMonumentCanvas(pair, config) {
   ctx.clearRect(0, 0, W, H);
 
   const isNorth = config.poleId === 'north';
-  const primary = isNorth ? POLE_COLORS.northHex : POLE_COLORS.southHex;
+  const primary = isNorth ? POLE_COLORS.northBright : POLE_COLORS.southBright;
   const deep = isNorth ? POLE_COLORS.northDeep : POLE_COLORS.southDeep;
   const glow = isNorth ? POLE_COLORS.northGlow : POLE_COLORS.southGlow;
 
-  // Multi-stop luxury obsidian architectural glass backdrop
+  // Multi-stop luxury obsidian architectural glass backdrop (Royal Blue vs Blood Red)
   const grad = ctx.createLinearGradient(0, 0, 0, H);
-  grad.addColorStop(0, isNorth ? '#081b33' : '#241606');
-  grad.addColorStop(0.45, '#071120');
-  grad.addColorStop(1, '#040914');
-  roundRectPath(ctx, 28, 28, W - 56, H - 56, 68);
+  grad.addColorStop(0, isNorth ? '#071b44' : '#3d060b');
+  grad.addColorStop(0.5, isNorth ? '#051029' : '#1b0407');
+  grad.addColorStop(1, isNorth ? '#030816' : '#090204');
+  roundRectPath(ctx, 32, 32, W - 64, H - 64, 78);
   ctx.fillStyle = grad;
   ctx.fill();
 
-  // Subtle ambient radial sheen at top center
-  const sheen = ctx.createRadialGradient(W * 0.5, 160, 40, W * 0.5, 160, W * 0.55);
-  sheen.addColorStop(0, isNorth ? 'rgba(56, 189, 248, 0.24)' : 'rgba(245, 158, 11, 0.24)');
+  // Ambient radial aura behind monumental Arabic title
+  const sheen = ctx.createRadialGradient(W * 0.5, 260, 60, W * 0.5, 260, W * 0.58);
+  sheen.addColorStop(0, isNorth ? 'rgba(37, 99, 235, 0.36)' : 'rgba(220, 38, 38, 0.38)');
   sheen.addColorStop(1, 'rgba(0, 0, 0, 0)');
-  roundRectPath(ctx, 28, 28, W - 56, H - 56, 68);
+  roundRectPath(ctx, 32, 32, W - 64, H - 64, 78);
   ctx.fillStyle = sheen;
   ctx.fill();
 
-  // Subtle architectural grid lines
+  // Architectural telemetry grid
   ctx.save();
-  roundRectPath(ctx, 32, 32, W - 64, H - 64, 64);
+  roundRectPath(ctx, 38, 38, W - 76, H - 76, 72);
   ctx.clip();
-  ctx.strokeStyle = 'rgba(148, 163, 184, 0.08)';
-  ctx.lineWidth = 2;
-  for (let gx = 160; gx < W; gx += 160) {
+  ctx.strokeStyle = isNorth ? 'rgba(96, 165, 250, 0.09)' : 'rgba(248, 113, 113, 0.09)';
+  ctx.lineWidth = 2.5;
+  for (let gx = 180; gx < W; gx += 180) {
     ctx.beginPath();
-    ctx.moveTo(gx, 32);
-    ctx.lineTo(gx, H - 32);
+    ctx.moveTo(gx, 38);
+    ctx.lineTo(gx, H - 38);
     ctx.stroke();
   }
-  for (let gy = 160; gy < H; gy += 160) {
+  for (let gy = 180; gy < H; gy += 180) {
     ctx.beginPath();
-    ctx.moveTo(32, gy);
-    ctx.lineTo(W - 32, gy);
+    ctx.moveTo(38, gy);
+    ctx.lineTo(W - 38, gy);
     ctx.stroke();
   }
   ctx.restore();
 
-  // Outer dual-rim architectural frame
-  ctx.lineWidth = 10;
+  // Outer dual-rim illuminated architectural frame
+  ctx.lineWidth = 14;
   ctx.strokeStyle = primary;
-  roundRectPath(ctx, 36, 36, W - 72, H - 72, 62);
+  roundRectPath(ctx, 44, 44, W - 88, H - 88, 70);
   ctx.stroke();
 
-  ctx.lineWidth = 3;
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.24)';
-  roundRectPath(ctx, 64, 64, W - 128, H - 128, 46);
+  ctx.lineWidth = 4;
+  ctx.strokeStyle = isNorth ? 'rgba(147, 197, 253, 0.34)' : 'rgba(252, 165, 165, 0.34)';
+  roundRectPath(ctx, 78, 78, W - 156, H - 156, 54);
   ctx.stroke();
 
-  // Top luminous telemetry bar
+  // Top luminous crown telemetry bar
   ctx.save();
   ctx.shadowColor = primary;
-  ctx.shadowBlur = 32;
+  ctx.shadowBlur = 42;
   ctx.fillStyle = primary;
-  roundRectPath(ctx, 180, 92, W - 360, 16, 8);
+  roundRectPath(ctx, 220, 112, W - 440, 18, 9);
   ctx.fill();
   ctx.restore();
 
-  // Pole badge pill
-  roundRectPath(ctx, W * 0.5 - 390, 156, 780, 86, 43);
-  ctx.fillStyle = isNorth ? 'rgba(14, 165, 233, 0.2)' : 'rgba(217, 119, 6, 0.22)';
+  // Pure Arabic classification badge pill
+  roundRectPath(ctx, W * 0.5 - 480, 182, 960, 102, 51);
+  ctx.fillStyle = isNorth ? 'rgba(37, 99, 235, 0.28)' : 'rgba(185, 28, 28, 0.34)';
   ctx.fill();
-  ctx.lineWidth = 3;
+  ctx.lineWidth = 4;
   ctx.strokeStyle = glow;
   ctx.stroke();
 
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.font = 'bold 54px Tahoma, Arial, sans-serif';
+  ctx.font = 'bold 60px Tahoma, "Segoe UI", Arial, sans-serif';
   ctx.fillStyle = glow;
   ctx.fillText(
-    isNorth ? 'القطب الشمالي · NORTH RESERVE' : 'القطب الجنوبي · SOUTH RESERVE',
+    isNorth ? 'احتياطي رأس المال · القطاع الشمالي' : 'احتياطي رأس المال · القطاع الجنوبي',
     W * 0.5,
-    200
+    234
   );
 
-  // Monumental Kinetic Title
+  // Monumental Pure Arabic Title
   ctx.save();
   ctx.shadowColor = primary;
-  ctx.shadowBlur = 46;
-  ctx.font = '900 258px "Segoe UI", Arial, sans-serif';
-  ctx.fillStyle = '#f8fafc';
-  ctx.fillText(isNorth ? 'NORTH' : 'SOUTH', W * 0.5, 436);
+  ctx.shadowBlur = 54;
+  ctx.font = 'bold 232px Tahoma, "Segoe UI", Arial, sans-serif';
+  ctx.fillStyle = '#ffffff';
+  ctx.fillText(isNorth ? 'القطب الشمالي' : 'القطب الجنوبي', W * 0.5, 510);
   ctx.restore();
 
   // Recessed metallic treasury numeric well
-  roundRectPath(ctx, 180, 608, W - 360, 290, 44);
-  const wellGrad = ctx.createLinearGradient(0, 608, 0, 898);
-  wellGrad.addColorStop(0, 'rgba(2, 6, 23, 0.92)');
-  wellGrad.addColorStop(1, 'rgba(15, 23, 42, 0.85)');
+  roundRectPath(ctx, 220, 725, W - 440, 365, 52);
+  const wellGrad = ctx.createLinearGradient(0, 725, 0, 1090);
+  wellGrad.addColorStop(0, isNorth ? 'rgba(2, 8, 28, 0.94)' : 'rgba(22, 3, 7, 0.94)');
+  wellGrad.addColorStop(1, isNorth ? 'rgba(15, 32, 68, 0.88)' : 'rgba(54, 8, 14, 0.88)');
   ctx.fillStyle = wellGrad;
   ctx.fill();
-  ctx.lineWidth = 4;
+  ctx.lineWidth = 6;
   ctx.strokeStyle = deep;
   ctx.stroke();
 
   // Tabular monetary counter ($150,000 -> $175,000)
   ctx.save();
   ctx.shadowColor = primary;
-  ctx.shadowBlur = 36;
-  ctx.font = '900 218px "Consolas", "Courier New", monospace';
-  ctx.fillStyle = primary;
-  ctx.fillText(formatUsd(config.budget), W * 0.5, 762);
+  ctx.shadowBlur = 44;
+  ctx.font = '900 258px "Consolas", "Courier New", monospace';
+  ctx.fillStyle = glow;
+  ctx.fillText(formatUsd(config.budget), W * 0.5, 916);
   ctx.restore();
 
   if (config.deltaVisible) {
-    roundRectPath(ctx, W * 0.5 - 520, 938, 1040, 114, 57);
-    ctx.fillStyle = 'rgba(16, 185, 129, 0.22)';
+    roundRectPath(ctx, W * 0.5 - 660, 1148, 1320, 136, 68);
+    ctx.fillStyle = 'rgba(16, 185, 129, 0.24)';
     ctx.fill();
-    ctx.lineWidth = 4;
+    ctx.lineWidth = 5;
     ctx.strokeStyle = POLE_COLORS.profitGlow;
     ctx.stroke();
-    ctx.font = 'bold 64px "Segoe UI", Tahoma, Arial, sans-serif';
+    ctx.font = 'bold 68px Tahoma, "Segoe UI", Arial, sans-serif';
     ctx.fillStyle = POLE_COLORS.profitGlow;
-    ctx.fillText('+$25,000 INVESTOR BOOST · استجابة فورية', W * 0.5, 996);
+    ctx.fillText('دعم مباشر من المستثمرين: 25,000$+', W * 0.5, 1218);
   } else {
-    ctx.font = 'bold 60px Tahoma, Arial, sans-serif';
-    ctx.fillStyle = 'rgba(226, 232, 240, 0.92)';
-    ctx.fillText('CAPITAL TREASURY · ميزانية القطب', W * 0.5, 996);
+    ctx.font = 'bold 72px Tahoma, "Segoe UI", Arial, sans-serif';
+    ctx.fillStyle = isNorth ? '#dbeafe' : '#fee2e2';
+    ctx.fillText('الخزينة المالية الرئيسية للقطب', W * 0.5, 1216);
   }
 
   pair.texture.needsUpdate = true;
@@ -552,138 +554,179 @@ function drawInvestorCommentCanvas(pair, state) {
   const H = pair.canvas.height;
   ctx.clearRect(0, 0, W, H);
 
-  // Dark obsidian frosted tablet glass surface
+  // Dark obsidian frosted tablet glass surface (2560x1600 — 1.6:1 vertical-friendly card)
   const bg = ctx.createLinearGradient(0, 0, W, H);
-  bg.addColorStop(0, '#071224');
-  bg.addColorStop(0.5, '#0c1b33');
-  bg.addColorStop(1, '#081326');
-  roundRectPath(ctx, 28, 28, W - 56, H - 56, 72);
+  bg.addColorStop(0, '#051029');
+  bg.addColorStop(0.5, '#091b3f');
+  bg.addColorStop(1, '#040c1f');
+  roundRectPath(ctx, 32, 32, W - 64, H - 64, 86);
   ctx.fillStyle = bg;
   ctx.fill();
 
   // Top edge specular reflection
-  const topGlow = ctx.createLinearGradient(0, 28, 0, 280);
-  topGlow.addColorStop(0, 'rgba(56, 189, 248, 0.18)');
-  topGlow.addColorStop(1, 'rgba(56, 189, 248, 0)');
-  roundRectPath(ctx, 28, 28, W - 56, H - 56, 72);
+  const topGlow = ctx.createLinearGradient(0, 32, 0, 380);
+  topGlow.addColorStop(0, 'rgba(59, 130, 246, 0.28)');
+  topGlow.addColorStop(1, 'rgba(59, 130, 246, 0)');
+  roundRectPath(ctx, 32, 32, W - 64, H - 64, 86);
   ctx.fillStyle = topGlow;
   ctx.fill();
 
-  ctx.lineWidth = 9;
-  ctx.strokeStyle = state.northSelected ? POLE_COLORS.northHex : 'rgba(148, 163, 184, 0.72)';
-  roundRectPath(ctx, 32, 32, W - 64, H - 64, 68);
+  ctx.lineWidth = 14;
+  ctx.strokeStyle = state.northSelected ? POLE_COLORS.northBright : 'rgba(96, 165, 250, 0.82)';
+  roundRectPath(ctx, 40, 40, W - 80, H - 80, 82);
   ctx.stroke();
 
-  // Avatar badge with crisp verification ring
+  // Inner chamfer hairline
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.2)';
+  roundRectPath(ctx, 74, 74, W - 148, H - 148, 60);
+  ctx.stroke();
+
+  // Header status badge on left
+  roundRectPath(ctx, 118, 132, 420, 108, 54);
+  ctx.fillStyle = state.northSelected ? 'rgba(16, 185, 129, 0.26)' : 'rgba(37, 99, 235, 0.28)';
+  ctx.fill();
+  ctx.lineWidth = 4;
+  ctx.strokeStyle = state.northSelected ? POLE_COLORS.profitGlow : POLE_COLORS.northGlow;
+  ctx.stroke();
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = state.northSelected ? POLE_COLORS.profitGlow : '#dbeafe';
+  ctx.font = 'bold 54px Tahoma, "Segoe UI", Arial, sans-serif';
+  ctx.fillText(state.northSelected ? 'تم الاعتماد' : 'تصويت نشط', 328, 188);
+
+  // Investor avatar on right + Arabic title
   ctx.save();
-  ctx.shadowColor = POLE_COLORS.northHex;
-  ctx.shadowBlur = 24;
+  ctx.shadowColor = POLE_COLORS.northBright;
+  ctx.shadowBlur = 32;
   ctx.fillStyle = POLE_COLORS.northHex;
   ctx.beginPath();
-  ctx.arc(176, 168, 68, 0, Math.PI * 2);
+  ctx.arc(W - 216, 196, 86, 0, Math.PI * 2);
   ctx.fill();
   ctx.restore();
 
-  ctx.lineWidth = 6;
-  ctx.strokeStyle = '#e0f2fe';
+  ctx.lineWidth = 7;
+  ctx.strokeStyle = '#dbeafe';
   ctx.beginPath();
-  ctx.arc(176, 168, 76, 0, Math.PI * 2);
+  ctx.arc(W - 216, 196, 96, 0, Math.PI * 2);
   ctx.stroke();
 
-  ctx.fillStyle = '#04101f';
-  ctx.font = '900 62px Arial, sans-serif';
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 82px Tahoma, Arial, sans-serif';
   ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText('IQ', 176, 172);
-
-  // Header metadata
-  ctx.textAlign = 'left';
-  ctx.fillStyle = '#f8fafc';
-  ctx.font = 'bold 64px "Segoe UI", Arial, sans-serif';
-  ctx.fillText('@investor_comment · تعليق مباشر', 286, 148);
-  ctx.fillStyle = '#94a3b8';
-  ctx.font = 'bold 46px Tahoma, Arial, sans-serif';
-  ctx.fillText('LIVE COMMENT TRIGGER · تصويت المستثمرين', 286, 218);
-
-  // Live indicator badge (solid high-contrast pill — no blinking dots)
-  roundRectPath(ctx, W - 360, 118, 260, 74, 37);
-  ctx.fillStyle = state.northSelected ? 'rgba(16, 185, 129, 0.24)' : 'rgba(56, 189, 248, 0.18)';
-  ctx.fill();
-  ctx.lineWidth = 3;
-  ctx.strokeStyle = state.northSelected ? POLE_COLORS.profitGlow : POLE_COLORS.northHex;
-  ctx.stroke();
-  ctx.textAlign = 'center';
-  ctx.fillStyle = state.northSelected ? POLE_COLORS.profitGlow : POLE_COLORS.northGlow;
-  ctx.font = '900 38px "Segoe UI", Arial, sans-serif';
-  ctx.fillText(state.northSelected ? 'APPROVED' : 'LIVE VOTE', W - 230, 157);
-
-  // Arabic comment quote panel
-  roundRectPath(ctx, 100, 294, W - 200, 268, 38);
-  ctx.fillStyle = 'rgba(2, 6, 23, 0.62)';
-  ctx.fill();
-  ctx.lineWidth = 3;
-  ctx.strokeStyle = 'rgba(148, 163, 184, 0.25)';
-  ctx.stroke();
+  ctx.fillText('م', W - 216, 200);
 
   ctx.textAlign = 'right';
   ctx.fillStyle = '#ffffff';
-  ctx.font = 'bold 88px Tahoma, Arial, sans-serif';
-  ctx.fillText('ندعم القطب الشمالي لبناء مشروع جديد', W - 150, 388);
-  ctx.fillStyle = POLE_COLORS.profitGlow;
-  ctx.font = '900 66px "Consolas", monospace';
-  ctx.fillText('+$25,000  >>>  CAPITAL BOOST', W - 150, 492);
+  ctx.font = 'bold 82px Tahoma, "Segoe UI", Arial, sans-serif';
+  ctx.fillText('تعليق مستثمر مباشر', W - 348, 166);
+  ctx.fillStyle = POLE_COLORS.northGlow;
+  ctx.font = 'bold 54px Tahoma, Arial, sans-serif';
+  ctx.fillText('تصويت الجمهور لتمويل المشاريع', W - 348, 246);
 
-  // Interactive Choice Buttons inside card (NORTH vs SOUTH)
-  const btnY = 612;
-  const btnH = 290;
-  const btnW = (W - 280) * 0.5;
-  const northX = 100;
-  const southX = northX + btnW + 80;
+  // Large high-contrast Arabic quote panel
+  roundRectPath(ctx, 112, 344, W - 224, 520, 52);
+  ctx.fillStyle = 'rgba(2, 6, 23, 0.72)';
+  ctx.fill();
+  ctx.lineWidth = 4;
+  ctx.strokeStyle = 'rgba(147, 197, 253, 0.34)';
+  ctx.stroke();
+
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 116px Tahoma, "Segoe UI", Arial, sans-serif';
+  ctx.fillText('ندعم القطب الشمالي', W * 0.5, 488);
+  ctx.fillText('لبناء مشروع جديد', W * 0.5, 632);
+
+  // Separate crisp emerald boost badge pill inside quote box (avoids mixed RTL +/+ glyph inversion)
+  roundRectPath(ctx, W * 0.5 - 620, 720, 1240, 114, 57);
+  ctx.fillStyle = 'rgba(16, 185, 129, 0.16)';
+  ctx.fill();
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = 'rgba(52, 211, 153, 0.55)';
+  ctx.stroke();
+
+  ctx.textAlign = 'right';
+  ctx.fillStyle = POLE_COLORS.profitGlow;
+  ctx.font = 'bold 68px Tahoma, Arial, sans-serif';
+  ctx.fillText('تعزيز فوري للميزانية', W * 0.5 + 540, 778);
+  ctx.textAlign = 'left';
+  ctx.font = '900 72px "Consolas", monospace';
+  ctx.fillText('+$25,000', W * 0.5 - 540, 780);
+
+  // Tall, commanding interactive pole choice buttons (North Blue vs South Blood Red)
+  const btnY = 930;
+  const btnH = 520;
+  const btnGap = 76;
+  const btnW = (W - 224 - btnGap) * 0.5;
+  const northX = 112;
+  const southX = northX + btnW + btnGap;
 
   const hoverNorth = state.cursorGlide > 0.66;
   ctx.save();
   if (state.northSelected || hoverNorth) {
-    ctx.shadowColor = POLE_COLORS.northHex;
-    ctx.shadowBlur = state.northSelected ? 44 : 24;
+    ctx.shadowColor = POLE_COLORS.northBright;
+    ctx.shadowBlur = state.northSelected ? 52 : 28;
   }
-  roundRectPath(ctx, northX, btnY, btnW, btnH, 44);
-  ctx.fillStyle = state.northSelected
-    ? 'rgba(56, 189, 248, 0.34)'
-    : hoverNorth
-      ? 'rgba(56, 189, 248, 0.2)'
-      : 'rgba(12, 30, 58, 0.92)';
+  const northBtnGrad = ctx.createLinearGradient(0, btnY, 0, btnY + btnH);
+  northBtnGrad.addColorStop(
+    0,
+    state.northSelected
+      ? 'rgba(37, 99, 235, 0.58)'
+      : hoverNorth
+        ? 'rgba(37, 99, 235, 0.38)'
+        : 'rgba(14, 42, 98, 0.94)'
+  );
+  northBtnGrad.addColorStop(1, 'rgba(6, 20, 56, 0.96)');
+  roundRectPath(ctx, northX, btnY, btnW, btnH, 54);
+  ctx.fillStyle = northBtnGrad;
   ctx.fill();
-  ctx.lineWidth = state.northSelected ? 10 : 5;
-  ctx.strokeStyle = POLE_COLORS.northHex;
+  ctx.lineWidth = state.northSelected ? 14 : 7;
+  ctx.strokeStyle = POLE_COLORS.northBright;
   ctx.stroke();
   ctx.restore();
 
   ctx.textAlign = 'center';
   ctx.fillStyle = '#ffffff';
-  ctx.font = '900 74px "Segoe UI", Tahoma, Arial, sans-serif';
-  ctx.fillText('NORTH · الشمال', northX + btnW * 0.5, btnY + 102);
+  ctx.font = 'bold 104px Tahoma, "Segoe UI", Arial, sans-serif';
+  ctx.fillText('القطب الشمالي', northX + btnW * 0.5, btnY + 150);
   ctx.fillStyle = POLE_COLORS.northGlow;
-  ctx.font = '900 58px "Consolas", monospace';
+  ctx.font = '900 94px "Consolas", monospace';
   ctx.fillText(
-    state.northSelected ? '$175,000 (+25K)' : '$150,000',
+    state.northSelected ? '$175,000' : '$150,000',
     northX + btnW * 0.5,
-    btnY + 204
+    btnY + 306
   );
+  if (state.northSelected) {
+    ctx.fillStyle = POLE_COLORS.profitGlow;
+    ctx.font = 'bold 54px Tahoma, Arial, sans-serif';
+    ctx.fillText('تمت إضافة دعم المستثمر', northX + btnW * 0.5, btnY + 422);
+  } else {
+    ctx.fillStyle = '#bfdbfe';
+    ctx.font = 'bold 54px Tahoma, Arial, sans-serif';
+    ctx.fillText('الرصيد الحالي', northX + btnW * 0.5, btnY + 422);
+  }
 
-  // South Choice Button
-  roundRectPath(ctx, southX, btnY, btnW, btnH, 44);
-  ctx.fillStyle = 'rgba(28, 22, 12, 0.9)';
+  // South Choice Button (Blood Red)
+  const southBtnGrad = ctx.createLinearGradient(0, btnY, 0, btnY + btnH);
+  southBtnGrad.addColorStop(0, 'rgba(127, 29, 29, 0.88)');
+  southBtnGrad.addColorStop(1, 'rgba(42, 6, 10, 0.96)');
+  roundRectPath(ctx, southX, btnY, btnW, btnH, 54);
+  ctx.fillStyle = southBtnGrad;
   ctx.fill();
-  ctx.lineWidth = 5;
-  ctx.strokeStyle = 'rgba(245, 158, 11, 0.72)';
+  ctx.lineWidth = 7;
+  ctx.strokeStyle = POLE_COLORS.southHex;
   ctx.stroke();
 
-  ctx.fillStyle = '#fef3c7';
-  ctx.font = '900 74px "Segoe UI", Tahoma, Arial, sans-serif';
-  ctx.fillText('SOUTH · الجنوب', southX + btnW * 0.5, btnY + 102);
-  ctx.fillStyle = POLE_COLORS.southHex;
-  ctx.font = '900 58px "Consolas", monospace';
-  ctx.fillText('$150,000', southX + btnW * 0.5, btnY + 204);
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 104px Tahoma, "Segoe UI", Arial, sans-serif';
+  ctx.fillText('القطب الجنوبي', southX + btnW * 0.5, btnY + 150);
+  ctx.fillStyle = POLE_COLORS.southGlow;
+  ctx.font = '900 94px "Consolas", monospace';
+  ctx.fillText('$150,000', southX + btnW * 0.5, btnY + 306);
+  ctx.fillStyle = '#fecaca';
+  ctx.font = 'bold 54px Tahoma, Arial, sans-serif';
+  ctx.fillText('الرصيد الحالي', southX + btnW * 0.5, btnY + 422);
 
   pair.texture.needsUpdate = true;
 }
@@ -702,54 +745,57 @@ function drawProfitChartCanvas(pair, t, chartState) {
   const H = pair.canvas.height;
   ctx.clearRect(0, 0, W, H);
 
-  // Dark obsidian command telemetry frame
+  // Dark obsidian command telemetry frame (2560x1600 QHD)
   const bg = ctx.createLinearGradient(0, 0, 0, H);
-  bg.addColorStop(0, '#071122');
-  bg.addColorStop(1, '#0b1930');
-  roundRectPath(ctx, 24, 24, W - 48, H - 48, 56);
+  bg.addColorStop(0, '#061124');
+  bg.addColorStop(1, '#091834');
+  roundRectPath(ctx, 30, 30, W - 60, H - 60, 68);
   ctx.fillStyle = bg;
   ctx.fill();
 
-  ctx.lineWidth = 9;
+  ctx.lineWidth = 12;
   ctx.strokeStyle = POLE_COLORS.profitHex;
-  roundRectPath(ctx, 28, 28, W - 56, H - 56, 52);
+  roundRectPath(ctx, 36, 36, W - 72, H - 72, 64);
   ctx.stroke();
 
-  // Header
-  ctx.textAlign = 'left';
+  // Pure Arabic Header
+  ctx.textAlign = 'right';
   ctx.textBaseline = 'middle';
   ctx.fillStyle = POLE_COLORS.profitGlow;
-  ctx.font = '900 56px "Segoe UI", Arial, sans-serif';
-  ctx.fillText('PROJECT PROFIT IMPACT', 92, 98);
+  ctx.font = 'bold 74px Tahoma, "Segoe UI", Arial, sans-serif';
+  ctx.fillText('تأثير المشاريع على الأرباح والخسائر', W - 112, 122);
   ctx.fillStyle = '#94a3b8';
-  ctx.font = 'bold 44px Tahoma, Arial, sans-serif';
-  ctx.fillText('تأثير المشاريع على الأرباح والخسائر', 92, 162);
+  ctx.font = 'bold 50px Tahoma, Arial, sans-serif';
+  ctx.fillText('مؤشر النمو المالي — بث مباشر', W - 112, 200);
 
   const profitAmount = Math.round(18000 + chartState.progress * 64000);
-  ctx.textAlign = 'right';
+  ctx.textAlign = 'left';
   ctx.fillStyle = '#ffffff';
-  ctx.font = '900 76px "Consolas", monospace';
-  ctx.fillText('+' + formatUsd(profitAmount) + ' / ROUND', W - 92, 130);
+  ctx.font = '900 84px "Consolas", monospace';
+  ctx.fillText('+' + formatUsd(profitAmount), 112, 128);
+  ctx.fillStyle = POLE_COLORS.profitGlow;
+  ctx.font = 'bold 46px Tahoma, Arial, sans-serif';
+  ctx.fillText('عائد الجولة الاستثمارية', 112, 202);
 
   // Chart Grid + Y-axis labels
-  const gx = 160;
-  const gy = 236;
-  const gw = W - 260;
-  const gh = 610;
+  const gx = 190;
+  const gy = 280;
+  const gw = W - 310;
+  const gh = 640;
 
-  ctx.strokeStyle = 'rgba(148, 163, 184, 0.22)';
-  ctx.lineWidth = 3;
+  ctx.strokeStyle = 'rgba(148, 163, 184, 0.24)';
+  ctx.lineWidth = 3.5;
   const yLabels = ['$80K', '$60K', '$40K', '$20K', '$0'];
   ctx.textAlign = 'right';
-  ctx.font = 'bold 34px "Consolas", monospace';
+  ctx.font = 'bold 42px "Consolas", monospace';
   for (let i = 0; i <= 4; i++) {
     const y = gy + (gh * i) / 4;
     ctx.beginPath();
     ctx.moveTo(gx, y);
     ctx.lineTo(gx + gw, y);
     ctx.stroke();
-    ctx.fillStyle = '#64748b';
-    ctx.fillText(yLabels[i], gx - 22, y);
+    ctx.fillStyle = '#94a3b8';
+    ctx.fillText(yLabels[i], gx - 28, y);
   }
 
   for (let i = 1; i < 4; i++) {
@@ -760,14 +806,14 @@ function drawProfitChartCanvas(pair, t, chartState) {
     ctx.stroke();
   }
 
-  // Risk Curve (downward loss scenario dashed red line)
-  const riskAlpha = 0.5 + chartState.riskHighlight * 0.48;
+  // Risk Curve (downward loss scenario dashed crimson line)
+  const riskAlpha = 0.56 + chartState.riskHighlight * 0.42;
   const riskEnd = Math.min(1, chartState.progress * 1.15);
   if (riskEnd > 0.02) {
     ctx.save();
-    ctx.strokeStyle = `rgba(244, 63, 94, ${riskAlpha})`;
-    ctx.lineWidth = 8 + chartState.riskHighlight * 5;
-    ctx.setLineDash([28, 20]);
+    ctx.strokeStyle = `rgba(239, 68, 68, ${riskAlpha})`;
+    ctx.lineWidth = 10 + chartState.riskHighlight * 6;
+    ctx.setLineDash([34, 24]);
     ctx.beginPath();
     const steps = 28;
     for (let i = 0; i <= steps; i++) {
@@ -786,9 +832,9 @@ function drawProfitChartCanvas(pair, t, chartState) {
   if (profEnd > 0.02) {
     ctx.save();
     ctx.shadowColor = POLE_COLORS.profitHex;
-    ctx.shadowBlur = 32;
+    ctx.shadowBlur = 36;
     ctx.strokeStyle = POLE_COLORS.profitGlow;
-    ctx.lineWidth = 14;
+    ctx.lineWidth = 16;
     ctx.beginPath();
     const steps = 40;
     let lastX = gx;
@@ -809,70 +855,76 @@ function drawProfitChartCanvas(pair, t, chartState) {
     ctx.lineTo(gx, gy + gh);
     ctx.closePath();
     const areaGrad = ctx.createLinearGradient(0, gy, 0, gy + gh);
-    areaGrad.addColorStop(0, 'rgba(16, 185, 129, 0.42)');
+    areaGrad.addColorStop(0, 'rgba(16, 185, 129, 0.44)');
     areaGrad.addColorStop(1, 'rgba(16, 185, 129, 0.02)');
     ctx.fillStyle = areaGrad;
     ctx.fill();
 
     // Glowing active node
-    ctx.fillStyle = 'rgba(52, 211, 153, 0.45)';
+    ctx.fillStyle = 'rgba(52, 211, 153, 0.48)';
     ctx.beginPath();
-    ctx.arc(lastX, lastY, 28, 0, Math.PI * 2);
+    ctx.arc(lastX, lastY, 34, 0, Math.PI * 2);
     ctx.fill();
     ctx.fillStyle = '#ffffff';
     ctx.beginPath();
-    ctx.arc(lastX, lastY, 16, 0, Math.PI * 2);
+    ctx.arc(lastX, lastY, 18, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
   }
 
-  // Labels on curves
+  // Labels on curves (pure Arabic)
   ctx.textAlign = 'left';
-  ctx.font = 'bold 46px Tahoma, Arial, sans-serif';
+  ctx.font = 'bold 58px Tahoma, "Segoe UI", Arial, sans-serif';
   ctx.fillStyle = POLE_COLORS.profitGlow;
-  ctx.fillText('▲ PROFIT GAIN · ربح متصاعد', gx + 28, gy + 58);
-  ctx.fillStyle = POLE_COLORS.riskHex;
-  ctx.fillText('▼ HIGH RISK LOSS · خسارة الميزانية', gx + 28, gy + gh - 46);
+  ctx.fillText('▲ أرباح متصاعدة', gx + 36, gy + 72);
+  ctx.fillStyle = POLE_COLORS.southGlow;
+  ctx.fillText('▼ خسائر المخاطرة العالية', gx + 36, gy + gh - 58);
 
-  // Dual Pole Comparison Footer + Closing Call to Action
-  ctx.fillStyle = 'rgba(255,255,255,0.14)';
-  ctx.fillRect(92, 902, W - 184, 4);
+  // Dual Pole Comparison Footer (North = Royal Blue, South = Blood Red) + Closing CTA
+  ctx.fillStyle = 'rgba(255,255,255,0.16)';
+  ctx.fillRect(112, 964, W - 224, 5);
 
-  const boxW = (W - 240) * 0.5;
-  // North footer box
-  roundRectPath(ctx, 92, 944, boxW, 218, 34);
-  ctx.fillStyle = 'rgba(56, 189, 248, 0.16)';
+  const boxW = (W - 294) * 0.5;
+  // North footer box (Royal Blue)
+  roundRectPath(ctx, 112, 1006, boxW, 270, 42);
+  ctx.fillStyle = 'rgba(37, 99, 235, 0.24)';
   ctx.fill();
-  ctx.lineWidth = 5;
-  ctx.strokeStyle = POLE_COLORS.northHex;
+  ctx.lineWidth = 7;
+  ctx.strokeStyle = POLE_COLORS.northBright;
   ctx.stroke();
   ctx.textAlign = 'center';
   ctx.fillStyle = POLE_COLORS.northGlow;
-  ctx.font = 'bold 50px "Segoe UI", Tahoma, Arial, sans-serif';
-  ctx.fillText('NORTH · الشمال', 92 + boxW * 0.5, 1008);
+  ctx.font = 'bold 68px Tahoma, "Segoe UI", Arial, sans-serif';
+  ctx.fillText('القطب الشمالي', 112 + boxW * 0.5, 1094);
   ctx.fillStyle = '#ffffff';
-  ctx.font = '900 78px "Consolas", monospace';
-  ctx.fillText('$175,000', 92 + boxW * 0.5, 1098);
+  ctx.font = '900 100px "Consolas", monospace';
+  ctx.fillText('$175,000', 112 + boxW * 0.5, 1208);
 
-  // South footer box
-  const sx = 92 + boxW + 56;
-  roundRectPath(ctx, sx, 944, boxW, 218, 34);
-  ctx.fillStyle = 'rgba(245, 158, 11, 0.16)';
+  // South footer box (Blood Red)
+  const sx = 112 + boxW + 70;
+  roundRectPath(ctx, sx, 1006, boxW, 270, 42);
+  ctx.fillStyle = 'rgba(185, 28, 28, 0.28)';
   ctx.fill();
-  ctx.lineWidth = 5;
-  ctx.strokeStyle = POLE_COLORS.southHex;
+  ctx.lineWidth = 7;
+  ctx.strokeStyle = POLE_COLORS.southBright;
   ctx.stroke();
   ctx.fillStyle = POLE_COLORS.southGlow;
-  ctx.font = 'bold 50px "Segoe UI", Tahoma, Arial, sans-serif';
-  ctx.fillText('SOUTH · الجنوب', sx + boxW * 0.5, 1008);
+  ctx.font = 'bold 68px Tahoma, "Segoe UI", Arial, sans-serif';
+  ctx.fillText('القطب الجنوبي', sx + boxW * 0.5, 1094);
   ctx.fillStyle = '#ffffff';
-  ctx.font = '900 78px "Consolas", monospace';
-  ctx.fillText('$150,000', sx + boxW * 0.5, 1098);
+  ctx.font = '900 100px "Consolas", monospace';
+  ctx.fillText('$150,000', sx + boxW * 0.5, 1208);
 
   if (chartState.outroHighlight > 0.35) {
+    roundRectPath(ctx, W * 0.5 - 760, 1344, 1520, 128, 64);
+    ctx.fillStyle = 'rgba(250, 204, 21, 0.14)';
+    ctx.fill();
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = 'rgba(254, 240, 138, 0.58)';
+    ctx.stroke();
     ctx.fillStyle = '#fef08a';
-    ctx.font = 'bold 58px Tahoma, Arial, sans-serif';
-    ctx.fillText('شنو نبني بهالفلوس؟ · وقطبك شنو يحتاج؟', W * 0.5, H - 56);
+    ctx.font = 'bold 68px Tahoma, Arial, sans-serif';
+    ctx.fillText('شنو نبني بهالفلوس؟ · وقطبك شنو يحتاج؟', W * 0.5, 1410);
   }
 
   pair.texture.needsUpdate = true;
@@ -880,28 +932,37 @@ function drawProfitChartCanvas(pair, t, chartState) {
 
 function buildPoleMonumentRig(poleId, groundPos, groundY, tracker) {
   const isNorth = poleId === 'north';
-  const primaryColor = isNorth ? POLE_COLORS.northHex : POLE_COLORS.southHex;
+  const primaryColor = isNorth ? POLE_COLORS.northBright : POLE_COLORS.southBright;
   const deepColor = isNorth ? POLE_COLORS.northDeep : POLE_COLORS.southDeep;
+  const glowColor = isNorth ? POLE_COLORS.northGlow : POLE_COLORS.southGlow;
 
   const group = new THREE.Group();
   group.name = `${poleId}-budget-monument`;
   group.position.set(groundPos.x, groundY, groundPos.z);
 
   const basaltMat = tracker.trackMat(
-    new THREE.MeshStandardMaterial({ color: '#141e30', roughness: 0.45, metalness: 0.52 })
+    new THREE.MeshStandardMaterial({
+      color: isNorth ? '#0d1930' : '#240b10',
+      roughness: 0.42,
+      metalness: 0.58,
+    })
   );
   const chromeMat = tracker.trackMat(
-    new THREE.MeshStandardMaterial({ color: '#cbd5e1', roughness: 0.2, metalness: 0.92 })
+    new THREE.MeshStandardMaterial({ color: '#e2e8f0', roughness: 0.18, metalness: 0.94 })
   );
   const trimMat = tracker.trackMat(
-    new THREE.MeshStandardMaterial({ color: '#334155', roughness: 0.35, metalness: 0.8 })
+    new THREE.MeshStandardMaterial({
+      color: isNorth ? '#1e2f4f' : '#3d151b',
+      roughness: 0.32,
+      metalness: 0.82,
+    })
   );
   const ringMat = tracker.trackMat(
     new THREE.MeshStandardMaterial({
       color: primaryColor,
-      emissive: deepColor,
-      emissiveIntensity: 1.4,
-      roughness: 0.2,
+      emissive: primaryColor,
+      emissiveIntensity: 1.5,
+      roughness: 0.18,
       metalness: 0.65,
     })
   );
@@ -909,77 +970,83 @@ function buildPoleMonumentRig(poleId, groundPos, groundY, tracker) {
     new THREE.MeshStandardMaterial({
       color: primaryColor,
       emissive: primaryColor,
-      emissiveIntensity: 1.15,
+      emissiveIntensity: 1.25,
       roughness: 0.18,
       metalness: 0.35,
     })
   );
   const glassSleeveMat = tracker.trackMat(
     new THREE.MeshStandardMaterial({
-      color: '#bae6fd',
+      color: isNorth ? '#93c5fd' : '#fca5a5',
       emissive: primaryColor,
-      emissiveIntensity: 0.14,
+      emissiveIntensity: 0.18,
       roughness: 0.1,
       metalness: 0.45,
       transparent: true,
-      opacity: 0.24,
+      opacity: 0.25,
       depthWrite: false,
     })
   );
 
-  // 1. Sculpted Stepped Lathe Architectural Podium
+  // 1. Sculpted Stepped Lathe Architectural Podium + Dual Glow Rings
   const lathePts = [
     new THREE.Vector2(0, 0),
-    new THREE.Vector2(16.2, 0),
-    new THREE.Vector2(15.6, 0.55),
-    new THREE.Vector2(14.6, 0.55),
-    new THREE.Vector2(14.1, 1.15),
-    new THREE.Vector2(12.6, 1.15),
-    new THREE.Vector2(12.2, 1.7),
-    new THREE.Vector2(0, 1.7),
+    new THREE.Vector2(16.6, 0),
+    new THREE.Vector2(16.0, 0.58),
+    new THREE.Vector2(14.8, 0.58),
+    new THREE.Vector2(14.2, 1.2),
+    new THREE.Vector2(12.7, 1.2),
+    new THREE.Vector2(12.3, 1.8),
+    new THREE.Vector2(0, 1.8),
   ];
   const podiumMesh = new THREE.Mesh(
-    tracker.trackGeo(new THREE.LatheGeometry(lathePts, 32)),
+    tracker.trackGeo(new THREE.LatheGeometry(lathePts, 36)),
     basaltMat
   );
   group.add(podiumMesh);
 
-  // Brushed chrome step collar
+  // Outer brushed chrome skirt + inner dual luminous podium rings
   const stepCollar = new THREE.Mesh(
-    tracker.trackGeo(new THREE.TorusGeometry(14.3, 0.2, 12, 48)),
+    tracker.trackGeo(new THREE.TorusGeometry(14.5, 0.22, 12, 48)),
     chromeMat
   );
   stepCollar.rotation.x = Math.PI / 2;
-  stepCollar.position.y = 0.62;
+  stepCollar.position.y = 0.64;
   group.add(stepCollar);
 
-  // Luminous upper podium rim
+  const glowRingOuter = new THREE.Mesh(
+    tracker.trackGeo(new THREE.TorusGeometry(13.8, 0.24, 14, 48)),
+    ringMat
+  );
+  glowRingOuter.rotation.x = Math.PI / 2;
+  glowRingOuter.position.y = 1.24;
   const glowRing = new THREE.Mesh(
-    tracker.trackGeo(new THREE.TorusGeometry(12.4, 0.32, 14, 48)),
+    tracker.trackGeo(new THREE.TorusGeometry(12.4, 0.34, 14, 48)),
     ringMat
   );
   glowRing.rotation.x = Math.PI / 2;
-  glowRing.position.y = 1.72;
-  group.add(glowRing);
+  glowRing.position.y = 1.82;
+  group.add(glowRingOuter, glowRing);
 
-  // 4 perimeter architectural uplight pylons
-  const pylonGeo = tracker.trackGeo(new THREE.CylinderGeometry(0.28, 0.45, 2.2, 8));
-  const capGeo = tracker.trackGeo(new THREE.SphereGeometry(0.32, 10, 10));
+  // 4 chamfered corner architectural uplight totems + diamond finials
+  const pylonGeo = tracker.trackGeo(new THREE.BoxGeometry(0.68, 2.5, 0.68));
+  const capGeo = tracker.trackGeo(new THREE.OctahedronGeometry(0.46, 0));
   for (let i = 0; i < 4; i++) {
     const ang = (i * Math.PI) / 2 + Math.PI / 4;
-    const px = Math.cos(ang) * 13.6;
-    const pz = Math.sin(ang) * 13.6;
+    const px = Math.cos(ang) * 14.0;
+    const pz = Math.sin(ang) * 14.0;
     const pylon = new THREE.Mesh(pylonGeo, trimMat);
-    pylon.position.set(px, 1.65, pz);
+    pylon.position.set(px, 1.8, pz);
+    pylon.rotation.y = ang;
     const tip = new THREE.Mesh(capGeo, ringMat);
-    tip.position.set(px, 2.85, pz);
+    tip.position.set(px, 3.35, pz);
     group.add(pylon, tip);
   }
 
   // Shockwave pulse ring for investor boost impact
   const pulseMat = tracker.trackMat(
     new THREE.MeshBasicMaterial({
-      color: primaryColor,
+      color: glowColor,
       transparent: true,
       opacity: 0,
       side: THREE.DoubleSide,
@@ -987,11 +1054,11 @@ function buildPoleMonumentRig(poleId, groundPos, groundY, tracker) {
     })
   );
   const pulseRing = new THREE.Mesh(
-    tracker.trackGeo(new THREE.RingGeometry(13.8, 17.2, 48)),
+    tracker.trackGeo(new THREE.RingGeometry(14.0, 17.6, 48)),
     pulseMat
   );
   pulseRing.rotation.x = -Math.PI / 2;
-  pulseRing.position.y = 1.82;
+  pulseRing.position.y = 1.9;
   group.add(pulseRing);
 
   // Rising architectural monument superstructure
@@ -1000,66 +1067,82 @@ function buildPoleMonumentRig(poleId, groundPos, groundY, tracker) {
 
   // 2. Sculpted Chamfered Buttress Wing-Fins flanking the display
   const finShape = new THREE.Shape();
-  finShape.moveTo(-1.3, 0);
-  finShape.lineTo(1.3, 0);
-  finShape.lineTo(0.85, 21.8);
-  finShape.lineTo(-0.85, 21.8);
+  finShape.moveTo(-1.45, 0);
+  finShape.lineTo(1.45, 0);
+  finShape.lineTo(0.95, 22.4);
+  finShape.lineTo(-0.95, 22.4);
   finShape.closePath();
   const finGeo = tracker.trackGeo(
     new THREE.ExtrudeGeometry(finShape, {
-      depth: 1.8,
+      depth: 1.9,
       bevelEnabled: true,
-      bevelThickness: 0.16,
-      bevelSize: 0.14,
+      bevelThickness: 0.18,
+      bevelSize: 0.16,
       bevelSegments: 2,
     })
   );
   finGeo.center();
 
   const leftStrut = new THREE.Mesh(finGeo, trimMat);
-  leftStrut.position.set(-12.2, 12.2, 0);
+  leftStrut.position.set(-12.5, 12.6, 0);
   const rightStrut = new THREE.Mesh(finGeo, trimMat);
-  rightStrut.position.set(12.2, 12.2, 0);
+  rightStrut.position.set(12.5, 12.6, 0);
   risingGroup.add(leftStrut, rightStrut);
 
-  // Vertical glowing LED spine bars on outer buttresses
-  const ledStripGeo = tracker.trackGeo(new THREE.BoxGeometry(0.24, 19.6, 2.25));
+  // Dual vertical glowing LED spine bars on outer buttresses
+  const ledStripGeo = tracker.trackGeo(new THREE.BoxGeometry(0.28, 20.6, 2.38));
   const leftLed = new THREE.Mesh(ledStripGeo, ringMat);
-  leftLed.position.set(-12.2, 12.2, 0);
+  leftLed.position.set(-12.5, 12.6, 0);
   const rightLed = new THREE.Mesh(ledStripGeo, ringMat);
-  rightLed.position.set(12.2, 12.2, 0);
+  rightLed.position.set(12.5, 12.6, 0);
   risingGroup.add(leftLed, rightLed);
 
-  // Crown bridge lintel & pinnacle spire
+  // Layered Crown Pediment Lintel + Central Illuminated Spire Beacon
   const crownBeam = new THREE.Mesh(
-    tracker.trackGeo(new THREE.BoxGeometry(27.0, 1.1, 2.2)),
+    tracker.trackGeo(new THREE.BoxGeometry(27.8, 1.15, 2.35)),
     basaltMat
   );
-  crownBeam.position.set(0, 23.2, 0);
+  crownBeam.position.set(0, 23.8, 0);
   const crownTrim = new THREE.Mesh(
-    tracker.trackGeo(new THREE.BoxGeometry(27.4, 0.28, 2.4)),
+    tracker.trackGeo(new THREE.BoxGeometry(28.2, 0.3, 2.55)),
     chromeMat
   );
-  crownTrim.position.set(0, 23.85, 0);
-  risingGroup.add(crownBeam, crownTrim);
+  crownTrim.position.set(0, 24.48, 0);
+  const crownPedestal = new THREE.Mesh(
+    tracker.trackGeo(new THREE.CylinderGeometry(1.8, 2.5, 0.9, 16)),
+    chromeMat
+  );
+  crownPedestal.position.set(0, 25.05, 0);
+  const crownSpire = new THREE.Mesh(
+    tracker.trackGeo(new THREE.ConeGeometry(0.72, 3.6, 12)),
+    ringMat
+  );
+  crownSpire.position.set(0, 27.2, 0);
+  const crownHalo = new THREE.Mesh(
+    tracker.trackGeo(new THREE.TorusGeometry(2.2, 0.14, 10, 32)),
+    ringMat
+  );
+  crownHalo.rotation.x = Math.PI / 2;
+  crownHalo.position.set(0, 25.8, 0);
+  risingGroup.add(crownBeam, crownTrim, crownPedestal, crownSpire, crownHalo);
 
-  // 3. Beveled Architectural Display Housing + 2048px Dual Displays
-  const bezelShape = createRoundedPanelShape(23.2, 13.6, 1.15);
+  // 3. Beveled Architectural Display Housing + QHD 2560x1440 Dual Displays
+  const bezelShape = createRoundedPanelShape(23.8, 13.9, 1.25);
   const bezelGeo = tracker.trackGeo(
     new THREE.ExtrudeGeometry(bezelShape, {
-      depth: 0.72,
+      depth: 0.78,
       bevelEnabled: true,
-      bevelThickness: 0.2,
-      bevelSize: 0.18,
+      bevelThickness: 0.22,
+      bevelSize: 0.2,
       bevelSegments: 3,
     })
   );
   bezelGeo.center();
   const bezelMesh = new THREE.Mesh(bezelGeo, basaltMat);
-  bezelMesh.position.set(0, 14.8, 0);
+  bezelMesh.position.set(0, 15.0, 0);
   risingGroup.add(bezelMesh);
 
-  const texPair = createCanvasTexturePair(2048, 1152, tracker);
+  const texPair = createCanvasTexturePair(2560, 1440, tracker);
   const panelMat = tracker.trackMat(
     new THREE.MeshBasicMaterial({
       map: texPair.texture,
@@ -1069,66 +1152,79 @@ function buildPoleMonumentRig(poleId, groundPos, groundY, tracker) {
       toneMapped: false,
     })
   );
-  const panelGeo = tracker.trackGeo(new THREE.PlaneGeometry(21.6, 12.15));
+  const panelGeo = tracker.trackGeo(new THREE.PlaneGeometry(22.2, 12.48));
   const frontPanel = new THREE.Mesh(panelGeo, panelMat);
-  frontPanel.position.set(0, 14.8, 0.62);
+  frontPanel.position.set(0, 15.0, 0.66);
   const backPanel = new THREE.Mesh(panelGeo, panelMat);
-  backPanel.position.set(0, 14.8, -0.62);
+  backPanel.position.set(0, 15.0, -0.66);
   backPanel.rotation.y = Math.PI;
   risingGroup.add(frontPanel, backPanel);
 
   // 4. Calibrated Multi-Tier Financial Value Column + Glass Cage + Rotating Finial
   const columnMount = new THREE.Group();
-  columnMount.position.set(16.2, 1.7, 0);
+  columnMount.position.set(16.6, 1.8, 0);
   risingGroup.add(columnMount);
 
   const columnBase = new THREE.Mesh(
-    tracker.trackGeo(new THREE.CylinderGeometry(2.6, 3.1, 0.75, 24)),
+    tracker.trackGeo(new THREE.CylinderGeometry(2.7, 3.25, 0.8, 24)),
     chromeMat
   );
-  columnBase.position.y = 0.38;
-  columnMount.add(columnBase);
+  columnBase.position.y = 0.4;
+  const columnRimGlow = new THREE.Mesh(
+    tracker.trackGeo(new THREE.TorusGeometry(2.8, 0.16, 10, 32)),
+    ringMat
+  );
+  columnRimGlow.rotation.x = Math.PI / 2;
+  columnRimGlow.position.y = 0.82;
+  columnMount.add(columnBase, columnRimGlow);
 
   const cageSleeve = new THREE.Mesh(
-    tracker.trackGeo(new THREE.CylinderGeometry(2.35, 2.35, 22.5, 24, 1, true)),
+    tracker.trackGeo(new THREE.CylinderGeometry(2.42, 2.42, 23.0, 24, 1, true)),
     glassSleeveMat
   );
-  cageSleeve.position.y = 11.6;
+  cageSleeve.position.y = 11.9;
   columnMount.add(cageSleeve);
 
-  // Calibrated milestone collar rings around glass containment
-  const tierRingGeo = tracker.trackGeo(new THREE.TorusGeometry(2.45, 0.12, 10, 32));
-  for (let i = 1; i <= 4; i++) {
+  // 5 Chrome milestone rings + 3 vertical containment ribs
+  const tierRingGeo = tracker.trackGeo(new THREE.TorusGeometry(2.52, 0.13, 10, 32));
+  for (let i = 1; i <= 5; i++) {
     const tr = new THREE.Mesh(tierRingGeo, chromeMat);
     tr.rotation.x = Math.PI / 2;
-    tr.position.y = i * 5.2;
+    tr.position.y = i * 4.4;
     columnMount.add(tr);
+  }
+  const ribGeo = tracker.trackGeo(new THREE.CylinderGeometry(0.11, 0.11, 22.8, 8));
+  for (let r = 0; r < 3; r++) {
+    const ang = (r * Math.PI * 2) / 3;
+    const rib = new THREE.Mesh(ribGeo, chromeMat);
+    rib.position.set(Math.cos(ang) * 2.55, 11.9, Math.sin(ang) * 2.55);
+    columnMount.add(rib);
   }
 
   // Rising glowing core cylinder (origin at bottom for clean Y-scale!)
-  const barCoreGeo = tracker.trackGeo(new THREE.CylinderGeometry(1.68, 1.85, 14.0, 24));
+  const barCoreGeo = tracker.trackGeo(new THREE.CylinderGeometry(1.74, 1.92, 14.0, 24));
   barCoreGeo.translate(0, 7.0, 0);
   const budgetBar = new THREE.Mesh(barCoreGeo, pillarCoreMat);
-  budgetBar.position.y = 0.75;
+  budgetBar.position.y = 0.8;
   columnMount.add(budgetBar);
 
   // Floating metallic crown + orbital halo riding atop the financial column
   const barFinial = new THREE.Group();
   const finialPlate = new THREE.Mesh(
-    tracker.trackGeo(new THREE.CylinderGeometry(2.15, 1.9, 0.55, 24)),
+    tracker.trackGeo(new THREE.CylinderGeometry(2.25, 1.95, 0.58, 24)),
     chromeMat
   );
   const finialOrbital = new THREE.Mesh(
-    tracker.trackGeo(new THREE.TorusGeometry(2.75, 0.14, 10, 32)),
+    tracker.trackGeo(new THREE.TorusGeometry(2.85, 0.16, 10, 32)),
     ringMat
   );
   finialOrbital.rotation.x = Math.PI * 0.38;
-  finialOrbital.position.y = 1.25;
+  finialOrbital.position.y = 1.3;
   const finialGem = new THREE.Mesh(
-    tracker.trackGeo(new THREE.OctahedronGeometry(0.95, 0)),
+    tracker.trackGeo(new THREE.OctahedronGeometry(1.02, 0)),
     pillarCoreMat
   );
-  finialGem.position.y = 1.25;
+  finialGem.position.y = 1.3;
   barFinial.add(finialPlate, finialOrbital, finialGem);
   columnMount.add(barFinial);
 
@@ -1164,19 +1260,19 @@ function buildComparisonRibbon(northY, southY, tracker) {
 
   const mainMat = tracker.trackMat(
     new THREE.MeshBasicMaterial({
-      color: '#7dd3fc',
+      color: POLE_COLORS.northBright,
       transparent: true,
       opacity: 0,
       depthWrite: false,
     })
   );
   const mainMesh = new THREE.Mesh(
-    tracker.trackGeo(new THREE.TubeGeometry(curve, 64, 0.55, 10, false)),
+    tracker.trackGeo(new THREE.TubeGeometry(curve, 64, 0.62, 10, false)),
     mainMat
   );
   group.add(mainMesh);
 
-  // Upper twin guide cable
+  // Upper twin guide cable (Blood Red pairing with North Royal Blue)
   const midHigh = mid.clone().add(new THREE.Vector3(0, 6.5, 0));
   const curveHigh = new THREE.QuadraticBezierCurve3(
     start.clone().add(new THREE.Vector3(0, 2.2, 0)),
@@ -1185,20 +1281,20 @@ function buildComparisonRibbon(northY, southY, tracker) {
   );
   const railMat = tracker.trackMat(
     new THREE.MeshBasicMaterial({
-      color: '#fcd34d',
+      color: POLE_COLORS.southBright,
       transparent: true,
       opacity: 0,
       depthWrite: false,
     })
   );
   const railMesh = new THREE.Mesh(
-    tracker.trackGeo(new THREE.TubeGeometry(curveHigh, 64, 0.24, 8, false)),
+    tracker.trackGeo(new THREE.TubeGeometry(curveHigh, 64, 0.28, 8, false)),
     railMat
   );
   group.add(railMesh);
 
   // 4 animated energy packets travelling along bridge arc
-  const pulseGeo = tracker.trackGeo(new THREE.OctahedronGeometry(1.45, 1));
+  const pulseGeo = tracker.trackGeo(new THREE.OctahedronGeometry(1.55, 1));
   const pulses = [];
   for (let i = 0; i < 4; i++) {
     const pMat = tracker.trackMat(
@@ -1223,9 +1319,9 @@ function buildFloatingCommentRig(tracker) {
 
   const frameMat = tracker.trackMat(
     new THREE.MeshStandardMaterial({
-      color: '#0f172a',
-      roughness: 0.24,
-      metalness: 0.86,
+      color: '#0a1428',
+      roughness: 0.22,
+      metalness: 0.88,
       transparent: true,
       opacity: 0.96,
     })
@@ -1233,30 +1329,30 @@ function buildFloatingCommentRig(tracker) {
 
   const chromeMat = tracker.trackMat(
     new THREE.MeshStandardMaterial({
-      color: '#94a3b8',
-      roughness: 0.2,
-      metalness: 0.92,
+      color: '#cbd5e1',
+      roughness: 0.18,
+      metalness: 0.94,
       transparent: true,
-      opacity: 0.92,
+      opacity: 0.94,
     })
   );
 
   const rimMat = tracker.trackMat(
     new THREE.MeshBasicMaterial({
-      color: POLE_COLORS.northHex,
+      color: POLE_COLORS.northBright,
       transparent: true,
-      opacity: 0.9,
+      opacity: 0.92,
     })
   );
 
-  // Beveled 3D Extruded Tablet Body
-  const slabShape = createRoundedPanelShape(12.6, 6.5, 0.58);
+  // Taller 1.6:1 Beveled 3D Extruded Tablet Body so vertical 9:16 comment stays spacious & bold
+  const slabShape = createRoundedPanelShape(13.1, 8.45, 0.68);
   const slabGeo = tracker.trackGeo(
     new THREE.ExtrudeGeometry(slabShape, {
-      depth: 0.34,
+      depth: 0.36,
       bevelEnabled: true,
-      bevelThickness: 0.12,
-      bevelSize: 0.12,
+      bevelThickness: 0.14,
+      bevelSize: 0.14,
       bevelSegments: 3,
     })
   );
@@ -1265,16 +1361,31 @@ function buildFloatingCommentRig(tracker) {
   slab.position.z = -0.34;
   group.add(slab);
 
-  // Metallic corner anchor lugs + glowing top/bottom accent bars
-  const trimBarGeo = tracker.trackGeo(new THREE.BoxGeometry(9.8, 0.12, 0.38));
+  // Brushed chrome corner L-brackets + luminous top/bottom telemetry bars
+  const trimBarGeo = tracker.trackGeo(new THREE.BoxGeometry(10.6, 0.15, 0.42));
   const topTrim = new THREE.Mesh(trimBarGeo, rimMat);
-  topTrim.position.set(0, 3.3, -0.24);
+  topTrim.position.set(0, 4.3, -0.22);
   const bottomTrim = new THREE.Mesh(trimBarGeo, chromeMat);
-  bottomTrim.position.set(0, -3.3, -0.24);
+  bottomTrim.position.set(0, -4.3, -0.22);
   group.add(topTrim, bottomTrim);
 
-  // Ultra-crisp 2048x1024 CanvasTexture UI
-  const texPair = createCanvasTexturePair(2048, 1024, tracker);
+  const bracketArmX = tracker.trackGeo(new THREE.BoxGeometry(1.5, 0.22, 0.46));
+  const bracketArmY = tracker.trackGeo(new THREE.BoxGeometry(0.22, 1.35, 0.46));
+  for (const [sx, sy] of [
+    [-1, 1],
+    [1, 1],
+    [-1, -1],
+    [1, -1],
+  ]) {
+    const bx = new THREE.Mesh(bracketArmX, chromeMat);
+    bx.position.set(sx * 5.85, sy * 4.26, -0.18);
+    const by = new THREE.Mesh(bracketArmY, chromeMat);
+    by.position.set(sx * 6.55, sy * 3.62, -0.18);
+    group.add(bx, by);
+  }
+
+  // QHD 2560x1600 (1.6:1) CanvasTexture UI
+  const texPair = createCanvasTexturePair(2560, 1600, tracker);
   const cardMat = tracker.trackMat(
     new THREE.MeshBasicMaterial({
       map: texPair.texture,
@@ -1284,21 +1395,21 @@ function buildFloatingCommentRig(tracker) {
     })
   );
   const cardPlane = new THREE.Mesh(
-    tracker.trackGeo(new THREE.PlaneGeometry(11.9, 5.95)),
+    tracker.trackGeo(new THREE.PlaneGeometry(12.4, 7.75)),
     cardMat
   );
-  cardPlane.position.z = 0.06;
+  cardPlane.position.z = 0.08;
   group.add(cardPlane);
 
   // Sculpted 3D Beveled Arrow Pointer Cursor
   const cursorGroup = new THREE.Group();
-  cursorGroup.position.set(3.2, -2.1, 0.44);
+  cursorGroup.position.set(3.2, -2.5, 0.48);
   const cursorMat = tracker.trackMat(
     new THREE.MeshStandardMaterial({
       color: '#ffffff',
-      emissive: '#38bdf8',
-      emissiveIntensity: 0.85,
-      roughness: 0.18,
+      emissive: POLE_COLORS.northBright,
+      emissiveIntensity: 0.9,
+      roughness: 0.16,
       metalness: 0.25,
       transparent: true,
       opacity: 1,
@@ -1306,21 +1417,21 @@ function buildFloatingCommentRig(tracker) {
   );
 
   const arrowShape = new THREE.Shape();
-  arrowShape.moveTo(0, 0.58);
-  arrowShape.lineTo(-0.42, -0.34);
-  arrowShape.lineTo(-0.12, -0.2);
-  arrowShape.lineTo(-0.16, -0.62);
-  arrowShape.lineTo(0.14, -0.62);
-  arrowShape.lineTo(0.16, -0.2);
-  arrowShape.lineTo(0.46, -0.3);
+  arrowShape.moveTo(0, 0.68);
+  arrowShape.lineTo(-0.48, -0.4);
+  arrowShape.lineTo(-0.14, -0.24);
+  arrowShape.lineTo(-0.18, -0.72);
+  arrowShape.lineTo(0.16, -0.72);
+  arrowShape.lineTo(0.18, -0.24);
+  arrowShape.lineTo(0.54, -0.35);
   arrowShape.closePath();
 
   const arrowGeo = tracker.trackGeo(
     new THREE.ExtrudeGeometry(arrowShape, {
-      depth: 0.12,
+      depth: 0.14,
       bevelEnabled: true,
-      bevelThickness: 0.04,
-      bevelSize: 0.04,
+      bevelThickness: 0.045,
+      bevelSize: 0.045,
       bevelSegments: 2,
     })
   );
@@ -1339,14 +1450,14 @@ function buildFloatingCommentRig(tracker) {
     })
   );
   const clickRipple = new THREE.Mesh(
-    tracker.trackGeo(new THREE.RingGeometry(0.45, 0.72, 32)),
+    tracker.trackGeo(new THREE.RingGeometry(0.52, 0.82, 32)),
     clickRippleMat
   );
-  clickRipple.position.set(-0.22, 0.26, -0.04);
+  clickRipple.position.set(-0.26, 0.3, -0.04);
   cursorGroup.add(clickRipple);
 
   const clickRippleOuter = new THREE.Mesh(
-    tracker.trackGeo(new THREE.RingGeometry(0.82, 1.0, 32)),
+    tracker.trackGeo(new THREE.RingGeometry(0.95, 1.15, 32)),
     clickRippleMat
   );
   clickRippleOuter.position.copy(clickRipple.position);
@@ -1370,9 +1481,9 @@ function buildFloatingCommentRig(tracker) {
 
 function buildValueTransferOrbs(tracker) {
   const orbs = [];
-  const coreGeo = tracker.trackGeo(new THREE.OctahedronGeometry(1.35, 1));
-  const gyroGeo = tracker.trackGeo(new THREE.TorusGeometry(2.15, 0.18, 10, 28));
-  const haloGeo = tracker.trackGeo(new THREE.SphereGeometry(3.25, 16, 16));
+  const coreGeo = tracker.trackGeo(new THREE.OctahedronGeometry(0.92, 1));
+  const gyroGeo = tracker.trackGeo(new THREE.TorusGeometry(1.48, 0.14, 10, 28));
+  const haloGeo = tracker.trackGeo(new THREE.SphereGeometry(2.05, 16, 16));
   for (let i = 0; i < 6; i++) {
     const color = i % 2 === 0 ? POLE_COLORS.northGlow : '#34d399';
     const mat = tracker.trackMat(
@@ -1391,7 +1502,7 @@ function buildValueTransferOrbs(tracker) {
     );
     const haloMat = tracker.trackMat(
       new THREE.MeshBasicMaterial({
-        color: POLE_COLORS.northHex,
+        color: POLE_COLORS.northBright,
         transparent: true,
         opacity: 0,
         depthWrite: false,
@@ -1514,7 +1625,7 @@ function buildConstructionProjectSite(groundPos, groundY, tracker) {
   bBack.position.set(0, 1.35, -10.2);
   group.add(bFront, bBack);
 
-  // 2. Central Concrete Elevator Core + Top Penthouse Reveal
+  // 2. Central Concrete Elevator Core + Top Penthouse Reveal + Architectural Spire Beacon
   const core = new THREE.Mesh(
     tracker.trackGeo(new THREE.BoxGeometry(6.6, 23.6, 6.6)),
     concreteMat
@@ -1525,7 +1636,22 @@ function buildConstructionProjectSite(groundPos, groundY, tracker) {
     darkSlabMat
   );
   coreCap.position.set(-1.5, 24.6, 0);
-  group.add(core, coreCap);
+  const coreCrownPlate = new THREE.Mesh(
+    tracker.trackGeo(new THREE.CylinderGeometry(1.4, 1.85, 0.55, 16)),
+    steelMat
+  );
+  coreCrownPlate.position.set(-1.5, 25.3, 0);
+  const coreSpire = new THREE.Mesh(
+    tracker.trackGeo(new THREE.CylinderGeometry(0.14, 0.34, 4.6, 10)),
+    steelMat
+  );
+  coreSpire.position.set(-1.5, 27.8, 0);
+  const coreSpireBeacon = new THREE.Mesh(
+    tracker.trackGeo(new THREE.SphereGeometry(0.36, 12, 12)),
+    beaconMat
+  );
+  coreSpireBeacon.position.set(-1.5, 30.2, 0);
+  group.add(core, coreCap, coreCrownPlate, coreSpire, coreSpireBeacon);
 
   // 3. Multi-Floor Steel & Curtain-Wall Glass Tower
   const floors = [];
@@ -1825,7 +1951,20 @@ function buildProfitChartRig(groundPos, groundY, tracker) {
   shelfRim.position.set(0, -13.26, 1.0);
   group.add(shelfBeam, shelfRim);
 
-  // Beveled Extruded Command Display Frame positioned cleanly behind display plane
+  // Dual pole identity trim plates on left/right shelf ends (North Royal Blue & South Blood Red)
+  const northShelfAccent = new THREE.Mesh(
+    tracker.trackGeo(new THREE.BoxGeometry(4.2, 0.22, 3.18)),
+    tracker.trackMat(new THREE.MeshBasicMaterial({ color: POLE_COLORS.northBright }))
+  );
+  northShelfAccent.position.set(-9.8, -13.22, 1.0);
+  const southShelfAccent = new THREE.Mesh(
+    tracker.trackGeo(new THREE.BoxGeometry(4.2, 0.22, 3.18)),
+    tracker.trackMat(new THREE.MeshBasicMaterial({ color: POLE_COLORS.southBright }))
+  );
+  southShelfAccent.position.set(9.8, -13.22, 1.0);
+  group.add(northShelfAccent, southShelfAccent);
+
+  // Beveled Extruded Command Display Frame + Brushed Chrome Corner Brackets
   const bezelShape = createRoundedPanelShape(28.0, 17.6, 1.15);
   const bezelGeo = tracker.trackGeo(
     new THREE.ExtrudeGeometry(bezelShape, {
@@ -1841,7 +1980,22 @@ function buildProfitChartRig(groundPos, groundY, tracker) {
   backSlab.position.z = -0.56;
   group.add(backSlab);
 
-  const texPair = createCanvasTexturePair(2048, 1280, tracker);
+  const chartBracketX = tracker.trackGeo(new THREE.BoxGeometry(2.6, 0.28, 0.65));
+  const chartBracketY = tracker.trackGeo(new THREE.BoxGeometry(0.28, 2.2, 0.65));
+  for (const [sx, sy] of [
+    [-1, 1],
+    [1, 1],
+    [-1, -1],
+    [1, -1],
+  ]) {
+    const cx = new THREE.Mesh(chartBracketX, chromeMat);
+    cx.position.set(sx * 12.8, sy * 8.92, -0.25);
+    const cy = new THREE.Mesh(chartBracketY, chromeMat);
+    cy.position.set(sx * 14.1, sy * 7.82, -0.25);
+    group.add(cx, cy);
+  }
+
+  const texPair = createCanvasTexturePair(2560, 1600, tracker);
   const panelMat = tracker.trackMat(
     new THREE.MeshBasicMaterial({
       map: texPair.texture,
@@ -2065,16 +2219,16 @@ export function createBudgetCommentaryFilmElement(manifest) {
         _camRight.crossVectors(_camForward, _worldUp).normalize();
         _camUp.crossVectors(_camRight, _camForward).normalize();
 
-        // Landscape: side-by-side left of monument; Portrait (9:16): centered in lower third below monument
-        const distLand = lerp(28.0, 24.4, state.commentCard.slideProgress);
-        const sideLand = lerp(-8.4, -7.2, state.commentCard.slideProgress);
-        const vertLand = lerp(-3.0, -1.8, state.commentCard.slideProgress);
-        const scaleLand = 0.62 + 0.25 * state.commentCard.slideProgress;
+        // Landscape: side-by-side left of monument; Portrait (9:16): large 1.6:1 centered in lower half (~86% width)
+        const distLand = lerp(29.5, 25.8, state.commentCard.slideProgress);
+        const sideLand = lerp(-8.6, -7.4, state.commentCard.slideProgress);
+        const vertLand = lerp(-2.6, -1.5, state.commentCard.slideProgress);
+        const scaleLand = 0.58 + 0.22 * state.commentCard.slideProgress;
 
-        const distPort = lerp(28.5, 24.5, state.commentCard.slideProgress);
+        const distPort = lerp(23.0, 19.8, state.commentCard.slideProgress);
         const sidePort = 0;
-        const vertPort = lerp(-7.8, -5.8, state.commentCard.slideProgress);
-        const scalePort = 0.78 + 0.14 * state.commentCard.slideProgress;
+        const vertPort = lerp(-7.2, -4.7, state.commentCard.slideProgress);
+        const scalePort = 0.76 + 0.12 * state.commentCard.slideProgress;
 
         const dist = lerp(distLand, distPort, pf);
         const sideOffset = lerp(sideLand, sidePort, pf);
@@ -2089,19 +2243,19 @@ export function createBudgetCommentaryFilmElement(manifest) {
 
         commentRig.group.lookAt(_camPosVec);
         commentRig.group.rotateY(lerp(0.16, 0.0, pf));
-        commentRig.group.rotateX(lerp(0.05, -0.04, pf));
+        commentRig.group.rotateX(lerp(0.05, 0.04, pf));
         commentRig.group.scale.setScalar(s);
 
         commentRig.frameMat.opacity = alpha * 0.96;
-        commentRig.chromeMat.opacity = alpha * 0.92;
+        commentRig.chromeMat.opacity = alpha * 0.94;
         commentRig.cardMat.opacity = alpha;
-        commentRig.rimMat.opacity = alpha * 0.9;
+        commentRig.rimMat.opacity = alpha * 0.92;
 
         const g = state.commentCard.cursorGlide;
-        const cx = lerp(4.2, -1.55, g);
-        const cy = lerp(-2.35, -1.65, g) + Math.sin(g * Math.PI) * 0.45;
-        const clickDip = state.commentCard.clickPulse * 0.18;
-        commentRig.cursorGroup.position.set(cx, cy, 0.48 - clickDip);
+        const cx = lerp(4.2, -0.78, g);
+        const cy = lerp(-3.1, -3.12, g) + Math.sin(g * Math.PI) * 0.55;
+        const clickDip = state.commentCard.clickPulse * 0.2;
+        commentRig.cursorGroup.position.set(cx, cy, 0.5 - clickDip);
         commentRig.cursorMat.opacity = alpha;
         commentRig.clickRippleMat.opacity = alpha * state.commentCard.clickPulse * 0.88;
         commentRig.clickRipple.scale.setScalar(1 + state.commentCard.clickPulse * 2.1);
@@ -2118,7 +2272,8 @@ export function createBudgetCommentaryFilmElement(manifest) {
       if (orbsActive) {
         _arcStart
           .copy(commentRig.group.position)
-          .addScaledVector(_camUp, 2.4)
+          .addScaledVector(_camForward, 3.6)
+          .addScaledVector(_camUp, 2.2)
           .addScaledVector(_camRight, lerp(1.5, 0.0, pf));
         _arcEnd.set(NORTH_PLAZA.x + 15.2, northRig.groundY + 19, NORTH_PLAZA.z);
         _arcCtrl
@@ -2144,7 +2299,7 @@ export function createBudgetCommentaryFilmElement(manifest) {
           const fade = Math.sin(localU * Math.PI);
           orb.mat.opacity = fade * 0.98;
           orb.ringMat.opacity = fade * 0.92;
-          orb.haloMat.opacity = fade * 0.5;
+          orb.haloMat.opacity = fade * 0.45;
         }
       }
     }
@@ -2177,14 +2332,14 @@ export function createBudgetCommentaryFilmElement(manifest) {
       if (profitChartRig.group.visible) {
         const cx = lerp(CHART_SITE_LANDSCAPE.x, CHART_SITE_PORTRAIT.x, pf);
         const cz = lerp(CHART_SITE_LANDSCAPE.z, CHART_SITE_PORTRAIT.z, pf);
-        const cy = profitChartRig.groundY + lerp(15.6, 8.8, pf);
+        const cy = profitChartRig.groundY + lerp(15.6, 10.2, pf);
         profitChartRig.group.position.set(cx, cy, cz);
 
         profitChartRig.panelMat.opacity = ca;
         profitChartRig.frameMat.opacity = ca * 0.96;
         profitChartRig.chromeMat.opacity = ca * 0.92;
         profitChartRig.glowTrimMat.opacity = ca * 0.88;
-        const baseScale = lerp(1.0, 0.61, pf);
+        const baseScale = lerp(1.0, 0.74, pf);
         const scale = baseScale * (0.84 + 0.16 * ca);
         profitChartRig.group.scale.setScalar(scale);
 
