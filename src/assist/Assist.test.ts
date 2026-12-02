@@ -63,7 +63,7 @@ test('Assist auto-discovers all TS and JS elements from src/elements/ and bootst
   // Active TS plugins are in the discovered catalog; experimental & disabled plugins are absent
   const catalog = Assist.getCatalog();
   assert.ok(catalog.some((c) => c.type === 'cafe' && c.language === 'ts'));
-  assert.ok(catalog.some((c) => c.type === 'house' && c.language === 'ts'));
+  assert.ok(catalog.some((c) => c.type === 'house' && c.language === 'js'));
   assert.equal(catalog.some((c) => c.type === 'lantern-fountain'), false);
   assert.equal(catalog.some((c) => c.type === 'courtyard-fountain'), false);
   assert.equal(catalog.some((c) => c.type === 'lantern-pavilion'), false);

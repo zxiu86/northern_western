@@ -97,12 +97,14 @@ function buildContinuousBridgeStrip(
   for (let i = 0; i < steps; i++) {
     const b = i * 4;
     const n = (i + 1) * 4;
-    // Left wall (0-1)
-    indices.push(b, b + 1, n, b + 1, n + 1, n);
-    // Top face (1-2) facing +Y
-    indices.push(b + 1, b + 2, n + 1, b + 2, n + 2, n + 1);
-    // Right wall (2-3)
-    indices.push(b + 2, b + 3, n + 2, b + 3, n + 3, n + 2);
+    // Left wall (0-1) outward -X
+    indices.push(b, n, b + 1, n, n + 1, b + 1);
+    // Top face (1-2) outward +Y
+    indices.push(b + 1, n + 1, b + 2, n + 1, n + 2, b + 2);
+    // Right wall (2-3) outward +X
+    indices.push(b + 2, n + 2, b + 3, n + 2, n + 3, b + 3);
+    // Bottom face (3-0) outward -Y (closed soffit so under-bridge views never see backfaces)
+    indices.push(b, b + 3, n, b + 3, n + 3, n);
   }
 
   const geo = new THREE.BufferGeometry();
@@ -140,7 +142,6 @@ export function createMainCentralBridgeElement(manifest: ElementManifest): Eleme
           roughness: 0.84,
           metalness: 0.03,
           envMapIntensity: 0.22,
-          side: THREE.DoubleSide,
         })
       );
       const concreteMat = tracker.trackMat(
@@ -149,7 +150,6 @@ export function createMainCentralBridgeElement(manifest: ElementManifest): Eleme
           roughness: 0.88,
           metalness: 0.03,
           envMapIntensity: 0.2,
-          side: THREE.DoubleSide,
         })
       );
       // Pylon - lighter, smoother, more premium concrete
@@ -173,7 +173,6 @@ export function createMainCentralBridgeElement(manifest: ElementManifest): Eleme
           color: ctx.settings.accentColor || '#2f3d4c',
           roughness: 0.42,
           metalness: 0.7,
-          side: THREE.DoubleSide,
         })
       );
       const polishedSteelMat = tracker.trackMat(
@@ -217,22 +216,49 @@ export function createMainCentralBridgeElement(manifest: ElementManifest): Eleme
       // Level flat horizontal bridge profile at y = 0.24 (no center arch hump or slope)
       const deckYAt = (_z: number) => 0.24;
 
-      // 1. Continuous 4-lane asphalt ribbon
+      // 1. Continuous 4-lane asphalt wearing course + solid concrete structural soffit beneath
       const steps = 24;
       const roadGeo = tracker.trackGeo(
-        buildContinuousBridgeStrip(0, roadwayW, 0.75, -len / 2 - 0.15, len / 2 + 0.15, steps, deckYAt, 0.08)
+        buildContinuousBridgeStrip(0, roadwayW, 0.22, -len / 2 - 0.15, len / 2 + 0.15, steps, deckYAt, 0.08)
       );
       const roadMesh = new THREE.Mesh(roadGeo, deckMat);
       roadMesh.castShadow = true;
       roadMesh.receiveShadow = true;
       bridgeGroup.add(roadMesh);
 
-      // Central spine under deck
+      const soffitGeo = tracker.trackGeo(
+        buildContinuousBridgeStrip(
+          0,
+          roadwayW + 0.06,
+          0.56,
+          -len / 2 - 0.15,
+          len / 2 + 0.15,
+          steps,
+          (z) => deckYAt(z) - 0.2,
+          0.08
+        )
+      );
+      const soffitMesh = new THREE.Mesh(soffitGeo, concreteMat);
+      soffitMesh.castShadow = true;
+      soffitMesh.receiveShadow = true;
+      bridgeGroup.add(soffitMesh);
+
+      // Central steel box spine tucked cleanly flush beneath concrete soffit
       const spineGeo = tracker.trackGeo(
-        buildContinuousBridgeStrip(0, 1.4, 0.55, -len / 2, len / 2, steps, (z) => deckYAt(z) - 0.95, 0.08)
+        buildContinuousBridgeStrip(0, 1.5, 0.36, -len / 2, len / 2, steps, (z) => deckYAt(z) - 0.74, 0.08)
       );
       const spineMesh = new THREE.Mesh(spineGeo, steelMat);
       bridgeGroup.add(spineMesh);
+
+      // Transverse concrete cross-girders beneath deck soffit for authentic bridge underside depth
+      const crossGirderGeo = tracker.trackGeo(new THREE.BoxGeometry(roadwayW - 0.6, 0.24, 0.46));
+      for (let gz = -len / 2 + 8; gz <= len / 2 - 8; gz += 9) {
+        const cg = new THREE.Mesh(crossGirderGeo, concreteMat);
+        cg.position.set(0, deckYAt(gz) - 0.84, gz);
+        cg.castShadow = true;
+        cg.receiveShadow = true;
+        bridgeGroup.add(cg);
+      }
 
       const medianGeo = tracker.trackGeo(
         buildContinuousBridgeStrip(

@@ -65,6 +65,7 @@ export class CameraController {
     this.onCinematicInterrupt = onUserInterrupt;
     this.controls.enableDamping = false;
     this.controls.minDistance = 1.2;
+    this.controls.minPolarAngle = 0.001;
     this.controls.maxPolarAngle = Math.PI - 0.05;
     this.notifyCinematicListeners();
     return true;
@@ -76,7 +77,12 @@ export class CameraController {
     this.onCinematicInterrupt = undefined;
     this.controls.enableDamping = !this.isSoftwareGl;
     this.controls.minDistance = 12;
+    this.controls.minPolarAngle = 0.14;
     this.controls.maxPolarAngle = Math.PI / 2 - 0.08;
+    if (Math.abs(this.camera.near - 1.0) > 0.01) {
+      this.camera.near = 1.0;
+      this.camera.updateProjectionMatrix();
+    }
 
     if (restorePose) {
       _desiredPos.set(restorePose.position.x, restorePose.position.y, restorePose.position.z);
@@ -92,8 +98,17 @@ export class CameraController {
     if (this.cinematicOwnerId !== ownerId) return false;
     this.camera.position.set(pose.position.x, pose.position.y, pose.position.z);
     this.controls.target.set(pose.target.x, pose.target.y, pose.target.z);
-    if (typeof pose.fov === 'number' && Math.abs(this.camera.fov - pose.fov) > 0.02) {
+    const desiredNear = pose.position.y < 1.5 ? 0.35 : 1.0;
+    const fovChanged =
+      typeof pose.fov === 'number' && Math.abs(this.camera.fov - pose.fov) > 0.02;
+    const nearChanged = Math.abs(this.camera.near - desiredNear) > 0.01;
+    if (fovChanged && typeof pose.fov === 'number') {
       this.camera.fov = THREE.MathUtils.clamp(pose.fov, 28, 72);
+    }
+    if (nearChanged) {
+      this.camera.near = desiredNear;
+    }
+    if (fovChanged || nearChanged) {
       this.camera.updateProjectionMatrix();
     }
     this.controls.enableDamping = false;
@@ -143,7 +158,12 @@ export class CameraController {
     this.onCinematicInterrupt = undefined;
     this.controls.enableDamping = !this.isSoftwareGl;
     this.controls.minDistance = 12;
+    this.controls.minPolarAngle = 0.14;
     this.controls.maxPolarAngle = Math.PI / 2 - 0.08;
+    if (Math.abs(this.camera.near - 1.0) > 0.01) {
+      this.camera.near = 1.0;
+      this.camera.updateProjectionMatrix();
+    }
     cb?.();
     this.notifyCinematicListeners();
   }

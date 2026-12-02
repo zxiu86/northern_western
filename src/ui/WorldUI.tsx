@@ -262,6 +262,16 @@ export const WorldUI: React.FC<WorldUIProps> = ({
     [snapshot.elements, selectedElementId]
   );
 
+  const twinPoleElement = useMemo(
+    () => snapshot.elements.find((e) => e.active && e.type === 'twin-pole-opening') || null,
+    [snapshot.elements]
+  );
+  const twinPolePlaying =
+    Boolean(twinPoleElement) &&
+    livePlayer.active &&
+    livePlayer.targetId === twinPoleElement?.id &&
+    livePlayer.playing;
+
   const filteredNeighborhoods = useMemo(() => {
     if (exploreRegion === 'all') return snapshot.geography.neighborhoods;
     return snapshot.geography.neighborhoods.filter((n) => n.region === exploreRegion);
@@ -287,6 +297,36 @@ export const WorldUI: React.FC<WorldUIProps> = ({
         </div>
 
         <div className="pointer-events-auto flex items-center gap-2">
+          {twinPoleElement && (
+            <button
+              type="button"
+              data-testid="twin-pole-intro-toggle"
+              onClick={() => {
+                if (livePlayer.active && livePlayer.targetId === twinPoleElement.id) {
+                  onToggleLivePlayPause();
+                } else {
+                  openLivePlayerForElement(twinPoleElement);
+                }
+              }}
+              aria-pressed={twinPolePlaying}
+              aria-label={twinPolePlaying ? 'Pause Twin-Pole opening film' : 'Play Twin-Pole opening film'}
+              className={`h-10 px-3 rounded-xl border text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shadow-lg transition-colors ${
+                twinPolePlaying
+                  ? 'bg-sky-500 hover:bg-sky-400 border-sky-400 text-slate-950 font-semibold'
+                  : 'bg-slate-900/95 hover:bg-slate-800 border-sky-700/60 text-sky-200'
+              }`}
+            >
+              {twinPolePlaying ? (
+                <PauseCircle className="w-4 h-4" />
+              ) : (
+                <Play className="w-4 h-4 text-sky-400" />
+              )}
+              <span className="hidden sm:inline" dir="rtl">
+                {twinPolePlaying ? 'إيقاف الافتتاح' : 'افتتاح القطبين'}
+              </span>
+            </button>
+          )}
+
           {hasCameraDirector && (
             <button
               type="button"

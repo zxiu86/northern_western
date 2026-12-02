@@ -85,9 +85,10 @@ function buildContinuousStrip(
   for (let i = 0; i < steps; i++) {
     const b = i * 4;
     const n = (i + 1) * 4;
-    indices.push(b, b + 1, n, b + 1, n + 1, n);
-    indices.push(b + 1, b + 2, n + 1, b + 2, n + 2, n + 1);
-    indices.push(b + 2, b + 3, n + 2, b + 3, n + 3, n + 2);
+    indices.push(b, n, b + 1, n, n + 1, b + 1);
+    indices.push(b + 1, n + 1, b + 2, n + 1, n + 2, b + 2);
+    indices.push(b + 2, n + 2, b + 3, n + 2, n + 3, b + 3);
+    indices.push(b, b + 3, n, b + 3, n + 3, n);
   }
 
   const geo = new THREE.BufferGeometry();
@@ -121,7 +122,6 @@ export function createEastSecondaryBridgeElement(manifest: ElementManifest): Ele
           map: roadTex,
           roughness: 0.86,
           envMapIntensity: 0.22,
-          side: THREE.DoubleSide,
         })
       );
       const stoneMat = tracker.trackMat(
@@ -129,7 +129,6 @@ export function createEastSecondaryBridgeElement(manifest: ElementManifest): Ele
           color: ctx.settings.color || '#959d93',
           roughness: 0.88,
           envMapIntensity: 0.2,
-          side: THREE.DoubleSide,
         })
       );
       const girderMat = tracker.trackMat(
@@ -137,7 +136,6 @@ export function createEastSecondaryBridgeElement(manifest: ElementManifest): Ele
           color: ctx.settings.accentColor || '#475569',
           roughness: 0.45,
           metalness: 0.65,
-          side: THREE.DoubleSide,
         })
       );
       lampMat = tracker.trackMat(
@@ -163,12 +161,29 @@ export function createEastSecondaryBridgeElement(manifest: ElementManifest): Ele
 
       const steps = 22;
       const roadGeo = tracker.trackGeo(
-        buildContinuousStrip(0, roadW, 0.62, -len / 2 - 0.12, len / 2 + 0.12, steps, deckYAt, 0.08)
+        buildContinuousStrip(0, roadW, 0.2, -len / 2 - 0.12, len / 2 + 0.12, steps, deckYAt, 0.08)
       );
       const roadMesh = new THREE.Mesh(roadGeo, deckMat);
       roadMesh.castShadow = true;
       roadMesh.receiveShadow = true;
       bridgeGroup.add(roadMesh);
+
+      const soffitGeo = tracker.trackGeo(
+        buildContinuousStrip(
+          0,
+          roadW + 0.06,
+          0.46,
+          -len / 2 - 0.12,
+          len / 2 + 0.12,
+          steps,
+          (z) => deckYAt(z) - 0.18,
+          0.08
+        )
+      );
+      const soffitMesh = new THREE.Mesh(soffitGeo, stoneMat);
+      soffitMesh.castShadow = true;
+      soffitMesh.receiveShadow = true;
+      bridgeGroup.add(soffitMesh);
 
       for (const side of [-1, 1] as const) {
         const walkGeo = tracker.trackGeo(

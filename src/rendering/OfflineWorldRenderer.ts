@@ -1086,7 +1086,8 @@ export async function renderAnimationJob(
     const isCustomDirector =
       settings.isCameraDirector &&
       targetSummary.type !== 'cinematic-camera' &&
-      targetSummary.type !== 'night-battle-cinematic';
+      targetSummary.type !== 'night-battle-cinematic' &&
+      targetSummary.type !== 'twin-pole-opening';
     if (isCustomDirector) {
       const targetManifest = manifests.find((m) => m.id === settings.targetId);
       if (targetManifest) {

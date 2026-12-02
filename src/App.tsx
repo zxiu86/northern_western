@@ -87,7 +87,7 @@ export default function App() {
   );
   const [previewTemplateName, setPreviewTemplateName] = useState<string | null>(null);
   const [showBridgeZones, setShowBridgeZones] = useState(false);
-  const [cinematicActive, setCinematicActive] = useState(false);
+  const [cinematicOwnerId, setCinematicOwnerId] = useState<string | null>(null);
   const [renderJobs, setRenderJobs] = useState<RenderJob[]>([]);
   const [systemCapabilities, setSystemCapabilities] =
     useState<RenderSystemCapabilities | null>(null);
@@ -234,15 +234,15 @@ export default function App() {
         maxTextureSize: worldScene.maxTextureSize,
         antialiasActive: worldScene.antialiasActive,
       }));
-      setCinematicActive(Boolean(worldScene.cameraController.getActiveCinematicOwner()));
+      setCinematicOwnerId(worldScene.cameraController.getActiveCinematicOwner());
       setSystemCapabilities(
         detectSystemCapabilities(worldScene.renderer, worldScene.isSoftwareGl)
       );
       queue.setExecutor((settings, controls, onProgress) =>
         renderAnimationJob(worldScene, settings, controls, onProgress)
       );
-      unsubCinematic = worldScene.cameraController.subscribeCinematicState((active) => {
-        setCinematicActive(active);
+      unsubCinematic = worldScene.cameraController.subscribeCinematicState((_active, ownerId) => {
+        setCinematicOwnerId(ownerId);
       });
     }
 
@@ -295,9 +295,10 @@ export default function App() {
   const isNight = worldConfig.lighting.nightEmissiveFactor >= 0.5;
   const shadowsEnabled = !metrics.isSoftwareGl && worldConfig.lighting.shadowsEnabled;
 
-  const directorElement = snapshot.elements.find(
-    (e) => e.active && e.interaction?.isCameraDirector
-  );
+  const directorElement =
+    snapshot.elements.find((e) => e.active && e.type === 'cinematic-camera') ??
+    snapshot.elements.find((e) => e.active && e.interaction?.isCameraDirector);
+  const cinematicActive = Boolean(cinematicOwnerId && cinematicOwnerId === directorElement?.id);
 
   const clearPreviewState = useCallback(() => {
     previewBackupRef.current = null;
@@ -424,7 +425,9 @@ export default function App() {
   }, []);
 
   const handleToggleCinematicTour = useCallback(() => {
-    const director = snapshot.elements.find((e) => e.active && e.interaction?.isCameraDirector);
+    const director =
+      snapshot.elements.find((e) => e.active && e.type === 'cinematic-camera') ??
+      snapshot.elements.find((e) => e.active && e.interaction?.isCameraDirector);
     if (!director) return;
     WorldAPI.interact(director.id, 'toggle');
   }, [snapshot.elements]);
