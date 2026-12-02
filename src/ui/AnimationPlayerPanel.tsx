@@ -42,6 +42,8 @@ interface AnimationPlayerPanelProps {
   onToggleLoop: (loop: boolean) => void;
   onChangeCameraMode: (mode: LivePlayerCameraMode) => void;
   onChangeLightingMode: (mode: LivePlayerLightingMode) => void;
+  viewportFrame?: 'auto' | '9:16' | '16:9';
+  onChangeViewportFrame?: (frame: 'auto' | '9:16' | '16:9') => void;
   onOpenExportForTarget: (elementId: string) => void;
 }
 
@@ -58,6 +60,8 @@ export const AnimationPlayerPanel: React.FC<AnimationPlayerPanelProps> = ({
   onToggleLoop,
   onChangeCameraMode,
   onChangeLightingMode,
+  viewportFrame = 'auto',
+  onChangeViewportFrame,
   onOpenExportForTarget,
 }) => {
   const catalog = useMemo(() => buildAnimationCatalog(elements, groups), [elements, groups]);
@@ -289,34 +293,50 @@ export const AnimationPlayerPanel: React.FC<AnimationPlayerPanelProps> = ({
           </span>
         </div>
 
-        <div className="grid grid-cols-2 gap-2">
+        <div className="grid grid-cols-3 gap-2">
           <label className="flex flex-col gap-1">
-            <span className="text-[11px] text-slate-400">Playback Speed</span>
+            <span className="text-[11px] text-slate-400">Speed</span>
             <select
               data-testid="player-speed-select"
               value={String(playerState.speed)}
               onChange={(e) => onChangeSpeed(Number(e.target.value))}
-              className="h-9 px-2.5 rounded-md bg-slate-900 border border-slate-700 text-xs font-mono-tabular text-slate-100 focus:outline-none focus:border-amber-500"
+              className="h-9 px-2 rounded-md bg-slate-900 border border-slate-700 text-xs font-mono-tabular text-slate-100 focus:outline-none focus:border-amber-500"
             >
               {LIVE_PLAYER_SPEED_OPTIONS.map((spd) => (
                 <option key={spd} value={String(spd)}>
-                  {spd}× Speed
+                  {spd}×
                 </option>
               ))}
             </select>
           </label>
 
           <label className="flex flex-col gap-1">
-            <span className="text-[11px] text-slate-400">Lighting Preview</span>
+            <span className="text-[11px] text-slate-400">Lighting</span>
             <select
               data-testid="player-lighting-select"
               value={playerState.lightingMode}
               onChange={(e) => onChangeLightingMode(e.target.value as LivePlayerLightingMode)}
-              className="h-9 px-2.5 rounded-md bg-slate-900 border border-slate-700 text-xs text-slate-100 focus:outline-none focus:border-amber-500"
+              className="h-9 px-2 rounded-md bg-slate-900 border border-slate-700 text-xs text-slate-100 focus:outline-none focus:border-amber-500"
             >
               <option value="live">Match Live</option>
               <option value="daylight">Daylight</option>
               <option value="night">Night</option>
+            </select>
+          </label>
+
+          <label className="flex flex-col gap-1">
+            <span className="text-[11px] text-slate-400">Screen Frame</span>
+            <select
+              data-testid="player-viewport-frame-select"
+              value={viewportFrame}
+              onChange={(e) =>
+                onChangeViewportFrame?.(e.target.value as 'auto' | '9:16' | '16:9')
+              }
+              className="h-9 px-2 rounded-md bg-slate-900 border border-slate-700 text-xs text-slate-100 focus:outline-none focus:border-amber-500"
+            >
+              <option value="auto">Auto Full</option>
+              <option value="9:16">9:16 Vertical</option>
+              <option value="16:9">16:9 Wide</option>
             </select>
           </label>
         </div>

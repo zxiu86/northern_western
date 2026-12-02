@@ -31,9 +31,11 @@ export const RESOLUTION_PRESETS: Record<
 
 export const ASPECT_RATIOS: Record<AspectRatioPreset, { label: string; ratio: number | null }> = {
   '16:9': { label: '16:9 Widescreen', ratio: 16 / 9 },
+  '9:16': { label: '9:16 Vertical (Shorts / Reels)', ratio: 9 / 16 },
+  '4:5': { label: '4:5 Portrait Feed', ratio: 4 / 5 },
+  '1:1': { label: '1:1 Square', ratio: 1 },
   '21:9': { label: '21:9 CinemaScope', ratio: 21 / 9 },
   '4:3': { label: '4:3 Classic', ratio: 4 / 3 },
-  '1:1': { label: '1:1 Square', ratio: 1 },
   custom: { label: 'Custom Ratio', ratio: null },
 };
 
@@ -114,6 +116,9 @@ export function resolveRenderDimensions(
     if (aspectRatio === '16:9') {
       width = base.width;
       height = base.height;
+    } else if (targetRatio < 1) {
+      width = base.height;
+      height = Math.round(width / targetRatio);
     } else {
       height = base.height;
       width = Math.round(height * targetRatio);

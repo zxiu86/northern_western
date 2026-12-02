@@ -17,6 +17,7 @@ import {
   Settings,
   ShieldAlert,
   Sliders,
+  Smartphone,
   Sun,
   Trash2,
   X,
@@ -46,6 +47,7 @@ import {
   LivePlayerTargetKind,
 } from '../elements/shared/LiveAnimationPlayer';
 import {
+  AspectRatioPreset,
   RenderJob,
   RenderSettings,
   RenderSystemCapabilities,
@@ -153,6 +155,8 @@ interface WorldUIProps {
   onToggleLiveLoop: (loop: boolean) => void;
   onChangeLiveCameraMode: (mode: LivePlayerCameraMode) => void;
   onChangeLiveLightingMode: (mode: LivePlayerLightingMode) => void;
+  viewportFrame?: 'auto' | '9:16' | '16:9';
+  onChangeViewportFrame?: (frame: 'auto' | '9:16' | '16:9') => void;
   onOpenAdmin?: () => void;
 }
 
@@ -224,15 +228,21 @@ export const WorldUI: React.FC<WorldUIProps> = ({
   onToggleLiveLoop,
   onChangeLiveCameraMode,
   onChangeLiveLightingMode,
+  viewportFrame = 'auto',
+  onChangeViewportFrame,
   onOpenAdmin,
 }) => {
   const [dockOpen, setDockOpen] = useState(true);
   const [activeTab, setActiveTab] = useState<DockTab>('explore');
   const [exploreRegion, setExploreRegion] = useState<'all' | RegionId>('all');
   const [preselectedRenderId, setPreselectedRenderId] = useState<string | null>(null);
+  const [preselectedAspectRatio, setPreselectedAspectRatio] = useState<AspectRatioPreset | null>(null);
 
   const openRenderForElement = (el: ElementSummary) => {
     setPreselectedRenderId(el.id);
+    if (viewportFrame === '9:16') {
+      setPreselectedAspectRatio('9:16');
+    }
     setActiveTab('render');
     setDockOpen(true);
   };
@@ -298,9 +308,9 @@ export const WorldUI: React.FC<WorldUIProps> = ({
   return (
     <div className="pointer-events-none fixed inset-0 z-10 flex flex-col justify-between p-3 sm:p-4">
       {/* Top Bar: Minimal header leaving center viewport 100% open */}
-      <header className="flex items-center justify-between gap-4">
-        <div className="pointer-events-auto flex items-center gap-4 px-3.5 py-2 rounded-xl bg-slate-900/95 border border-slate-700/80 shadow-lg min-w-0">
-          <h1 className="font-display text-sm sm:text-base font-semibold tracking-tight text-slate-50 whitespace-nowrap truncate max-w-[175px] sm:max-w-none">
+      <header className="flex items-center justify-between gap-1.5 sm:gap-4 min-w-0">
+        <div className="pointer-events-auto flex items-center gap-2 sm:gap-3 px-2 sm:px-3.5 py-1.5 sm:py-2 rounded-xl bg-slate-900/95 border border-slate-700/80 shadow-lg shrink-0">
+          <h1 className="font-display text-[11px] sm:text-base font-semibold tracking-tight text-slate-50 whitespace-nowrap truncate max-w-[82px] sm:max-w-none">
             Twin-Bank World Engine
           </h1>
           <div className="hidden sm:flex items-center gap-2 text-xs text-slate-400 font-mono-tabular whitespace-nowrap">
@@ -312,7 +322,7 @@ export const WorldUI: React.FC<WorldUIProps> = ({
           </div>
         </div>
 
-        <div className="pointer-events-auto flex items-center gap-2">
+        <div className="pointer-events-auto flex items-center gap-1 sm:gap-2 shrink-0">
           {twinPoleElement && (
             <button
               type="button"
@@ -326,16 +336,16 @@ export const WorldUI: React.FC<WorldUIProps> = ({
               }}
               aria-pressed={twinPolePlaying}
               aria-label={twinPolePlaying ? 'Pause Twin-Pole opening film' : 'Play Twin-Pole opening film'}
-              className={`h-10 px-3 rounded-xl border text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shadow-lg transition-colors ${
+              className={`h-8 w-8 sm:h-10 sm:w-auto px-0 sm:px-3 justify-center rounded-xl border text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shadow-lg transition-colors ${
                 twinPolePlaying
                   ? 'bg-sky-500 hover:bg-sky-400 border-sky-400 text-slate-950 font-semibold'
                   : 'bg-slate-900/95 hover:bg-slate-800 border-sky-700/60 text-sky-200'
               }`}
             >
               {twinPolePlaying ? (
-                <PauseCircle className="w-4 h-4" />
+                <PauseCircle className="w-4 h-4 shrink-0" />
               ) : (
-                <Play className="w-4 h-4 text-sky-400" />
+                <Play className="w-4 h-4 text-sky-400 shrink-0" />
               )}
               <span className="hidden sm:inline" dir="rtl">
                 {twinPolePlaying ? 'إيقاف الافتتاح' : 'افتتاح القطبين'}
@@ -350,16 +360,16 @@ export const WorldUI: React.FC<WorldUIProps> = ({
               onClick={onToggleCinematicTour}
               aria-pressed={cinematicActive}
               aria-label={cinematicActive ? 'Pause cinematic world tour' : 'Start cinematic world tour'}
-              className={`h-10 px-3 rounded-xl border text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shadow-lg transition-colors ${
+              className={`h-8 w-8 sm:h-10 sm:w-auto px-0 sm:px-3 justify-center rounded-xl border text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shadow-lg transition-colors ${
                 cinematicActive
                   ? 'bg-amber-500 hover:bg-amber-400 border-amber-400 text-slate-950 font-semibold'
                   : 'bg-slate-900/95 hover:bg-slate-800 border-slate-700/80 text-slate-100'
               }`}
             >
               {cinematicActive ? (
-                <PauseCircle className="w-4 h-4" />
+                <PauseCircle className="w-4 h-4 shrink-0" />
               ) : (
-                <Film className="w-4 h-4 text-amber-400" />
+                <Film className="w-4 h-4 text-amber-400 shrink-0" />
               )}
               <span className="hidden sm:inline">
                 {cinematicActive ? 'Pause Tour' : 'Cinema Tour'}
@@ -371,9 +381,9 @@ export const WorldUI: React.FC<WorldUIProps> = ({
             type="button"
             onClick={() => onToggleNight(!isNight)}
             aria-label={isNight ? 'Switch to Daylight mode' : 'Switch to Night mode'}
-            className="h-10 px-3 rounded-xl bg-slate-900/95 hover:bg-slate-800 border border-slate-700/80 text-slate-100 text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shadow-lg transition-colors"
+            className="h-8 w-8 sm:h-10 sm:w-auto px-0 sm:px-3 justify-center rounded-xl bg-slate-900/95 hover:bg-slate-800 border border-slate-700/80 text-slate-100 text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shadow-lg transition-colors"
           >
-            {isNight ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4 text-sky-300" />}
+            {isNight ? <Sun className="w-4 h-4 text-amber-400 shrink-0" /> : <Moon className="w-4 h-4 text-sky-300 shrink-0" />}
             <span className="hidden sm:inline">{isNight ? 'Daylight' : 'Night'}</span>
           </button>
 
@@ -381,9 +391,9 @@ export const WorldUI: React.FC<WorldUIProps> = ({
             type="button"
             onClick={onResetCamera}
             aria-label="Reset camera to full world view"
-            className="h-10 px-3 rounded-xl bg-slate-900/95 hover:bg-slate-800 border border-slate-700/80 text-slate-100 text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shadow-lg transition-colors"
+            className="h-8 w-8 sm:h-10 sm:w-auto px-0 sm:px-3 justify-center rounded-xl bg-slate-900/95 hover:bg-slate-800 border border-slate-700/80 text-slate-100 text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shadow-lg transition-colors"
           >
-            <RotateCcw className="w-4 h-4 text-slate-300" />
+            <RotateCcw className="w-4 h-4 text-slate-300 shrink-0" />
             <span className="hidden sm:inline">Reset View</span>
           </button>
 
@@ -393,21 +403,44 @@ export const WorldUI: React.FC<WorldUIProps> = ({
               data-testid="open-admin-page-btn"
               onClick={onOpenAdmin}
               aria-label="Open standalone Admin Console"
-              className="h-10 px-3 rounded-xl bg-amber-500 hover:bg-amber-400 border border-amber-400 text-slate-950 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shadow-lg transition-colors"
+              className="h-8 w-8 sm:h-10 sm:w-auto px-0 sm:px-3 justify-center rounded-xl bg-amber-500 hover:bg-amber-400 border border-amber-400 text-slate-950 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shadow-lg transition-colors"
             >
-              <LayoutDashboard className="w-4 h-4" />
+              <LayoutDashboard className="w-4 h-4 shrink-0" />
               <span className="hidden sm:inline">صفحة الإدارة · Admin</span>
+            </button>
+          )}
+
+          {onChangeViewportFrame && (
+            <button
+              type="button"
+              data-testid="viewport-frame-toggle"
+              onClick={() =>
+                onChangeViewportFrame(viewportFrame === '9:16' ? 'auto' : '9:16')
+              }
+              aria-pressed={viewportFrame === '9:16'}
+              aria-label="Toggle 9:16 vertical short-form frame preview"
+              className={`h-8 w-8 sm:h-10 sm:w-auto px-0 sm:px-3 justify-center rounded-xl border text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shadow-lg transition-colors ${
+                viewportFrame === '9:16'
+                  ? 'bg-emerald-500 hover:bg-emerald-400 border-emerald-400 text-slate-950 font-semibold'
+                  : 'bg-slate-900/95 hover:bg-slate-800 border-slate-700/80 text-slate-100'
+              }`}
+            >
+              <Smartphone className={`w-4 h-4 shrink-0 ${viewportFrame === '9:16' ? 'text-slate-950' : 'text-emerald-400'}`} />
+              <span className="hidden sm:inline">
+                {viewportFrame === '9:16' ? '9:16 Vertical' : '9:16 Shorts'}
+              </span>
             </button>
           )}
 
           <button
             type="button"
+            data-testid="dock-toggle-btn"
             onClick={() => setDockOpen((v) => !v)}
             aria-expanded={dockOpen}
             aria-label={dockOpen ? 'Hide control dock' : 'Show control dock'}
-            className="h-10 px-3 rounded-xl bg-slate-900/95 hover:bg-slate-800 border border-slate-700/80 text-slate-100 text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shadow-lg transition-colors"
+            className="h-8 w-8 sm:h-10 sm:w-auto px-0 sm:px-3 justify-center rounded-xl bg-slate-900/95 hover:bg-slate-800 border border-slate-700/80 text-slate-100 text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shadow-lg transition-colors"
           >
-            {dockOpen ? <ChevronDown className="w-4 h-4" /> : <ChevronUp className="w-4 h-4" />}
+            {dockOpen ? <ChevronDown className="w-4 h-4 shrink-0" /> : <ChevronUp className="w-4 h-4 shrink-0" />}
             <span className="hidden sm:inline">{dockOpen ? 'Hide Controls' : 'Show Controls'}</span>
           </button>
         </div>
@@ -719,8 +752,13 @@ export const WorldUI: React.FC<WorldUIProps> = ({
                   onToggleLoop={onToggleLiveLoop}
                   onChangeCameraMode={onChangeLiveCameraMode}
                   onChangeLightingMode={onChangeLiveLightingMode}
+                  viewportFrame={viewportFrame}
+                  onChangeViewportFrame={onChangeViewportFrame}
                   onOpenExportForTarget={(elId) => {
                     setPreselectedRenderId(elId);
+                    if (viewportFrame === '9:16') {
+                      setPreselectedAspectRatio('9:16');
+                    }
                     setActiveTab('render');
                   }}
                 />
@@ -734,6 +772,8 @@ export const WorldUI: React.FC<WorldUIProps> = ({
                   systemCapabilities={systemCapabilities}
                   preselectedTargetId={preselectedRenderId}
                   onClearPreselectedTarget={() => setPreselectedRenderId(null)}
+                  preselectedAspectRatio={preselectedAspectRatio}
+                  onClearPreselectedAspectRatio={() => setPreselectedAspectRatio(null)}
                   onEnqueueRender={onEnqueueRender}
                   onPauseJob={onPauseRender}
                   onResumeJob={onResumeRender}

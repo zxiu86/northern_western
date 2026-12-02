@@ -115,11 +115,19 @@ export default function App() {
   const [livePlayer, setLivePlayer] = useState<LiveAnimationPlayerState>(() =>
     createInitialLivePlayerState()
   );
+  const [viewportFrame, setViewportFrame] = useState<'auto' | '9:16' | '16:9'>('auto');
   const [cloudSync, setCloudSync] = useState<CloudSyncState>(() =>
     ResidentCloudStore.getState()
   );
   const livePlayerRef = useRef<LiveAnimationPlayerState>(livePlayer);
   livePlayerRef.current = livePlayer;
+
+  useEffect(() => {
+    const id = window.requestAnimationFrame(() => {
+      sceneRef.current?.resize();
+    });
+    return () => window.cancelAnimationFrame(id);
+  }, [viewportFrame, viewMode]);
 
   const groups = useMemo(() => WorldAPI.listGroups(), [snapshot]);
 
@@ -805,13 +813,22 @@ export default function App() {
         />
       ) : (
         <>
-          {/* Dedicated isolated WebGL canvas container (mounted ONLY in 3D World view) */}
-          <div
-            ref={mountRef}
-            data-testid="world-canvas-container"
-            aria-label="Interactive 3D Twin-Bank World Viewport"
-            className="absolute inset-0 w-full h-full"
-          />
+          {/* Dedicated isolated WebGL canvas stage supporting Full, 9:16 Vertical Shorts, and 16:9 Wide */}
+          <div className="absolute inset-0 flex items-center justify-center bg-slate-950">
+            <div
+              ref={mountRef}
+              data-testid="world-canvas-container"
+              data-viewport-frame={viewportFrame}
+              aria-label="Interactive 3D Twin-Bank World Viewport"
+              className={
+                viewportFrame === '9:16'
+                  ? 'aspect-[9/16] w-[min(100%,calc(100dvh*9/16))] h-[min(100%,calc(100dvw*16/9))] ring-1 ring-slate-700/80 shadow-2xl overflow-hidden'
+                  : viewportFrame === '16:9'
+                    ? 'aspect-video w-[min(100%,calc(100dvh*16/9))] h-[min(100%,calc(100dvw*9/16))] ring-1 ring-slate-700/80 shadow-2xl overflow-hidden'
+                    : 'w-full h-full'
+              }
+            />
+          </div>
 
           {/* Semantic Management HUD */}
           <WorldUI
@@ -882,6 +899,8 @@ export default function App() {
             onToggleLiveLoop={handleToggleLiveLoop}
             onChangeLiveCameraMode={handleChangeLiveCameraMode}
             onChangeLiveLightingMode={handleChangeLiveLightingMode}
+            viewportFrame={viewportFrame}
+            onChangeViewportFrame={setViewportFrame}
             onOpenAdmin={() => setViewMode('admin')}
           />
         </>

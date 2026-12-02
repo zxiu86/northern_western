@@ -162,6 +162,7 @@ export interface CameraPose {
   position: WorldPosition;
   target: WorldPosition;
   fov?: number;
+  aspect?: number;
 }
 
 export interface ElementCameraBridge {
@@ -191,6 +192,7 @@ export interface EnvironmentUpdateState {
   isNight: boolean;
   nightFactor: number;
   cameraDistance?: number;
+  viewportAspect?: number;
 }
 
 export interface ElementContext {

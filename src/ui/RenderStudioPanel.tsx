@@ -50,6 +50,8 @@ interface RenderStudioPanelProps {
   systemCapabilities: RenderSystemCapabilities | null;
   preselectedTargetId: string | null;
   onClearPreselectedTarget: () => void;
+  preselectedAspectRatio?: AspectRatioPreset | null;
+  onClearPreselectedAspectRatio?: () => void;
   onEnqueueRender: (settings: RenderSettings) => void;
   onPauseJob: (jobId: string) => void;
   onResumeJob: (jobId: string) => void;
@@ -81,6 +83,8 @@ export const RenderStudioPanel: React.FC<RenderStudioPanelProps> = ({
   systemCapabilities,
   preselectedTargetId,
   onClearPreselectedTarget,
+  preselectedAspectRatio = null,
+  onClearPreselectedAspectRatio,
   onEnqueueRender,
   onPauseJob,
   onResumeJob,
@@ -149,6 +153,13 @@ export const RenderStudioPanel: React.FC<RenderStudioPanelProps> = ({
       }
     }
   }, [catalog, preselectedTargetId, targetId, filenameDirty, onClearPreselectedTarget]);
+
+  useEffect(() => {
+    if (preselectedAspectRatio && ASPECT_RATIOS[preselectedAspectRatio]) {
+      setAspectRatio(preselectedAspectRatio);
+      onClearPreselectedAspectRatio?.();
+    }
+  }, [preselectedAspectRatio, onClearPreselectedAspectRatio]);
 
   const selectedEntry = useMemo(
     () => catalog.find((c) => c.id === targetId) ?? catalog[0] ?? null,

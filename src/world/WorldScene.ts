@@ -229,6 +229,8 @@ export class WorldScene {
   private readonly frustum = new THREE.Frustum();
   private readonly projScreenMatrix = new THREE.Matrix4();
   private readonly cullSphere = new THREE.Sphere();
+  private resizeObserver: ResizeObserver | null = null;
+  private lastLiveEvalAspect = 0;
 
   constructor(
     private readonly mountContainer: HTMLElement,
@@ -245,8 +247,8 @@ export class WorldScene {
     this.isSoftwareGl = detectSoftwareWebGL();
     this.activeConfig = sanitizeWorldConfig(options?.initialConfig, DEFAULT_WORLD_CONFIG);
 
-    const width = Math.max(mountContainer.clientWidth, 320);
-    const height = Math.max(mountContainer.clientHeight, 240);
+    const width = Math.max(mountContainer.clientWidth, 160);
+    const height = Math.max(mountContainer.clientHeight, 160);
 
     this.renderer = new THREE.WebGLRenderer({
       antialias: !this.isSoftwareGl,
@@ -466,6 +468,12 @@ export class WorldScene {
 
     // Events
     window.addEventListener('resize', this.handleResize);
+    if (typeof ResizeObserver !== 'undefined') {
+      this.resizeObserver = new ResizeObserver(() => {
+        this.handleResize();
+      });
+      this.resizeObserver.observe(mountContainer);
+    }
     this.renderer.domElement.addEventListener('pointerdown', this.handlePointerDown);
     this.renderer.domElement.addEventListener('pointerup', this.handlePointerUp);
     this.renderer.domElement.addEventListener('webglcontextlost', this.handleContextLost);
@@ -675,16 +683,25 @@ export class WorldScene {
     }
   }
 
-  private getEffectiveLiveLighting(): { nightFactor: number; isNight: boolean } {
+  private getEffectiveLiveLighting(): {
+    nightFactor: number;
+    isNight: boolean;
+    viewportAspect: number;
+  } {
+    const viewportAspect = this.camera.aspect || 16 / 9;
     if (this.livePlayer.active) {
       if (this.livePlayer.lightingMode === 'daylight') {
-        return { nightFactor: 0, isNight: false };
+        return { nightFactor: 0, isNight: false, viewportAspect };
       }
       if (this.livePlayer.lightingMode === 'night') {
-        return { nightFactor: 1, isNight: true };
+        return { nightFactor: 1, isNight: true, viewportAspect };
       }
     }
-    return { nightFactor: this.nightFactor, isNight: this.nightFactor > 0.5 };
+    return {
+      nightFactor: this.nightFactor,
+      isNight: this.nightFactor > 0.5,
+      viewportAspect,
+    };
   }
 
   private applyLivePlayerLightingVisuals(mode: LiveAnimationPlayerState['lightingMode'], active: boolean): void {
@@ -1134,6 +1151,8 @@ export class WorldScene {
       const liveTargetId = this.livePlayer.targetId;
       if (this.livePlayer.active && liveTargetId) {
         let shouldEvalLive = false;
+        const aspectChanged =
+          Math.abs(effectiveEnv.viewportAspect - this.lastLiveEvalAspect) > 0.008;
         if (this.livePlayer.playing) {
           const advanced = stepLivePlayback(this.livePlayer, delta);
           const flippedToStopped = !advanced.playing && this.livePlayer.playing;
@@ -1143,10 +1162,21 @@ export class WorldScene {
             this.lastLivePlayerUiSyncMs = now;
             this.onLivePlayerUpdate?.({ ...this.livePlayer });
           }
-        } else if (Math.abs(effectiveEnv.nightFactor - (this.livePlayer.lightingMode === 'night' ? 1 : this.livePlayer.lightingMode === 'daylight' ? 0 : this.nightFactor)) > 0.002) {
+        } else if (
+          aspectChanged ||
+          Math.abs(
+            effectiveEnv.nightFactor -
+              (this.livePlayer.lightingMode === 'night'
+                ? 1
+                : this.livePlayer.lightingMode === 'daylight'
+                  ? 0
+                  : this.nightFactor)
+          ) > 0.002
+        ) {
           shouldEvalLive = true;
         }
         if (shouldEvalLive) {
+          this.lastLiveEvalAspect = effectiveEnv.viewportAspect;
           if (this.livePlayer.targetKind === 'group' && this.livePlayer.groupId) {
             Core.evaluateGroupAt(
               this.livePlayer.groupId,
@@ -1177,8 +1207,8 @@ export class WorldScene {
         const adjustedScale = this.drsGovernor.recordFrame(renderDurationMs, now, isCameraMotion);
         if (adjustedScale !== null && Math.abs(this.renderer.getPixelRatio() - adjustedScale) > 0.02) {
           this.renderer.setPixelRatio(adjustedScale);
-          const cw = Math.max(this.mountContainer.clientWidth, 320);
-          const ch = Math.max(this.mountContainer.clientHeight, 240);
+          const cw = Math.max(this.mountContainer.clientWidth, 160);
+          const ch = Math.max(this.mountContainer.clientHeight, 160);
           this.renderer.setSize(cw, ch, false);
         }
       }
@@ -1239,12 +1269,22 @@ export class WorldScene {
     }
   }
 
+  public resize(): void {
+    this.handleResize();
+  }
+
   private handleResize = (): void => {
-    const w = Math.max(this.mountContainer.clientWidth, 320);
-    const h = Math.max(this.mountContainer.clientHeight, 240);
-    this.camera.aspect = w / h;
-    this.camera.updateProjectionMatrix();
+    const w = Math.max(this.mountContainer.clientWidth, 160);
+    const h = Math.max(this.mountContainer.clientHeight, 160);
+    const nextAspect = w / h;
+    if (Math.abs(this.camera.aspect - nextAspect) > 1e-4) {
+      this.camera.aspect = nextAspect;
+      this.camera.updateProjectionMatrix();
+    }
     this.renderer.setSize(w, h);
+    if (this.livePlayer.active && this.livePlayer.targetId) {
+      this.userCameraDirty = true;
+    }
   };
 
   private handlePointerDown = (e: PointerEvent): void => {
@@ -1291,6 +1331,8 @@ export class WorldScene {
     clearTimeout(this.frameId);
 
     window.removeEventListener('resize', this.handleResize);
+    this.resizeObserver?.disconnect();
+    this.resizeObserver = null;
     this.renderer.domElement.removeEventListener('pointerdown', this.handlePointerDown);
     this.renderer.domElement.removeEventListener('pointerup', this.handlePointerUp);
     this.renderer.domElement.removeEventListener('webglcontextlost', this.handleContextLost);

@@ -1177,6 +1177,7 @@ export async function renderAnimationJob(
             position: { x: -240, y: 205, z: 420 },
             target: { x: 0, y: 6, z: 25 },
             fov: 46,
+            aspect: width / height,
           };
           let owner: string | null = null;
           const dirManifest: ElementManifest = {
@@ -1209,6 +1210,7 @@ export async function renderAnimationJob(
                   position: { ...pose.position },
                   target: { ...pose.target },
                   fov: pose.fov ?? 46,
+                  aspect: width / height,
                 };
                 return true;
               },
@@ -1216,6 +1218,7 @@ export async function renderAnimationJob(
                 position: { ...directorPose.position },
                 target: { ...directorPose.target },
                 fov: directorPose.fov,
+                aspect: width / height,
               }),
               isOwner: (ownerId) => owner === ownerId,
             },
@@ -1234,10 +1237,13 @@ export async function renderAnimationJob(
             isInactiveDirector: false,
             legacyStepTime: -1,
           };
-          const evalEnv = createEnvironmentForTime(
-            settings.lightingMode,
-            offlineCfg.lighting.nightEmissiveFactor
-          );
+          const evalEnv = {
+            ...createEnvironmentForTime(
+              settings.lightingMode,
+              offlineCfg.lighting.nightEmissiveFactor
+            ),
+            viewportAspect: width / height,
+          };
           for (let i = 0; i < totalFrames; i++) {
             const t = getFrameTimestampSeconds(i, settings.fps, settings.startOffsetSeconds);
             evaluateElementDeterministic(dirState, t, evalEnv);
@@ -1680,6 +1686,7 @@ export async function renderAnimationJob(
         position: { ...directorPose.position },
         target: { ...directorPose.target },
         fov: directorPose.fov,
+        aspect: width / height,
       }),
       isOwner: (ownerId) => directorOwner === ownerId,
     };
@@ -1936,13 +1943,15 @@ export async function renderAnimationJob(
       // A. Animation Evaluation
       currentPhase = 'Animation Evaluation';
       const evalStart = performance.now();
-      const env =
-        settings.lightingMode === 'live'
+      const env = {
+        ...(settings.lightingMode === 'live'
           ? initialEnv
           : createEnvironmentForTime(
               settings.lightingMode,
               offlineCfg.lighting.nightEmissiveFactor
-            );
+            )),
+        viewportAspect: width / height,
+      };
 
       offlineRiver.update(t, env.nightFactor);
       if (Math.abs(env.nightFactor - lastStaticNightFactor) > 1e-4) {

@@ -112,17 +112,29 @@ test('timeline transitions continuously through all 4 acts from 0s to 23s', () =
   assert.ok(act4.chart.alpha > 0.95);
   assert.ok(act4.chart.progress > 0.95);
 
-  // Verify smooth camera motion across entire 23s track (no discontinuities)
-  let prev = evaluateBudgetCommentaryTimeline(0).camera.position;
-  for (let t = 0.25; t <= 23.0; t += 0.25) {
-    const cur = evaluateBudgetCommentaryTimeline(t).camera.position;
-    const stepDist = Math.hypot(cur.x - prev.x, cur.y - prev.y, cur.z - prev.z);
-    assert.ok(stepDist < 48, `camera step too steep at t=${t}: ${stepDist.toFixed(2)}m`);
-    prev = cur;
+  // Verify smooth camera motion across entire 23s track (no discontinuities) for both 16:9 and 9:16
+  for (const aspect of [16 / 9, 9 / 16]) {
+    let prev = evaluateBudgetCommentaryTimeline(0, aspect).camera.position;
+    for (let t = 0.25; t <= 23.0; t += 0.25) {
+      const sample = evaluateBudgetCommentaryTimeline(t, aspect);
+      const cur = sample.camera.position;
+      const stepDist = Math.hypot(cur.x - prev.x, cur.y - prev.y, cur.z - prev.z);
+      assert.ok(
+        stepDist < 48,
+        `camera step too steep at t=${t} (aspect=${aspect.toFixed(2)}): ${stepDist.toFixed(2)}m`
+      );
+      if (aspect < 1) {
+        assert.ok(sample.portraitFactor > 0.99);
+        assert.ok(sample.camera.fov >= 56, `portrait fov should widen cleanly at t=${t}`);
+      } else {
+        assert.equal(sample.portraitFactor, 0);
+      }
+      prev = cur;
+    }
   }
 });
 
-test('element builds, evaluates out-of-order GOP timestamps cleanly in headless/worker environment, and disposes safely', () => {
+test('element builds, evaluates out-of-order GOP timestamps in 16:9 & 9:16 headless mode, and disposes safely', () => {
   const ctx = createMockContext();
   const inst = budgetCommentaryFilmDefinition.create(testManifest);
 
@@ -130,11 +142,14 @@ test('element builds, evaluates out-of-order GOP timestamps cleanly in headless/
   assert.ok(root instanceof THREE.Group);
   inst.mount?.(ctx);
 
-  for (const t of [21.5, 2.8, 12.8, 7.2, 23.0]) {
-    inst.evaluateAt?.(t, { nightFactor: 0, isNight: false });
-    assert.ok(ctx.activePose, `camera pose should be updated at t=${t}`);
-    assert.ok(Number.isFinite(ctx.activePose.position.x));
-    assert.ok(Number.isFinite(ctx.activePose.target.z));
+  for (const aspect of [16 / 9, 9 / 16]) {
+    for (const t of [21.5, 2.8, 12.8, 7.2, 19.2, 23.0]) {
+      inst.evaluateAt?.(t, { nightFactor: 0, isNight: false, viewportAspect: aspect });
+      assert.ok(ctx.activePose, `camera pose should be updated at t=${t}`);
+      assert.ok(Number.isFinite(ctx.activePose.position.x));
+      assert.ok(Number.isFinite(ctx.activePose.target.z));
+      assert.equal(root.userData.budgetCommentaryState.portraitMode, aspect < 1);
+    }
   }
 
   inst.onInteract?.('stop');

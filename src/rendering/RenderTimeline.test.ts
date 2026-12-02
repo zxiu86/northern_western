@@ -55,6 +55,9 @@ test('Resolution presets, aspect ratios, and custom dimensions always produce ev
 
   assert.deepEqual(resolveRenderDimensions('1080p', '1:1', 0, 0), { width: 1080, height: 1080 });
   assert.deepEqual(resolveRenderDimensions('720p', '4:3', 0, 0), { width: 960, height: 720 });
+  assert.deepEqual(resolveRenderDimensions('1080p', '9:16', 0, 0), { width: 1080, height: 1920 });
+  assert.deepEqual(resolveRenderDimensions('720p', '9:16', 0, 0), { width: 720, height: 1280 });
+  assert.deepEqual(resolveRenderDimensions('1080p', '4:5', 0, 0), { width: 1080, height: 1350 });
   assert.deepEqual(resolveRenderDimensions('custom', 'custom', 1279, 721), { width: 1278, height: 720 });
 
   // Respects hardware max texture/renderbuffer bounds
@@ -62,6 +65,12 @@ test('Resolution presets, aspect ratios, and custom dimensions always produce ev
   assert.ok(capped.width <= 2048 && capped.height <= 2048);
   assert.equal(capped.width % 2, 0);
   assert.equal(capped.height % 2, 0);
+
+  const cappedPortrait = resolveRenderDimensions('2160p', '9:16', 0, 0, 2048);
+  assert.ok(cappedPortrait.width <= 2048 && cappedPortrait.height <= 2048);
+  assert.ok(cappedPortrait.height > cappedPortrait.width);
+  assert.equal(cappedPortrait.width % 2, 0);
+  assert.equal(cappedPortrait.height % 2, 0);
 });
 
 test('Bitrate scaling, progress metrics, filename sanitization, lighting override, and showcase camera are deterministic', () => {

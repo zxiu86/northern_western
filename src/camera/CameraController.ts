@@ -103,7 +103,7 @@ export class CameraController {
       typeof pose.fov === 'number' && Math.abs(this.camera.fov - pose.fov) > 0.02;
     const nearChanged = Math.abs(this.camera.near - desiredNear) > 0.01;
     if (fovChanged && typeof pose.fov === 'number') {
-      this.camera.fov = THREE.MathUtils.clamp(pose.fov, 28, 72);
+      this.camera.fov = THREE.MathUtils.clamp(pose.fov, 24, 78);
     }
     if (nearChanged) {
       this.camera.near = desiredNear;
@@ -129,6 +129,7 @@ export class CameraController {
         z: this.controls.target.z,
       },
       fov: this.camera.fov,
+      aspect: this.camera.aspect,
     };
   }
 

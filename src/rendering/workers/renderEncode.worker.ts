@@ -706,10 +706,14 @@ workerSelf.onmessage = async (ev: MessageEvent<RenderEncodeWorkerRequest>) => {
     }
 
     const cfg = configSnapshot;
-    const initialEnv = createEnvironmentForTime(
-      cfg.lightingMode,
-      cfg.offlineCfg.lighting.nightEmissiveFactor
-    );
+    const viewportAspect = cfg.width / Math.max(1, cfg.height);
+    const initialEnv = {
+      ...createEnvironmentForTime(
+        cfg.lightingMode,
+        cfg.offlineCfg.lighting.nightEmissiveFactor
+      ),
+      viewportAspect,
+    };
 
     activeGopChunks = [];
     let gopEvalMs = 0;
@@ -736,10 +740,13 @@ workerSelf.onmessage = async (ev: MessageEvent<RenderEncodeWorkerRequest>) => {
         const env =
           cfg.lightingMode === 'live'
             ? initialEnv
-            : createEnvironmentForTime(
-                cfg.lightingMode,
-                cfg.offlineCfg.lighting.nightEmissiveFactor
-              );
+            : {
+                ...createEnvironmentForTime(
+                  cfg.lightingMode,
+                  cfg.offlineCfg.lighting.nightEmissiveFactor
+                ),
+                viewportAspect,
+              };
 
         offlineRiver?.update(t, env.nightFactor);
         if (Math.abs(env.nightFactor - lastStaticNightFactor) > 1e-4) {

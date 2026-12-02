@@ -1,6 +1,6 @@
 export type ResolutionPreset = '480p' | '720p' | '1080p' | '1440p' | '2160p' | 'custom';
 
-export type AspectRatioPreset = '16:9' | '21:9' | '4:3' | '1:1' | 'custom';
+export type AspectRatioPreset = '16:9' | '9:16' | '4:5' | '1:1' | '21:9' | '4:3' | 'custom';
 
 export type RenderFpsOption = 24 | 25 | 30 | 48 | 50 | 60 | 120;
 
