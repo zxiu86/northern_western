@@ -5,7 +5,7 @@ import {
   offsetAlongBridge,
 } from '../../../data/worldConfig';
 
-export const TWIN_POLE_DURATION_SECONDS = 70.0;
+export const TWIN_POLE_DURATION_SECONDS = 80.0;
 
 export type TwinPoleSceneId =
   | 'aerial-poles'
@@ -155,12 +155,12 @@ function eastBridgeLocalToWorld(
 }
 
 const POLICE_WORLD_X = -105;
-const POLICE_WORLD_Z = -220;
+const POLICE_WORLD_Z = -177;
 const POLICE_GROUND_Y = getTerrainGroundHeight(POLICE_WORLD_X, POLICE_WORLD_Z);
 const POLICE_RISE_DEPTH = 10.5;
 
 const HOUSE_WORLD_X = -84;
-const HOUSE_WORLD_Z = -220;
+const HOUSE_WORLD_Z = -177;
 const HOUSE_GROUND_Y = getTerrainGroundHeight(HOUSE_WORLD_X, HOUSE_WORLD_Z);
 const HOUSE_RISE_DEPTH = 7.5;
 
@@ -183,7 +183,7 @@ export const TWIN_POLE_LANDMARKS = {
   openingSkyCenter: { x: 0, y: 1560, z: 0.5 },
   // Safe clear bays beneath all 3 bridges (East passes at z_local=+12.74 away from center pier at 0)
   eastUnderBay: eastBridgeLocalToWorld(EAST_BRIDGE.deckLength * 0.13, 0, 0.48),
-  mainUnderCenter: { x: MAIN_BRIDGE.centerX, y: -0.14, z: MAIN_BRIDGE.centerZ },
+  mainUnderCenter: { x: MAIN_BRIDGE.centerX, y: -0.24, z: MAIN_BRIDGE.centerZ },
   westUnderCenter: { x: WEST_BRIDGE.centerX, y: 0.95, z: WEST_BRIDGE.centerZ },
 } as const;
 
@@ -233,23 +233,23 @@ export const TWIN_POLE_SCENES: readonly TwinPoleSceneBeat[] = [
   {
     id: 'house-rise-hold',
     startSeconds: 36.2,
-    endSeconds: 44.6,
+    endSeconds: 44.0,
     titleEn: 'Holographic Low-Poly House Rise & Retract',
     titleAr: 'المنزل الهولوغرامي المجاور — صعود ثم اختفاء',
   },
   {
     id: 'east-checkpoint-car',
-    startSeconds: 44.6,
-    endSeconds: 52.8,
-    titleEn: 'Sedan Approach to East Bridge Checkpoint',
-    titleAr: 'توجه السيارة نحو سيطرة الجسر الشرقي',
+    startSeconds: 44.0,
+    endSeconds: 62.6,
+    titleEn: 'Sedan Spawns on Their Street & Cruises to East Bridge',
+    titleAr: 'انطلاق السيارة من نفس الشارع نحو الجسر الشرقي',
   },
   {
     id: 'river-under-bridges',
-    startSeconds: 52.8,
+    startSeconds: 62.6,
     endSeconds: TWIN_POLE_DURATION_SECONDS,
-    titleEn: 'Camera Detaches Under East, Main & West Bridges',
-    titleAr: 'انفصال الكاميرا والمرور تحت الجسور الثلاثة',
+    titleEn: 'Continuous Glide Under East, Main & West Bridges',
+    titleAr: 'انفصال الكاميرا والمرور المستمر تحت الجسور الثلاثة',
   },
 ] as const;
 
@@ -325,33 +325,170 @@ const HOUSE_CAM_TARGET: TwinPoleVec3 = {
   z: HOUSE_WORLD_Z,
 };
 
+// Arc-length parameterized 2D Catmull-Rom road spline from the street directly in front of
+// Police Station & House (`north-west-collector` at x=-84) to Eastern Bridge North Checkpoint.
+interface ArcSample2D {
+  s: number;
+  x: number;
+  z: number;
+  tx: number;
+  tz: number;
+}
+
+const CAR_ROAD_CONTROL_POINTS: readonly { x: number; z: number }[] = [
+  // Starts on north-west-collector right-hand lane directly in front of House (-84, -177)
+  { x: -84.0, z: -156.4 },
+  { x: -24.0, z: -153.4 },
+  { x: 24.0, z: -151.1 },
+  // Counterclockwise south arc around north-citadel-roundabout
+  { x: 31.6, z: -144.6 },
+  { x: 42.2, z: -128.9 },
+  { x: 58.7, z: -123.6 },
+  { x: 75.2, z: -128.9 },
+  { x: 85.8, z: -144.6 },
+  // Straight East along north-east-collector (right-hand eastbound lane)
+  { x: 105.0, z: -150.3 },
+  { x: 180.0, z: -151.7 },
+  { x: 255.0, z: -152.8 },
+  { x: 345.0, z: -138.3 },
+  { x: 422.0, z: -125.9 },
+  // Smooth curve around north-east-hub onto north-east-bridge-throat
+  { x: 433.2, z: -114.5 },
+  { x: 443.5, z: -105.1 },
+  offsetAlongBridge(EAST_BRIDGE, 'north', 78, -2.2),
+  offsetAlongBridge(EAST_BRIDGE, 'north', 52, -2.2),
+  offsetAlongBridge(EAST_BRIDGE, 'north', 27, -2.2),
+];
+
+function buildRoadArcTable(): { samples: ArcSample2D[]; totalLength: number } {
+  const pts = CAR_ROAD_CONTROL_POINTS;
+  const n = pts.length;
+  const raw: Array<{ x: number; z: number }> = [];
+  const subSteps = 16;
+
+  for (let i = 0; i < n - 1; i++) {
+    const p0 = pts[Math.max(0, i - 1)];
+    const p1 = pts[i];
+    const p2 = pts[i + 1];
+    const p3 = pts[Math.min(n - 1, i + 2)];
+    const startK = i === 0 ? 0 : 1;
+    for (let k = startK; k <= subSteps; k++) {
+      const u = k / subSteps;
+      raw.push({
+        x: catmullRomScalar(p0.x, p1.x, p2.x, p3.x, u),
+        z: catmullRomScalar(p0.z, p1.z, p2.z, p3.z, u),
+      });
+    }
+  }
+
+  const samples: ArcSample2D[] = [];
+  let accum = 0;
+  for (let i = 0; i < raw.length; i++) {
+    if (i > 0) {
+      accum += Math.hypot(raw[i].x - raw[i - 1].x, raw[i].z - raw[i - 1].z);
+    }
+    const prev = raw[Math.max(0, i - 1)];
+    const next = raw[Math.min(raw.length - 1, i + 1)];
+    const dx = next.x - prev.x;
+    const dz = next.z - prev.z;
+    const len = Math.hypot(dx, dz) || 1;
+    samples.push({
+      s: accum,
+      x: raw[i].x,
+      z: raw[i].z,
+      tx: dx / len,
+      tz: dz / len,
+    });
+  }
+  return { samples, totalLength: accum };
+}
+
+const ROAD_ARC = buildRoadArcTable();
+
+function sampleRoadByDistance(distMeters: number): ArcSample2D {
+  const samples = ROAD_ARC.samples;
+  const d = Math.max(0, Math.min(ROAD_ARC.totalLength, distMeters));
+  let lo = 0;
+  let hi = samples.length - 1;
+  while (lo + 1 < hi) {
+    const mid = (lo + hi) >> 1;
+    if (samples[mid].s <= d) lo = mid;
+    else hi = mid;
+  }
+  const a = samples[lo];
+  const b = samples[hi];
+  const span = Math.max(1e-6, b.s - a.s);
+  const f = clamp01((d - a.s) / span);
+  const tx = lerp(a.tx, b.tx, f);
+  const tz = lerp(a.tz, b.tz, f);
+  const tLen = Math.hypot(tx, tz) || 1;
+  return {
+    s: d,
+    x: lerp(a.x, b.x, f),
+    z: lerp(a.z, b.z, f),
+    tx: tx / tLen,
+    tz: tz / tLen,
+  };
+}
+
+// Smooth S-curve travel profile over [CAR_DRIVE_START, CAR_DRIVE_END] giving balanced cruise speed
+// (~33-38 m/s on wide collector roads) with gentle departure in front of House and clean checkpoint stop.
+const CAR_SPAWN_TIME = 41.8;
+const CAR_DRIVE_START = 43.4;
+const CAR_DRIVE_END = 62.6;
+const CAR_HIDE_TIME = 65.0;
+
+function evaluateCarDistanceProfile(t: number): { dist: number; speedMps: number } {
+  const dur = CAR_DRIVE_END - CAR_DRIVE_START;
+  if (t <= CAR_DRIVE_START) return { dist: 0, speedMps: 0 };
+  if (t >= CAR_DRIVE_END) return { dist: ROAD_ARC.totalLength, speedMps: 0 };
+
+  // Smooth C1 ramp-up (first 16%), constant balanced cruise (middle 68%), gentle stop (final 16%)
+  const r = 0.16;
+  const u = (t - CAR_DRIVE_START) / dur;
+  const norm = 1 - r;
+  let sNorm = 0;
+  let dsDu = 0;
+
+  if (u < r) {
+    const a = u / r;
+    sNorm = (0.5 * r * a * a) / norm;
+    dsDu = a / norm;
+  } else if (u <= 1 - r) {
+    sNorm = (0.5 * r + (u - r)) / norm;
+    dsDu = 1 / norm;
+  } else {
+    const b = (1 - u) / r;
+    sNorm = 1 - (0.5 * r * b * b) / norm;
+    dsDu = b / norm;
+  }
+
+  return {
+    dist: ROAD_ARC.totalLength * sNorm,
+    speedMps: (ROAD_ARC.totalLength * dsDu) / dur,
+  };
+}
+
 function evaluateEastCheckpointCar(t: number): TwinPoleCheckpointCarState {
-  const visible = t >= 43.8 && t <= 59.5;
-  const startDist = 92.0;
-  const endDist = 24.0;
-  const driveStart = 44.6;
-  const driveEnd = 51.6;
-  const duration = driveEnd - driveStart;
-  const rawU = clamp01((t - driveStart) / duration);
-  // Smooth start from roundabout and balanced steady cruise into checkpoint deceleration
-  const u = smoothstep(rawU);
-  const distPastEnd = lerp(startDist, endDist, u);
+  const visible = t >= CAR_SPAWN_TIME && t <= CAR_HIDE_TIME;
+  const { dist, speedMps } = evaluateCarDistanceProfile(t);
+  const pt = sampleRoadByDistance(dist);
 
-  // Instantaneous derivative of smoothstep: 6*u*(1-u)
-  const duDt = t >= driveStart && t <= driveEnd ? (6 * rawU * (1 - rawU)) / duration : 0;
-  const speedMps = (startDist - endDist) * duDt;
-
-  const roadPt = offsetAlongBridge(EAST_BRIDGE, 'south', distPastEnd, 2.35);
-  const roadTopY = getTerrainGroundHeight(roadPt.x, roadPt.z) + 0.21;
-  const travelDistance = startDist - distPastEnd;
+  // Sample smoothed forward direction averaged slightly ahead so chassis yaw rotates smoothly into turns
+  const ptAhead = sampleRoadByDistance(dist + 4.5);
+  const ptBehind = sampleRoadByDistance(dist - 2.5);
+  const fdx = ptAhead.x - ptBehind.x;
+  const fdz = ptAhead.z - ptBehind.z;
+  const yaw = Math.atan2(fdx, fdz);
+  const roadTopY = getTerrainGroundHeight(pt.x, pt.z) + 0.22;
   const wheelRadius = 0.34;
 
   return {
     visible,
     paintHex: '#cbd5e1',
-    position: { x: roadPt.x, y: roadTopY, z: roadPt.z },
-    yaw: EAST_BRIDGE.rotationY + Math.PI, // Facing North directly toward Eastern Bridge checkpoint
-    wheelSpinRad: travelDistance / wheelRadius,
+    position: { x: pt.x, y: roadTopY, z: pt.z },
+    yaw,
+    wheelSpinRad: dist / wheelRadius,
     speedMps,
   };
 }
@@ -362,28 +499,168 @@ function getCheckpointChasePose(t: number): {
   fov: number;
 } {
   const car = evaluateEastCheckpointCar(t);
-  const rightX = EAST_BRIDGE.axisZ;
-  const rightZ = -EAST_BRIDGE.axisX;
-  const southX = EAST_BRIDGE.axisX;
-  const southZ = EAST_BRIDGE.axisZ;
+  const { dist } = evaluateCarDistanceProfile(t);
+  // Look-smoothed tangent for buttery chase camera orbit through roundabouts
+  const ptAhead = sampleRoadByDistance(dist + 12.0);
+  const ptBehind = sampleRoadByDistance(dist - 9.0);
+  const ldx = ptAhead.x - ptBehind.x;
+  const ldz = ptAhead.z - ptBehind.z;
+  const lLen = Math.hypot(ldx, ldz) || 1;
+  const fx = ldx / lLen;
+  const fz = ldz / lLen;
+  // Right vector in XZ plane
+  const rx = -fz;
+  const rz = fx;
 
   return {
     pos: {
-      x: car.position.x + southX * 8.6 + rightX * 3.1,
-      y: car.position.y + 2.65,
-      z: car.position.z + southZ * 8.6 + rightZ * 3.1,
+      x: car.position.x - fx * 9.8 + rx * 2.1,
+      y: car.position.y + 3.05,
+      z: car.position.z - fz * 9.8 + rz * 2.1,
     },
     target: {
-      x: car.position.x - southX * 10.5,
-      y: car.position.y + 1.15,
-      z: car.position.z - southZ * 10.5,
+      x: car.position.x + fx * 11.5,
+      y: car.position.y + 1.25,
+      z: car.position.z + fz * 11.5,
     },
     fov: 45,
   };
 }
 
-const EAST_CAR_ARRIVE = getCheckpointChasePose(45.8);
-const EAST_CAR_DETACH = getCheckpointChasePose(50.8);
+// Continuous single-spline river & under-bridge finale (62.6s -> 80.0s) with ZERO stops!
+const RIVER_RUN_START = CAR_DRIVE_END; // 62.6s
+const RIVER_RUN_END = TWIN_POLE_DURATION_SECONDS; // 80.0s
+const CHASE_END_POSE = getCheckpointChasePose(RIVER_RUN_START);
+
+interface RiverArcSample {
+  s: number;
+  pos: TwinPoleVec3;
+}
+
+const RIVER_SPLINE_KNOTS: readonly TwinPoleVec3[] = [
+  // 0: Starts seamlessly right at the stopped car chase camera at East Bridge North Checkpoint
+  { ...CHASE_END_POSE.pos },
+  // 1: Sweeps cleanly East off checkpoint over east bank above terrain toward river curve
+  { x: 506.0, y: 8.6, z: -22.0 },
+  // 2: Smooth dive down onto eastern river approach
+  { x: 530.0, y: 1.95, z: getRiverCenterZ(530) + 12.0 },
+  // 3: Clear bay UNDER Bridge 1 (bridge-east)
+  { ...TWIN_POLE_LANDMARKS.eastUnderBay },
+  // 4-6: Continuous upriver->downriver S-curve between East & Main Central Bridge
+  { x: 385.0, y: 1.45, z: getRiverCenterZ(385) + 5.5 },
+  { x: 255.0, y: 1.4, z: getRiverCenterZ(255) + 3.0 },
+  { x: 135.0, y: 0.95, z: getRiverCenterZ(135) + 1.5 },
+  // 7: Clear central bay UNDER Bridge 2 (bridge-center)
+  { ...TWIN_POLE_LANDMARKS.mainUnderCenter },
+  // 8-9: Continuous glide downriver between Main Central & West Bridges
+  { x: -125.0, y: 1.4, z: getRiverCenterZ(-125) },
+  { x: -295.0, y: 1.55, z: getRiverCenterZ(-295) },
+  // 10: Clear bay UNDER Bridge 3 (bridge-west)
+  { ...TWIN_POLE_LANDMARKS.westUnderCenter },
+  // 11: Smooth continuous glide out past West Bridge over western river channel (no final stop)
+  { x: -560.0, y: 2.35, z: getRiverCenterZ(-560) - 5.0 },
+];
+
+function buildRiverArcTable(): { samples: RiverArcSample[]; totalLength: number } {
+  const pts = RIVER_SPLINE_KNOTS;
+  const n = pts.length;
+  const raw: TwinPoleVec3[] = [];
+  const subSteps = 24;
+
+  for (let i = 0; i < n - 1; i++) {
+    const p0 = pts[Math.max(0, i - 1)];
+    const p1 = pts[i];
+    const p2 = pts[i + 1];
+    const p3 = pts[Math.min(n - 1, i + 2)];
+    const startK = i === 0 ? 0 : 1;
+    for (let k = startK; k <= subSteps; k++) {
+      const u = k / subSteps;
+      const x = catmullRomScalar(p0.x, p1.x, p2.x, p3.x, u);
+      const rawY = catmullRomScalar(p0.y, p1.y, p2.y, p3.y, u);
+      const z = catmullRomScalar(p0.z, p1.z, p2.z, p3.z, u);
+      // Enforce safe clearance above water (-0.55m) everywhere, plus terrain clearance when still north of river bank
+      const inRiverSpan = i >= 2;
+      const minFloorY = inRiverSpan ? -0.24 : Math.max(-0.24, getTerrainGroundHeight(x, z) + 2.2);
+      raw.push({ x, y: Math.max(minFloorY, rawY), z });
+    }
+  }
+
+  const samples: RiverArcSample[] = [];
+  let accum = 0;
+  for (let i = 0; i < raw.length; i++) {
+    if (i > 0) {
+      accum += Math.hypot(
+        raw[i].x - raw[i - 1].x,
+        raw[i].y - raw[i - 1].y,
+        raw[i].z - raw[i - 1].z
+      );
+    }
+    samples.push({ s: accum, pos: raw[i] });
+  }
+  return { samples, totalLength: accum };
+}
+
+const RIVER_ARC = buildRiverArcTable();
+
+function sampleRiverPositionByArc(distMeters: number): TwinPoleVec3 {
+  const samples = RIVER_ARC.samples;
+  const d = Math.max(0, Math.min(RIVER_ARC.totalLength, distMeters));
+  let lo = 0;
+  let hi = samples.length - 1;
+  while (lo + 1 < hi) {
+    const mid = (lo + hi) >> 1;
+    if (samples[mid].s <= d) lo = mid;
+    else hi = mid;
+  }
+  const a = samples[lo];
+  const b = samples[hi];
+  const span = Math.max(1e-6, b.s - a.s);
+  const f = clamp01((d - a.s) / span);
+  return {
+    x: lerp(a.pos.x, b.pos.x, f),
+    y: lerp(a.pos.y, b.pos.y, f),
+    z: lerp(a.pos.z, b.pos.z, f),
+  };
+}
+
+function sampleRiverUnderBridgesPose(t: number): {
+  position: TwinPoleVec3;
+  target: TwinPoleVec3;
+  fov: number;
+} {
+  const dur = RIVER_RUN_END - RIVER_RUN_START;
+  const rawU = clamp01((t - RIVER_RUN_START) / dur);
+
+  // Brief quadratic ease-in ONLY over the first 6% (1.0s leaving parked car), then 100% constant
+  // non-stop velocity all the way under East Bridge, Main Bridge, West Bridge, and out!
+  const r = 0.06;
+  const norm = 1 - 0.5 * r;
+  const sNorm =
+    rawU < r ? (0.5 * r * (rawU / r) * (rawU / r)) / norm : (0.5 * r + (rawU - r)) / norm;
+
+  const dist = RIVER_ARC.totalLength * sNorm;
+  const position = sampleRiverPositionByArc(dist);
+
+  // Forward look-ahead target smoothly glides down the river centerline; at u=0 blends cleanly from car chase target
+  const aheadDist = Math.min(RIVER_ARC.totalLength, dist + 55.0);
+  const splineLook = sampleRiverPositionByArc(aheadDist);
+  // Subtle river-level horizon lift for crisp bridge arch framing
+  const naturalTarget: TwinPoleVec3 = {
+    x: splineLook.x - 16.0 * rawU,
+    y: Math.max(0.45, splineLook.y + 0.55),
+    z: splineLook.z,
+  };
+
+  const targetBlend = smootherstep(clamp01((t - RIVER_RUN_START) / 1.8));
+  const target: TwinPoleVec3 = {
+    x: lerp(CHASE_END_POSE.target.x, naturalTarget.x, targetBlend),
+    y: lerp(CHASE_END_POSE.target.y, naturalTarget.y, targetBlend),
+    z: lerp(CHASE_END_POSE.target.z, naturalTarget.z, targetBlend),
+  };
+
+  const fov = lerp(CHASE_END_POSE.fov, 51, smootherstep(clamp01(rawU / 0.2)));
+  return { position, target, fov };
+}
 
 const CAMERA_KEYS: readonly CameraKeyframe[] = [
   // 8s stationary sky panorama handled cleanly before 8.0s; descent begins cleanly at 8.0s
@@ -437,11 +714,11 @@ const CAMERA_KEYS: readonly CameraKeyframe[] = [
     target: bridgeLocalToWorld(1.2, 0.0, 1.12),
     fov: 46,
   },
-  // Flight to Police Station plot
+  // Flight to Police Station plot on north-west-collector street
   {
     t: 26.3,
-    pos: { x: -56, y: 42, z: -102 },
-    target: { x: POLICE_WORLD_X, y: POLICE_GROUND_Y + 3.2, z: POLICE_WORLD_Z },
+    pos: { x: -64, y: 38, z: -85 },
+    target: { x: POLICE_WORLD_X, y: POLICE_GROUND_Y + 3.0, z: POLICE_WORLD_Z },
     fov: 45,
   },
   {
@@ -449,94 +726,6 @@ const CAMERA_KEYS: readonly CameraKeyframe[] = [
     pos: { ...POLICE_CAM_POS },
     target: { ...POLICE_CAM_TARGET },
     fov: POLICE_HOUSE_CAMERA_OFFSET.fov,
-  },
-  // Police hold (28.0 -> 33.6) & House move/hold (33.6 -> 42.0) handled cleanly in sampleCameraPose!
-  {
-    t: 42.0,
-    pos: { ...HOUSE_CAM_POS },
-    target: { ...HOUSE_CAM_TARGET },
-    fov: POLICE_HOUSE_CAMERA_OFFSET.fov,
-  },
-  // Flight over city to Eastern Bridge south approach road
-  {
-    t: 43.8,
-    pos: { x: 185, y: 58, z: -45 },
-    target: EAST_CAR_ARRIVE.target,
-    fov: 47,
-  },
-  {
-    t: 45.8,
-    pos: EAST_CAR_ARRIVE.pos,
-    target: EAST_CAR_ARRIVE.target,
-    fov: EAST_CAR_ARRIVE.fov,
-  },
-  // Tracked car drive along road (45.8 -> 50.8) handled directly via getCheckpointChasePose!
-  {
-    t: 50.8,
-    pos: EAST_CAR_DETACH.pos,
-    target: EAST_CAR_DETACH.target,
-    fov: EAST_CAR_DETACH.fov,
-  },
-  // Detach from car down to river East of Bridge 1 (bridge-east)
-  {
-    t: 52.8,
-    pos: { x: 525, y: 1.65, z: getRiverCenterZ(525) + 14.5 },
-    target: TWIN_POLE_LANDMARKS.eastUnderBay,
-    fov: 50,
-  },
-  // Pass 1: UNDER East Bridge (south clear bay at z_local=+12.74, away from central pier)
-  {
-    t: 55.6,
-    pos: { ...TWIN_POLE_LANDMARKS.eastUnderBay },
-    target: { x: 420, y: 1.1, z: getRiverCenterZ(420) + 8 },
-    fov: 52,
-  },
-  // Glide downriver East -> Main Central Bridge
-  {
-    t: 57.6,
-    pos: { x: 345, y: 1.55, z: getRiverCenterZ(345) + 4 },
-    target: { x: 225, y: 1.4, z: getRiverCenterZ(225) + 2 },
-    fov: 50,
-  },
-  {
-    t: 59.4,
-    pos: { x: 155, y: 1.05, z: getRiverCenterZ(155) + 2 },
-    target: { x: MAIN_BRIDGE.centerX, y: 0.15, z: MAIN_BRIDGE.centerZ },
-    fov: 50,
-  },
-  // Pass 2: UNDER Main Central Bridge (center bay between ±25.52m piers)
-  {
-    t: 61.5,
-    pos: { ...TWIN_POLE_LANDMARKS.mainUnderCenter },
-    target: { x: -120, y: 0.45, z: getRiverCenterZ(-120) },
-    fov: 52,
-  },
-  // Glide downriver Main -> West Harbor Steel-Arch Bridge
-  {
-    t: 63.6,
-    pos: { x: -200, y: 1.75, z: getRiverCenterZ(-200) },
-    target: { x: -340, y: 1.5, z: getRiverCenterZ(-340) },
-    fov: 50,
-  },
-  {
-    t: 65.2,
-    pos: { x: -360, y: 1.5, z: getRiverCenterZ(-360) },
-    target: { x: WEST_BRIDGE.centerX, y: 1.35, z: WEST_BRIDGE.centerZ },
-    fov: 50,
-  },
-  // Pass 3: UNDER West Bridge
-  {
-    t: 67.2,
-    pos: { ...TWIN_POLE_LANDMARKS.westUnderCenter },
-    target: { x: -535, y: 2.1, z: getRiverCenterZ(-535) - 6 },
-    fov: 52,
-  },
-  // Graceful finish gliding out over western river channel looking toward West Bridge & sunset horizon
-  {
-    t: TWIN_POLE_DURATION_SECONDS,
-    pos: { x: -532, y: 2.9, z: getRiverCenterZ(-532) - 8 },
-    target: { x: -455, y: 3.4, z: WEST_BRIDGE.centerZ },
-    fov: 50,
   },
 ];
 
@@ -588,8 +777,8 @@ function sampleCameraPose(t: number): { position: TwinPoleVec3; target: TwinPole
     };
   }
 
-  // 5. House semi-human stationary frame (36.2s -> 42.0s)
-  if (clamped >= 36.2 && clamped <= 42.0) {
+  // 5. House semi-human stationary frame (36.2s -> 41.6s)
+  if (clamped >= 36.2 && clamped <= 41.6) {
     return {
       position: { ...HOUSE_CAM_POS },
       target: { ...HOUSE_CAM_TARGET },
@@ -597,8 +786,27 @@ function sampleCameraPose(t: number): { position: TwinPoleVec3; target: TwinPole
     };
   }
 
-  // 6. Real-time rear-quarter chase tracking the car approaching Eastern Bridge checkpoint (45.8s -> 50.8s)
-  if (clamped >= 45.8 && clamped <= 50.8) {
+  // 6. Seamless swing right behind the newly spawned sedan on their street (41.6s -> 44.0s)
+  if (clamped > 41.6 && clamped < 44.0) {
+    const u = smootherstep((clamped - 41.6) / (44.0 - 41.6));
+    const chase = getCheckpointChasePose(clamped);
+    return {
+      position: {
+        x: lerp(HOUSE_CAM_POS.x, chase.pos.x, u),
+        y: lerp(HOUSE_CAM_POS.y, chase.pos.y, u),
+        z: lerp(HOUSE_CAM_POS.z, chase.pos.z, u),
+      },
+      target: {
+        x: lerp(HOUSE_CAM_TARGET.x, chase.target.x, u),
+        y: lerp(HOUSE_CAM_TARGET.y, chase.target.y, u),
+        z: lerp(HOUSE_CAM_TARGET.z, chase.target.z, u),
+      },
+      fov: lerp(POLICE_HOUSE_CAMERA_OFFSET.fov, chase.fov, u),
+    };
+  }
+
+  // 7. Real-time smooth chase behind sedan along North streets to Eastern Bridge checkpoint (44.0s -> 62.6s)
+  if (clamped >= 44.0 && clamped < RIVER_RUN_START) {
     const chase = getCheckpointChasePose(clamped);
     return {
       position: chase.pos,
@@ -607,6 +815,12 @@ function sampleCameraPose(t: number): { position: TwinPoleVec3; target: TwinPole
     };
   }
 
+  // 8. Continuous zero-stop glide detaching down to river & passing under all 3 bridges (62.6s -> 80.0s)
+  if (clamped >= RIVER_RUN_START) {
+    return sampleRiverUnderBridgesPose(clamped);
+  }
+
+  // 9. Opening descent & bridge orbit (8.0s -> 28.0s)
   let segIdx = 0;
   for (let i = 0; i < CAMERA_KEYS.length - 1; i++) {
     if (clamped >= CAMERA_KEYS[i].t && clamped <= CAMERA_KEYS[i + 1].t) {
@@ -622,12 +836,11 @@ function sampleCameraPose(t: number): { position: TwinPoleVec3; target: TwinPole
 
   const span = Math.max(0.0001, k2.t - k1.t);
   const u = smoothstep((clamped - k1.t) / span);
-  const minFloorY = clamped >= 52.0 ? -0.22 : 2.35;
 
   return {
     position: {
       x: catmullRomScalar(k0.pos.x, k1.pos.x, k2.pos.x, k3.pos.x, u),
-      y: Math.max(minFloorY, catmullRomScalar(k0.pos.y, k1.pos.y, k2.pos.y, k3.pos.y, u)),
+      y: Math.max(2.35, catmullRomScalar(k0.pos.y, k1.pos.y, k2.pos.y, k3.pos.y, u)),
       z: catmullRomScalar(k0.pos.z, k1.pos.z, k2.pos.z, k3.pos.z, u),
     },
     target: {
@@ -968,8 +1181,8 @@ export function evaluateTwinPoleTimeline(timeSeconds: number): TwinPoleFrameStat
   // Holographic Blue Police Station rises 28.0->30.3, holds 30.3->33.6, sinks back & disappears 33.6->35.8
   const policeLife = evaluateHologramLifecycle(t, 28.0, 2.3, 33.6, 2.2, POLICE_RISE_DEPTH);
 
-  // Holographic Blue House (LowPolyHouseElement) rises 36.4->38.6, holds 38.6->42.0, sinks back & disappears 42.0->44.1
-  const houseLife = evaluateHologramLifecycle(t, 36.4, 2.2, 42.0, 2.1, HOUSE_RISE_DEPTH);
+  // Holographic Blue House (LowPolyHouseElement) rises 36.4->38.6, holds 38.6->41.2, sinks back & disappears 41.2->43.0
+  const houseLife = evaluateHologramLifecycle(t, 36.4, 2.2, 41.2, 1.8, HOUSE_RISE_DEPTH);
 
   const checkpointCar = evaluateEastCheckpointCar(t);
 

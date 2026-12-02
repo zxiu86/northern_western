@@ -187,6 +187,7 @@ export default {
   label: 'الفيلا الحديثة — محاكاة هندسية ثلاثية الأبعاد',
   region: 'north',
   neighborhood: 'north-quiet',
+  autoSpawn: false,
   defaultFootprint: { width: 35.0, depth: 21.0 },
 
   build() {

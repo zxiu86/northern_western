@@ -270,6 +270,8 @@ const SUIT_CONFIG: Record<
       TwinPoleSharedResources,
       'charcoalPinstripeTex' | 'navyWoolTex' | 'obsidianWoolTex' | 'camelCashmereTex'
     >;
+    vestHex: string;
+    lapelTrimHex: string;
     tieHex: string;
     pocketHex: string;
     trouserHex: string;
@@ -278,6 +280,8 @@ const SUIT_CONFIG: Record<
 > = {
   'charcoal-pinstripe': {
     texKey: 'charcoalPinstripeTex',
+    vestHex: '#151922',
+    lapelTrimHex: '#11151d',
     tieHex: '#1d4ed8',
     pocketHex: '#bae6fd',
     trouserHex: '#181c24',
@@ -285,6 +289,8 @@ const SUIT_CONFIG: Record<
   },
   'midnight-navy': {
     texKey: 'navyWoolTex',
+    vestHex: '#0d182b',
+    lapelTrimHex: '#091220',
     tieHex: '#0284c7',
     pocketHex: '#e0f2fe',
     trouserHex: '#101d33',
@@ -292,6 +298,8 @@ const SUIT_CONFIG: Record<
   },
   'obsidian-gold': {
     texKey: 'obsidianWoolTex',
+    vestHex: '#1c1917',
+    lapelTrimHex: '#0a0a0c',
     tieHex: '#b91c1c',
     pocketHex: '#fecaca',
     trouserHex: '#121216',
@@ -299,6 +307,8 @@ const SUIT_CONFIG: Record<
   },
   'camel-cashmere': {
     texKey: 'camelCashmereTex',
+    vestHex: '#2f2925',
+    lapelTrimHex: '#8d6e4c',
     tieHex: '#991b1b',
     pocketHex: '#fee2e2',
     trouserHex: '#262423',
@@ -344,25 +354,45 @@ export function buildLuxuryInvestorRig(
       sheenColor: new THREE.Color('#cbd5e1'),
     })
   );
+  const vestMat = tracker.trackMat(
+    new THREE.MeshPhysicalMaterial({
+      color: cfg.vestHex,
+      bumpMap: shared.plasterBump,
+      bumpScale: 0.004,
+      roughness: 0.62,
+      metalness: 0.06,
+      sheen: 0.45,
+      sheenRoughness: 0.48,
+    })
+  );
+  const lapelTrimMat = tracker.trackMat(
+    new THREE.MeshPhysicalMaterial({
+      color: cfg.lapelTrimHex,
+      roughness: 0.38,
+      metalness: 0.12,
+      sheen: 0.72,
+      sheenRoughness: 0.35,
+    })
+  );
   const trouserMat = tracker.trackMat(
     new THREE.MeshStandardMaterial({
       color: cfg.trouserHex,
       bumpMap: shared.plasterBump,
       bumpScale: 0.004,
-      roughness: 0.78,
+      roughness: 0.76,
       metalness: 0.03,
     })
   );
   const shirtMat = tracker.trackMat(
-    new THREE.MeshStandardMaterial({ color: '#f8fafc', roughness: 0.55, metalness: 0.02 })
+    new THREE.MeshStandardMaterial({ color: '#f8fafc', roughness: 0.52, metalness: 0.02 })
   );
   const tieMat = tracker.trackMat(
     new THREE.MeshPhysicalMaterial({
       color: cfg.tieHex,
-      roughness: 0.28,
+      roughness: 0.25,
       metalness: 0.08,
-      sheen: 0.85,
-      sheenRoughness: 0.3,
+      sheen: 0.9,
+      sheenRoughness: 0.28,
     })
   );
   const pocketMat = tracker.trackMat(
@@ -402,7 +432,7 @@ export function buildLuxuryInvestorRig(
     })
   );
   const shoeMat = tracker.trackMat(
-    new THREE.MeshStandardMaterial({ color: '#0c0c0e', roughness: 0.22, metalness: 0.25 })
+    new THREE.MeshStandardMaterial({ color: '#0c0c0e', roughness: 0.18, metalness: 0.28 })
   );
   const goldMat = tracker.trackMat(
     new THREE.MeshStandardMaterial({ color: '#e5b84b', roughness: 0.18, metalness: 0.92 })
@@ -418,48 +448,55 @@ export function buildLuxuryInvestorRig(
     })
   );
 
-  // Realistic human anatomical legs & tailored trousers (flush at y = 0)
+  // Full athletic human legs & tailored creased dress trousers matching Guard stance (±0.13m, y=0..0.90)
   const buildLeg = (sideSign: number) => {
     const legGroup = new THREE.Group();
-    legGroup.position.set(sideSign * 0.112, 0, 0);
+    legGroup.position.set(sideSign * 0.13, 0, 0);
 
+    // Polished Oxford dress shoe (flush at y = 0)
     const shoeHeel = new THREE.Mesh(
-      tracker.trackGeo(new THREE.BoxGeometry(0.105, 0.055, 0.14)),
+      tracker.trackGeo(new THREE.BoxGeometry(0.125, 0.062, 0.15)),
       shoeMat
     );
-    shoeHeel.position.set(0, 0.028, -0.02);
+    shoeHeel.position.set(0, 0.031, -0.025);
     const shoeBridge = new THREE.Mesh(
-      tracker.trackGeo(new THREE.BoxGeometry(0.108, 0.064, 0.18)),
+      tracker.trackGeo(new THREE.BoxGeometry(0.128, 0.072, 0.195)),
       shoeMat
     );
-    shoeBridge.position.set(0, 0.032, 0.07);
+    shoeBridge.position.set(0, 0.036, 0.075);
     const shoeToe = new THREE.Mesh(
-      tracker.trackGeo(new THREE.SphereGeometry(0.054, 12, 10)),
+      tracker.trackGeo(new THREE.SphereGeometry(0.064, 14, 10)),
       shoeMat
     );
-    shoeToe.scale.set(0.95, 0.56, 1.35);
-    shoeToe.position.set(0, 0.03, 0.165);
+    shoeToe.scale.set(0.96, 0.56, 1.38);
+    shoeToe.position.set(0, 0.033, 0.18);
 
-    // Tapered calf + knee + thigh
+    // Tailored trouser leg matching soldier leg bulk + crisp front press crease
     const calf = new THREE.Mesh(
-      tracker.trackGeo(new THREE.CylinderGeometry(0.068, 0.052, 0.44, 14)),
+      tracker.trackGeo(new THREE.CylinderGeometry(0.084, 0.066, 0.44, 16)),
       trouserMat
     );
     calf.position.set(0, 0.275, 0);
 
     const knee = new THREE.Mesh(
-      tracker.trackGeo(new THREE.SphereGeometry(0.069, 12, 10)),
+      tracker.trackGeo(new THREE.SphereGeometry(0.085, 14, 12)),
       trouserMat
     );
     knee.position.set(0, 0.495, 0.005);
 
     const thigh = new THREE.Mesh(
-      tracker.trackGeo(new THREE.CylinderGeometry(0.088, 0.068, 0.43, 14)),
+      tracker.trackGeo(new THREE.CylinderGeometry(0.106, 0.084, 0.44, 16)),
       trouserMat
     );
     thigh.position.set(0, 0.70, 0);
 
-    legGroup.add(shoeHeel, shoeBridge, shoeToe, calf, knee, thigh);
+    const frontCrease = new THREE.Mesh(
+      tracker.trackGeo(new THREE.BoxGeometry(0.014, 0.78, 0.02)),
+      trouserMat
+    );
+    frontCrease.position.set(0, 0.48, 0.082);
+
+    legGroup.add(shoeHeel, shoeBridge, shoeToe, calf, knee, thigh, frontCrease);
     return legGroup;
   };
   root.add(buildLeg(-1), buildLeg(1));
@@ -468,201 +505,293 @@ export function buildLuxuryInvestorRig(
   bodyPivot.position.set(0, 0.90, 0);
   root.add(bodyPivot);
 
-  // Tailored jacket hips & waist taper
+  // Tailored 3-piece suit lower blazer skirt & hips matching soldier chest/vest width (~0.56w x 0.36d)
   const hips = new THREE.Mesh(
-    tracker.trackGeo(new THREE.CylinderGeometry(0.16, 0.184, 0.19, 16)),
+    tracker.trackGeo(new THREE.CylinderGeometry(0.205, 0.236, 0.24, 20)),
     suitMat
   );
-  hips.scale.set(1.18, 1.0, 0.72);
-  hips.position.y = 0.045;
+  hips.scale.set(1.18, 1.0, 0.78);
+  hips.position.y = 0.03;
   bodyPivot.add(hips);
 
   const chest = new THREE.Mesh(
-    tracker.trackGeo(new THREE.CylinderGeometry(0.205, 0.158, 0.45, 18)),
+    tracker.trackGeo(new THREE.CylinderGeometry(0.246, 0.198, 0.49, 22)),
     suitMat
   );
-  chest.scale.set(1.18, 1.0, 0.72);
-  chest.position.y = 0.295;
+  chest.scale.set(1.18, 1.0, 0.78);
+  chest.position.y = 0.34;
   bodyPivot.add(chest);
 
-  // Sculpted anatomic shoulder yoke + natural deltoid caps
+  // Sculpted broad athletic shoulder yoke & deltoid caps matching Guard span (±0.295 + 0.088 = ±0.383m)
   const shoulderYoke = new THREE.Mesh(
-    tracker.trackGeo(new THREE.CapsuleGeometry(0.068, 0.34, 8, 12)),
+    tracker.trackGeo(new THREE.CapsuleGeometry(0.086, 0.42, 8, 12)),
     suitMat
   );
   shoulderYoke.rotation.z = Math.PI / 2;
-  shoulderYoke.scale.set(1.0, 0.88, 1.35);
-  shoulderYoke.position.set(0, 0.468, 0);
+  shoulderYoke.scale.set(1.0, 0.90, 1.38);
+  shoulderYoke.position.set(0, 0.53, 0);
   bodyPivot.add(shoulderYoke);
 
-  const deltoidGeo = tracker.trackGeo(new THREE.SphereGeometry(0.072, 12, 10));
+  const deltoidGeo = tracker.trackGeo(new THREE.SphereGeometry(0.088, 14, 12));
   const deltoidL = new THREE.Mesh(deltoidGeo, suitMat);
-  deltoidL.scale.set(1.0, 0.92, 0.92);
-  deltoidL.position.set(0.245, 0.46, 0);
+  deltoidL.scale.set(1.0, 0.95, 0.96);
+  deltoidL.position.set(0.292, 0.525, 0);
   const deltoidR = new THREE.Mesh(deltoidGeo, suitMat);
-  deltoidR.scale.set(1.0, 0.92, 0.92);
-  deltoidR.position.set(-0.245, 0.46, 0);
+  deltoidR.scale.set(1.0, 0.95, 0.96);
+  deltoidR.position.set(-0.292, 0.525, 0);
   bodyPivot.add(deltoidL, deltoidR);
 
-  // Shirt front & collar
-  const shirtFront = new THREE.Mesh(
-    tracker.trackGeo(new THREE.BoxGeometry(0.11, 0.25, 0.035)),
-    shirtMat
-  );
-  shirtFront.position.set(0, 0.42, 0.128);
-  bodyPivot.add(shirtFront);
+  // Structured open blazer front panels framing the tailored waistcoat
+  const frontPanelGeo = tracker.trackGeo(new THREE.BoxGeometry(0.145, 0.45, 0.048));
+  const frontPanelL = new THREE.Mesh(frontPanelGeo, suitMat);
+  frontPanelL.position.set(0.115, 0.255, 0.155);
+  frontPanelL.rotation.y = 0.12;
+  frontPanelL.rotation.z = 0.06;
+  const frontPanelR = new THREE.Mesh(frontPanelGeo, suitMat);
+  frontPanelR.position.set(-0.115, 0.255, 0.155);
+  frontPanelR.rotation.y = -0.12;
+  frontPanelR.rotation.z = -0.06;
+  bodyPivot.add(frontPanelL, frontPanelR);
 
-  const collar = new THREE.Mesh(
-    tracker.trackGeo(new THREE.CylinderGeometry(0.072, 0.078, 0.06, 12)),
-    shirtMat
+  // Inner tailored waistcoat / vest + 4 gold vest buttons
+  const waistcoat = new THREE.Mesh(
+    tracker.trackGeo(new THREE.BoxGeometry(0.195, 0.30, 0.038)),
+    vestMat
   );
-  collar.position.set(0, 0.545, 0.01);
-  bodyPivot.add(collar);
+  waistcoat.position.set(0, 0.285, 0.148);
+  bodyPivot.add(waistcoat);
 
-  // Silk tie + gold clasp
-  const tie = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(0.044, 0.25, 0.018)), tieMat);
-  tie.position.set(0, 0.39, 0.146);
-  const tieKnot = new THREE.Mesh(
-    tracker.trackGeo(new THREE.BoxGeometry(0.052, 0.05, 0.028)),
-    tieMat
+  const vestBtnGeo = tracker.trackGeo(new THREE.CylinderGeometry(0.008, 0.008, 0.01, 8));
+  vestBtnGeo.rotateX(Math.PI / 2);
+  for (const vy of [0.32, 0.27, 0.22, 0.17]) {
+    const vb = new THREE.Mesh(vestBtnGeo, goldMat);
+    vb.position.set(0, vy, 0.171);
+    bodyPivot.add(vb);
+  }
+
+  // Leather dress belt + brushed gold buckle
+  const belt = new THREE.Mesh(
+    tracker.trackGeo(new THREE.BoxGeometry(0.42, 0.042, 0.04)),
+    leatherMat
   );
-  tieKnot.position.set(0, 0.505, 0.148);
-  const tiePin = new THREE.Mesh(
-    tracker.trackGeo(new THREE.BoxGeometry(0.046, 0.009, 0.008)),
+  belt.position.set(0, 0.055, 0.155);
+  const beltBuckle = new THREE.Mesh(
+    tracker.trackGeo(new THREE.BoxGeometry(0.058, 0.048, 0.018)),
     goldMat
   );
-  tiePin.position.set(0, 0.39, 0.156);
+  beltBuckle.position.set(0, 0.055, 0.174);
+  bodyPivot.add(belt, beltBuckle);
+
+  // Crisp tailored dress shirt V-front & spread collar
+  const shirtFront = new THREE.Mesh(
+    tracker.trackGeo(new THREE.BoxGeometry(0.135, 0.26, 0.036)),
+    shirtMat
+  );
+  shirtFront.position.set(0, 0.455, 0.154);
+  const collar = new THREE.Mesh(
+    tracker.trackGeo(new THREE.CylinderGeometry(0.082, 0.09, 0.065, 14)),
+    shirtMat
+  );
+  collar.position.set(0, 0.60, 0.01);
+  const collarWingGeo = tracker.trackGeo(new THREE.BoxGeometry(0.055, 0.042, 0.018));
+  const collarWingL = new THREE.Mesh(collarWingGeo, shirtMat);
+  collarWingL.position.set(0.042, 0.568, 0.165);
+  collarWingL.rotation.z = -0.35;
+  const collarWingR = new THREE.Mesh(collarWingGeo, shirtMat);
+  collarWingR.position.set(-0.042, 0.568, 0.165);
+  collarWingR.rotation.z = 0.35;
+  bodyPivot.add(shirtFront, collar, collarWingL, collarWingR);
+
+  // Silk necktie with Windsor knot, tapered blade & gold tie clasp
+  const tie = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(0.054, 0.265, 0.02)), tieMat);
+  tie.position.set(0, 0.405, 0.172);
+  const tieKnot = new THREE.Mesh(
+    tracker.trackGeo(new THREE.BoxGeometry(0.064, 0.058, 0.032)),
+    tieMat
+  );
+  tieKnot.position.set(0, 0.542, 0.174);
+  const tiePin = new THREE.Mesh(
+    tracker.trackGeo(new THREE.BoxGeometry(0.056, 0.011, 0.01)),
+    goldMat
+  );
+  tiePin.position.set(0, 0.415, 0.184);
   bodyPivot.add(tie, tieKnot, tiePin);
 
-  // Tailored suit lapels & breast pocket square
-  const lapelGeo = tracker.trackGeo(new THREE.BoxGeometry(0.055, 0.24, 0.022));
-  const lapelL = new THREE.Mesh(lapelGeo, suitMat);
-  lapelL.position.set(0.07, 0.415, 0.138);
-  lapelL.rotation.z = 0.22;
-  const lapelR = new THREE.Mesh(lapelGeo, suitMat);
-  lapelR.position.set(-0.07, 0.415, 0.138);
-  lapelR.rotation.z = -0.22;
-  const btnGeo = tracker.trackGeo(new THREE.CylinderGeometry(0.011, 0.011, 0.012, 8));
+  // 3D Sculpted notched peak lapels, blazer collar wrap, flap pockets & silk pocket square
+  const blazerCollarWrap = new THREE.Mesh(
+    tracker.trackGeo(new THREE.CylinderGeometry(0.112, 0.118, 0.058, 16, 1, false, Math.PI * 0.25, Math.PI * 1.5)),
+    lapelTrimMat
+  );
+  blazerCollarWrap.position.set(0, 0.585, -0.002);
+  bodyPivot.add(blazerCollarWrap);
+
+  const lapelGeo = tracker.trackGeo(new THREE.BoxGeometry(0.068, 0.29, 0.026));
+  const lapelL = new THREE.Mesh(lapelGeo, lapelTrimMat);
+  lapelL.position.set(0.088, 0.445, 0.168);
+  lapelL.rotation.z = 0.24;
+  lapelL.rotation.y = 0.1;
+  const lapelR = new THREE.Mesh(lapelGeo, lapelTrimMat);
+  lapelR.position.set(-0.088, 0.445, 0.168);
+  lapelR.rotation.z = -0.24;
+  lapelR.rotation.y = -0.1;
+
+  const peakGeo = tracker.trackGeo(new THREE.BoxGeometry(0.048, 0.075, 0.024));
+  const peakL = new THREE.Mesh(peakGeo, lapelTrimMat);
+  peakL.position.set(0.116, 0.528, 0.162);
+  peakL.rotation.z = -0.52;
+  const peakR = new THREE.Mesh(peakGeo, lapelTrimMat);
+  peakR.position.set(-0.116, 0.528, 0.162);
+  peakR.rotation.z = 0.52;
+
+  const btnGeo = tracker.trackGeo(new THREE.CylinderGeometry(0.013, 0.013, 0.014, 10));
   btnGeo.rotateX(Math.PI / 2);
   const btn1 = new THREE.Mesh(btnGeo, goldMat);
-  btn1.position.set(0, 0.23, 0.145);
+  btn1.position.set(0, 0.20, 0.177);
   const btn2 = new THREE.Mesh(btnGeo, goldMat);
-  btn2.position.set(0, 0.15, 0.142);
+  btn2.position.set(0, 0.105, 0.175);
+
+  const weltPocket = new THREE.Mesh(
+    tracker.trackGeo(new THREE.BoxGeometry(0.076, 0.016, 0.014)),
+    lapelTrimMat
+  );
+  weltPocket.position.set(0.142, 0.422, 0.172);
+  weltPocket.rotation.z = -0.12;
   const pocketSquare = new THREE.Mesh(
-    tracker.trackGeo(new THREE.BoxGeometry(0.052, 0.025, 0.015)),
+    tracker.trackGeo(new THREE.BoxGeometry(0.062, 0.032, 0.016)),
     pocketMat
   );
-  pocketSquare.position.set(0.115, 0.40, 0.138);
+  pocketSquare.position.set(0.142, 0.436, 0.174);
   pocketSquare.rotation.z = -0.14;
-  bodyPivot.add(lapelL, lapelR, btn1, btn2, pocketSquare);
 
-  // Faceless Head — full black cowl + sculpted ornate patterned black mask (NO skin, eyes, or nose)
+  const sidePocketGeo = tracker.trackGeo(new THREE.BoxGeometry(0.10, 0.022, 0.016));
+  const sidePocketL = new THREE.Mesh(sidePocketGeo, lapelTrimMat);
+  sidePocketL.position.set(0.168, 0.095, 0.168);
+  const sidePocketR = new THREE.Mesh(sidePocketGeo, lapelTrimMat);
+  sidePocketR.position.set(-0.168, 0.095, 0.168);
+
+  bodyPivot.add(
+    lapelL,
+    lapelR,
+    peakL,
+    peakR,
+    btn1,
+    btn2,
+    weltPocket,
+    pocketSquare,
+    sidePocketL,
+    sidePocketR
+  );
+
+  // Faceless Head — full black cowl + sculpted ornate patterned black mask matching Guard height (~2.16m world)
   const headPivot = new THREE.Group();
-  headPivot.position.set(0, 0.57, 0.005);
+  headPivot.position.set(0, 0.635, 0.005);
   bodyPivot.add(headPivot);
 
   const neckCowl = new THREE.Mesh(
-    tracker.trackGeo(new THREE.CylinderGeometry(0.058, 0.068, 0.095, 14)),
+    tracker.trackGeo(new THREE.CylinderGeometry(0.068, 0.080, 0.11, 16)),
     cowlMat
   );
-  neckCowl.position.y = 0.036;
+  neckCowl.position.y = 0.04;
 
-  // Back & top hood enclosing entire cranium seamlessly
   const hoodBack = new THREE.Mesh(
-    tracker.trackGeo(new THREE.SphereGeometry(0.11, 18, 16)),
+    tracker.trackGeo(new THREE.SphereGeometry(0.136, 20, 18)),
     cowlMat
   );
-  hoodBack.scale.set(0.91, 1.13, 0.98);
-  hoodBack.position.set(0, 0.16, -0.006);
+  hoodBack.scale.set(0.94, 1.14, 1.0);
+  hoodBack.position.set(0, 0.182, -0.006);
 
   // Contoured black front face-mask shell mapped with fine glowing blue/red filigree patterns
   const frontMask = new THREE.Mesh(
-    tracker.trackGeo(new THREE.SphereGeometry(0.104, 20, 18)),
+    tracker.trackGeo(new THREE.SphereGeometry(0.130, 22, 18)),
     maskMat
   );
-  frontMask.scale.set(0.86, 1.08, 0.94);
-  frontMask.position.set(0, 0.156, 0.01);
+  frontMask.scale.set(0.88, 1.09, 0.95);
+  frontMask.position.set(0, 0.178, 0.014);
   frontMask.rotation.y = -Math.PI / 2; // Center UV u=0.5 directly forward (+Z)
 
-  // Subtle sculpted mask bridge contour (no skin, eyes, or nose)
   const maskRidge = new THREE.Mesh(
-    tracker.trackGeo(new THREE.CapsuleGeometry(0.008, 0.085, 6, 8)),
+    tracker.trackGeo(new THREE.CapsuleGeometry(0.010, 0.102, 6, 8)),
     cowlMat
   );
-  maskRidge.position.set(0, 0.15, 0.098);
+  maskRidge.position.set(0, 0.172, 0.126);
 
   headPivot.add(neckCowl, hoodBack, frontMask, maskRidge);
 
-  // Articulated 2-segment human arms + realistic gesturing 5-fingered hands
+  // Articulated 2-segment human arms matching soldier limb fullness + tailored French cuffs
   const buildArm = (sideSign: number) => {
     const shoulder = new THREE.Group();
-    shoulder.position.set(sideSign * 0.255, 0.46, 0);
+    shoulder.position.set(sideSign * 0.295, 0.52, 0);
 
     const upperArm = new THREE.Mesh(
-      tracker.trackGeo(new THREE.CylinderGeometry(0.056, 0.047, 0.27, 12)),
+      tracker.trackGeo(new THREE.CylinderGeometry(0.070, 0.058, 0.30, 14)),
       suitMat
     );
-    upperArm.position.y = -0.13;
+    upperArm.position.y = -0.145;
     shoulder.add(upperArm);
 
     const elbowJoint = new THREE.Mesh(
-      tracker.trackGeo(new THREE.SphereGeometry(0.047, 10, 8)),
+      tracker.trackGeo(new THREE.SphereGeometry(0.058, 12, 10)),
       suitMat
     );
-    elbowJoint.position.y = -0.26;
+    elbowJoint.position.y = -0.29;
     shoulder.add(elbowJoint);
 
     const elbow = new THREE.Group();
-    elbow.position.set(0, -0.26, 0);
+    elbow.position.set(0, -0.29, 0);
     shoulder.add(elbow);
 
     const forearm = new THREE.Mesh(
-      tracker.trackGeo(new THREE.CylinderGeometry(0.046, 0.036, 0.23, 12)),
+      tracker.trackGeo(new THREE.CylinderGeometry(0.057, 0.044, 0.26, 14)),
       suitMat
     );
-    forearm.position.y = -0.11;
+    forearm.position.y = -0.125;
     const cuff = new THREE.Mesh(
-      tracker.trackGeo(new THREE.CylinderGeometry(0.036, 0.035, 0.024, 12)),
+      tracker.trackGeo(new THREE.CylinderGeometry(0.044, 0.043, 0.028, 12)),
       shirtMat
     );
-    cuff.position.y = -0.228;
-    elbow.add(forearm, cuff);
+    cuff.position.y = -0.258;
+    const cufflink = new THREE.Mesh(
+      tracker.trackGeo(new THREE.SphereGeometry(0.009, 8, 6)),
+      goldMat
+    );
+    cufflink.position.set(sideSign * 0.043, -0.258, -0.008);
+    elbow.add(forearm, cuff, cufflink);
 
     // Wrist & Realistic Articulated Hand
     const wrist = new THREE.Group();
-    wrist.position.set(0, -0.245, 0);
+    wrist.position.set(0, -0.275, 0);
     elbow.add(wrist);
 
     const palm = new THREE.Mesh(
-      tracker.trackGeo(new THREE.BoxGeometry(0.032, 0.072, 0.068)),
+      tracker.trackGeo(new THREE.BoxGeometry(0.038, 0.084, 0.080)),
       gloveMat
     );
-    palm.position.set(0, -0.038, 0.006);
+    palm.position.set(0, -0.044, 0.007);
     wrist.add(palm);
 
     const thumb = new THREE.Mesh(
-      tracker.trackGeo(new THREE.CapsuleGeometry(0.0085, 0.032, 4, 6)),
+      tracker.trackGeo(new THREE.CapsuleGeometry(0.010, 0.038, 4, 6)),
       gloveMat
     );
-    thumb.position.set(-sideSign * 0.012, -0.032, 0.038);
+    thumb.position.set(-sideSign * 0.014, -0.038, 0.044);
     thumb.rotation.x = 0.55;
     wrist.add(thumb);
 
     // Extended pointing index finger (shown cleanly when handMode === 'point')
     const pointIndex = new THREE.Mesh(
-      tracker.trackGeo(new THREE.CapsuleGeometry(0.0082, 0.056, 4, 6)),
+      tracker.trackGeo(new THREE.CapsuleGeometry(0.0095, 0.066, 4, 6)),
       gloveMat
     );
-    pointIndex.position.set(0, -0.095, 0.022);
+    pointIndex.position.set(0, -0.110, 0.026);
     pointIndex.rotation.x = 0.16;
     wrist.add(pointIndex);
 
     // Three supporting curled/open fingers for authentic human hand silhouette
     const curledRestFingers = new THREE.Group();
-    const fingerGeo = tracker.trackGeo(new THREE.CapsuleGeometry(0.0075, 0.042, 4, 6));
+    const fingerGeo = tracker.trackGeo(new THREE.CapsuleGeometry(0.0088, 0.048, 4, 6));
     for (let f = 0; f < 3; f++) {
       const fMesh = new THREE.Mesh(fingerGeo, gloveMat);
-      fMesh.position.set(sideSign * 0.004, -0.082 + f * 0.002, 0.006 - f * 0.016);
+      fMesh.position.set(sideSign * 0.004, -0.094 + f * 0.002, 0.007 - f * 0.018);
       curledRestFingers.add(fMesh);
     }
     wrist.add(curledRestFingers);
@@ -670,10 +799,10 @@ export function buildLuxuryInvestorRig(
     // Luxury gold watch on left wrist
     if (sideSign > 0) {
       const watch = new THREE.Mesh(
-        tracker.trackGeo(new THREE.CylinderGeometry(0.041, 0.041, 0.018, 12)),
+        tracker.trackGeo(new THREE.CylinderGeometry(0.049, 0.049, 0.020, 14)),
         goldMat
       );
-      watch.position.y = -0.214;
+      watch.position.y = -0.240;
       elbow.add(watch);
     }
 
@@ -691,30 +820,30 @@ export function buildLuxuryInvestorRig(
   // Briefcase in right hand for 2 investors
   if (spec.hasBriefcase) {
     const caseGroup = new THREE.Group();
-    caseGroup.position.set(-0.02, -0.32, 0.01);
+    caseGroup.position.set(-0.02, -0.355, 0.01);
     caseGroup.rotation.y = Math.PI / 2;
 
     const caseBody = new THREE.Mesh(
-      tracker.trackGeo(new THREE.BoxGeometry(0.44, 0.31, 0.115)),
+      tracker.trackGeo(new THREE.BoxGeometry(0.46, 0.32, 0.12)),
       leatherMat
     );
-    caseBody.position.y = -0.155;
+    caseBody.position.y = -0.16;
     const handle = new THREE.Mesh(
-      tracker.trackGeo(new THREE.TorusGeometry(0.055, 0.011, 8, 14, Math.PI)),
+      tracker.trackGeo(new THREE.TorusGeometry(0.058, 0.012, 8, 14, Math.PI)),
       leatherMat
     );
     handle.position.y = 0.0;
-    const claspGeo = tracker.trackGeo(new THREE.BoxGeometry(0.032, 0.024, 0.122));
+    const claspGeo = tracker.trackGeo(new THREE.BoxGeometry(0.034, 0.026, 0.126));
     const claspL = new THREE.Mesh(claspGeo, goldMat);
-    claspL.position.set(-0.11, -0.025, 0);
+    claspL.position.set(-0.115, -0.025, 0);
     const claspR = new THREE.Mesh(claspGeo, goldMat);
-    claspR.position.set(0.11, -0.025, 0);
+    claspR.position.set(0.115, -0.025, 0);
 
-    const cornerGeo = tracker.trackGeo(new THREE.BoxGeometry(0.045, 0.045, 0.12));
+    const cornerGeo = tracker.trackGeo(new THREE.BoxGeometry(0.048, 0.048, 0.124));
     const c1 = new THREE.Mesh(cornerGeo, goldMat);
-    c1.position.set(-0.20, -0.29, 0);
+    c1.position.set(-0.21, -0.30, 0);
     const c2 = new THREE.Mesh(cornerGeo, goldMat);
-    c2.position.set(0.20, -0.29, 0);
+    c2.position.set(0.21, -0.30, 0);
 
     caseGroup.add(caseBody, handle, claspL, claspR, c1, c2);
     rightArm.elbow.add(caseGroup);
@@ -724,26 +853,26 @@ export function buildLuxuryInvestorRig(
   let cigarEmberMat: THREE.MeshStandardMaterial | null = null;
   if (spec.hasCigar) {
     const cigarGroup = new THREE.Group();
-    cigarGroup.position.set(0.015, -0.275, 0.045);
+    cigarGroup.position.set(0.018, -0.308, 0.052);
     cigarGroup.rotation.set(Math.PI * 0.42, 0.25, 0.1);
 
     const tobaccoMat = tracker.trackMat(
       new THREE.MeshStandardMaterial({ color: '#5c3317', roughness: 0.84, metalness: 0.03 })
     );
     const cigarBody = new THREE.Mesh(
-      tracker.trackGeo(new THREE.CylinderGeometry(0.012, 0.011, 0.145, 10)),
+      tracker.trackGeo(new THREE.CylinderGeometry(0.013, 0.012, 0.155, 10)),
       tobaccoMat
     );
     const band = new THREE.Mesh(
-      tracker.trackGeo(new THREE.CylinderGeometry(0.0126, 0.0126, 0.02, 10)),
+      tracker.trackGeo(new THREE.CylinderGeometry(0.0138, 0.0138, 0.022, 10)),
       goldMat
     );
     band.position.y = -0.025;
     const ash = new THREE.Mesh(
-      tracker.trackGeo(new THREE.CylinderGeometry(0.011, 0.012, 0.018, 10)),
+      tracker.trackGeo(new THREE.CylinderGeometry(0.012, 0.013, 0.018, 10)),
       tracker.trackMat(new THREE.MeshStandardMaterial({ color: '#9ca3af', roughness: 0.95 }))
     );
-    ash.position.y = 0.078;
+    ash.position.y = 0.082;
     cigarEmberMat = tracker.trackMat(
       new THREE.MeshStandardMaterial({
         color: '#fb923c',
@@ -753,21 +882,21 @@ export function buildLuxuryInvestorRig(
       })
     );
     const emberTip = new THREE.Mesh(
-      tracker.trackGeo(new THREE.SphereGeometry(0.0125, 8, 8)),
+      tracker.trackGeo(new THREE.SphereGeometry(0.0135, 8, 8)),
       cigarEmberMat
     );
-    emberTip.position.y = 0.088;
+    emberTip.position.y = 0.092;
 
     cigarGroup.add(cigarBody, band, ash, emberTip);
     rightArm.elbow.add(cigarGroup);
   }
 
   const smokeAnchor = new THREE.Object3D();
-  smokeAnchor.position.set(0, 0.68, 0.14);
+  smokeAnchor.position.set(0, 0.76, 0.16);
   bodyPivot.add(smokeAnchor);
 
-  // Scale to authentic tall adult human stature balanced beside 1.15x protection guards
-  root.scale.setScalar(1.13);
+  // Exact same world scale (1.15x) & stature as GuardSoldierElement (~2.16m tall, ~0.88m shoulder span)
+  root.scale.setScalar(1.15);
   enableCastReceiveShadows(root);
 
   return {
@@ -1692,7 +1821,7 @@ export function buildAdjacentHouseRig(
       slotId: 'north-castle-house-demo',
       region: 'north',
       neighborhood: 'north-castle',
-      position: { x: -84, y: parentCtx.getGroundHeight(-84, -220), z: -220 },
+      position: { x: -84, y: parentCtx.getGroundHeight(-84, -177), z: -177 },
       rotationY: 0,
       footprint: { width: 15.4, depth: 11.8 },
     },

@@ -430,6 +430,7 @@ const cinematicCameraDefinition: ElementModuleDefinition = {
     'Autonomous 8-stage cinematic world tour flying over North/South neighborhoods, winding river, 3 bridges, and live elements while yielding gracefully to manual user input.',
   region: 'north',
   neighborhood: 'north-castle',
+  autoSpawn: false,
   defaultVariant: 'world-tour',
   variants: ['world-tour'],
   defaultFootprint: { width: 2.8, depth: 2.8 },

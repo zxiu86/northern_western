@@ -49,7 +49,7 @@ export const DEFAULT_WORLD_CONFIG: WorldConfig = {
     bankTintColor: '#4a6645',
     terrainRoughness: 0.97,
     foliageColor: '#427141',
-    treeDensity: 1.0,
+    treeDensity: 0,
     treeScale: 1.0,
     roadAsphaltShade: 1.0,
   },

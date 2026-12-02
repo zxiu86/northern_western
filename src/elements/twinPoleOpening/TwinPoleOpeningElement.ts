@@ -39,24 +39,25 @@ import {
 
 type PlaybackMode = 'idle' | 'playing' | 'paused' | 'completed';
 
-const _smokeBasePos = new THREE.Vector3(-0.02, 1.54, 0.16);
+const _smokeBasePos = new THREE.Vector3(-0.02, 1.66, 0.17);
 
 /**
- * TwinPoleOpeningElement — "مدينة القطبين — Twin-Pole City Launch" (70s)
+ * TwinPoleOpeningElement — "مدينة القطبين — Twin-Pole City Launch" (80s)
  * ---------------------------------------------------------------------------
  * Synchronized cinematic launch sequence:
  *  1. 8-second stationary centered overhead opening (x=0, z=0) showing both poles.
  *  2. Al-Marbat Main Bridge: 5-second stationary frame + sweep of 4 faceless black-masked
- *     investors (random blue patterns North, random red patterns South) 5m apart actively
- *     gesturing/pointing with human hands, 2 briefcases, 1 smoking Cuban cigar, 4 protection
- *     guard soldiers standing behind them, and 4 luxury sedans parked behind.
+ *     investors matching guard soldier stature (random blue patterns North, random red patterns
+ *     South) 5m apart actively gesturing/pointing with human hands, 2 briefcases, 1 smoking
+ *     Cuban cigar, 4 protection guard soldiers standing behind them, and 4 luxury sedans.
  *  3. Blue holographic Police Station rising from underground under a semi-human camera
  *     angle, holding cleanly, then sinking back underground and disappearing as camera leaves.
  *  4. Immediate move next door where holographic blue LowPolyHouseElement rises under the
  *     identical semi-human angle, holds, then sinks underground and disappears.
- *  5. Executive sedan spawns on the Eastern Bridge south road driving at balanced speed toward
- *     the Eastern Bridge checkpoint, then camera detaches and glides smoothly UNDER the East,
- *     Main Central, and West Bridges before finishing over the western river channel.
+ *  5. Executive sedan spawns on the exact same street in front of the House/Police plots,
+ *     camera smoothly settles behind it along North collector roads to the Eastern Bridge
+ *     checkpoint, then detaches and glides continuously with zero pauses UNDER the East,
+ *     Main Central, and West Bridges until finishing past West Bridge.
  */
 export function createTwinPoleOpeningElement(manifest: ElementManifest): ElementInstance {
   const tracker = new ElementResourceTracker();
@@ -490,9 +491,9 @@ const twinPoleOpeningDefinition: ElementModuleDefinition = {
   id: 'twin-pole-opening-01',
   type: 'twin-pole-opening',
   name: 'Twin-Pole Opening — افتتاح مدينة القطبين',
-  label: 'Twin-Pole City Launch Film (70s)',
+  label: 'Twin-Pole City Launch Film (80s)',
   description:
-    'Twin-Pole City launch film: 8s stationary world opening, 5s stationary masked investors with guards and gestures on Al-Marbat Bridge, blue holographic Police Station & LowPolyHouse rising and retracting underground, and Eastern Bridge checkpoint sedan chase finishing under all 3 bridges.',
+    'Twin-Pole City launch film: 8s stationary world opening, 5s stationary masked investors with guards and gestures on Al-Marbat Bridge, blue holographic Police Station & LowPolyHouse rising and retracting underground, and same-street sedan chase to Eastern Bridge followed by a continuous zero-stop glide under all 3 bridges.',
   region: 'north',
   neighborhood: 'north-castle',
   defaultVariant: 'launch-film',
