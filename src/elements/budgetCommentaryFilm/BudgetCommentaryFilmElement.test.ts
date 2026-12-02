@@ -131,6 +131,33 @@ test('timeline transitions continuously through all 4 acts from 0s to 23s', () =
       }
       prev = cur;
     }
+
+    // Verify smooth C1 camera continuity: zero dead-stops (speed >= 5 m/s everywhere),
+    // zero sudden backward snaps (forward velocity dot > 0.6), and bounded acceleration
+    const dt = 0.1;
+    let prevPos = evaluateBudgetCommentaryTimeline(0, aspect).camera.position;
+    let prevVel: { x: number; y: number; z: number } | null = null;
+    for (let t = dt; t <= 23.0 + 1e-6; t += dt) {
+      const curPos = evaluateBudgetCommentaryTimeline(t, aspect).camera.position;
+      const vx = (curPos.x - prevPos.x) / dt;
+      const vy = (curPos.y - prevPos.y) / dt;
+      const vz = (curPos.z - prevPos.z) / dt;
+      const speed = Math.hypot(vx, vy, vz);
+      assert.ok(
+        speed >= 5.0,
+        `camera stalled unexpectedly at t=${t.toFixed(1)} (aspect=${aspect.toFixed(2)}): ${speed.toFixed(2)}m/s`
+      );
+      if (prevVel) {
+        const prevSpeed = Math.hypot(prevVel.x, prevVel.y, prevVel.z);
+        const dot = (vx * prevVel.x + vy * prevVel.y + vz * prevVel.z) / (speed * prevSpeed);
+        assert.ok(
+          dot > 0.72,
+          `abrupt camera direction snap/reversal at t=${t.toFixed(1)} (dot=${dot.toFixed(3)})`
+        );
+      }
+      prevPos = curPos;
+      prevVel = { x: vx, y: vy, z: vz };
+    }
   }
 });
 

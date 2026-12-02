@@ -200,6 +200,7 @@ export class WorldScene {
   private targetNightFactor = 0;
   private shadowsEnabled: boolean;
   private shadowMapDirty = true;
+  private frustumShadowDirty = false;
   private shadowFrameCounter = 0;
   private lastShadowSize = 2048;
   private lastShadowRange = 980;
@@ -1034,7 +1035,7 @@ export class WorldScene {
     }
 
     if (visibilityChanged) {
-      this.shadowMapDirty = true;
+      this.frustumShadowDirty = true;
     }
     if (this.contactShadowsDirty) {
       this.syncContactShadows();
@@ -1045,14 +1046,19 @@ export class WorldScene {
         // Night scene has virtually zero directional sun — skip costly shadow-map pass completely
         this.renderer.shadowMap.needsUpdate = false;
         this.shadowMapDirty = false;
+        this.frustumShadowDirty = false;
       } else {
         const animStats = Core.getAnimationStats();
         const stride = this.deviceProfile.isMobile ? 5 : 3;
         this.shadowFrameCounter = (this.shadowFrameCounter + 1) % stride;
         const hasMovingCasters = animStats.updatedLastTick > 0;
-        if (this.shadowMapDirty || (hasMovingCasters && this.shadowFrameCounter === 0)) {
+        if (
+          this.shadowMapDirty ||
+          ((this.frustumShadowDirty || hasMovingCasters) && this.shadowFrameCounter === 0)
+        ) {
           this.renderer.shadowMap.needsUpdate = true;
           this.shadowMapDirty = false;
+          this.frustumShadowDirty = false;
         }
       }
     }
@@ -1158,7 +1164,7 @@ export class WorldScene {
           const flippedToStopped = !advanced.playing && this.livePlayer.playing;
           this.livePlayer = advanced;
           shouldEvalLive = true;
-          if (flippedToStopped || now - this.lastLivePlayerUiSyncMs >= 75) {
+          if (flippedToStopped || now - this.lastLivePlayerUiSyncMs >= 150) {
             this.lastLivePlayerUiSyncMs = now;
             this.onLivePlayerUpdate?.({ ...this.livePlayer });
           }

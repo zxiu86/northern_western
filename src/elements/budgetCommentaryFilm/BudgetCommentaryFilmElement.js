@@ -101,9 +101,19 @@ function createCanvasTexturePair(width, height, tracker) {
     fallback.colorSpace = THREE.SRGBColorSpace;
     fallback.needsUpdate = true;
     tracker.trackTex(fallback);
-    return { canvas: null, ctx2d: null, texture: fallback, lastKey: '' };
+    return {
+      canvas: null,
+      ctx2d: null,
+      backdropCanvas: null,
+      backdropCtx2d: null,
+      backdropKey: '',
+      texture: fallback,
+      lastKey: '',
+    };
   }
   const ctx2d = canvas.getContext('2d');
+  const backdropCanvas = create2DCanvas(width, height);
+  const backdropCtx2d = backdropCanvas ? backdropCanvas.getContext('2d') : null;
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.generateMipmaps = true;
@@ -111,7 +121,15 @@ function createCanvasTexturePair(width, height, tracker) {
   texture.magFilter = THREE.LinearFilter;
   texture.anisotropy = 16;
   tracker.trackTex(texture);
-  return { canvas, ctx2d, texture, lastKey: '' };
+  return {
+    canvas,
+    ctx2d,
+    backdropCanvas,
+    backdropCtx2d,
+    backdropKey: '',
+    texture,
+    lastKey: '',
+  };
 }
 
 function roundRectPath(ctx, x, y, w, h, r) {
@@ -178,121 +196,236 @@ function createResourceTracker() {
 }
 
 /**
- * Dual-aspect keyframes for a seamless, continuous 23-second 3D camera choreography
- * tailored for both Landscape (16:9) and Vertical Short-Form (9:16) viewports.
+ * Continuous spatial waypoints for Landscape (16:9) & Vertical Shorts (9:16).
+ * Points with `t !== null` define showcase timing anchors (gentle slow-cruise holds
+ * ONLY at the 4 required story beats); points with `t === null` are pure spatial curve
+ * guides ensuring sweeping cross-river/skyline arcs with zero velocity bumps or stalls.
  */
-const CAMERA_KEYFRAMES_LANDSCAPE = [
-  // Act 1: 00:00 – 00:05 | Aerial city sweep gliding smoothly onto North Monument
+const CAMERA_WAYPOINTS_LANDSCAPE = [
+  // Act 1: 00:00 – 04:50 | Continuous aerial glide onto North Monument -> gentle showcase orbit
   { t: 0.0, pos: [-215, 110, -38], target: [-108, 14, -220], fov: 46 },
-  { t: 2.3, pos: [-136, 54, -112], target: [-108, 17, -220], fov: 44 },
-  { t: 4.5, pos: [-80, 29, -146], target: [-108, 18, -220], fov: 42 },
+  { t: null, pos: [-148, 58, -104], target: [-108, 16, -220], fov: 44.5 },
+  { t: 2.8, pos: [-112, 40, -128], target: [-108, 17, -220], fov: 43.5 },
+  { t: 4.5, pos: [-78, 29, -146], target: [-108, 18, -220], fov: 42 },
 
-  // Act 2: 00:05 – 00:09 | Cross river & Grand Central Bridge into South City
-  { t: 5.8, pos: [-25, 52, -45], target: [45, 16, 65], fov: 46 },
-  { t: 7.2, pos: [65, 52, 75], target: [115, 17, 210], fov: 45 },
-  { t: 8.8, pos: [158, 32, 178], target: [134, 18, 265], fov: 43 },
+  // Act 2: 04:50 – 08:80 | Uninterrupted East-bank cross-river sweep -> wide East-to-West South showcase arc
+  { t: null, pos: [-14, 52, -32], target: [-28, 17, -64], fov: 45.5 },
+  { t: null, pos: [70, 46, 52], target: [64, 17, 132], fov: 45 },
+  { t: null, pos: [132, 39, 118], target: [118, 18, 232], fov: 44.5 },
+  { t: 7.3, pos: [148, 34, 162], target: [135, 18, 265], fov: 44 },
+  { t: 8.8, pos: [112, 32, 174], target: [135, 18, 265], fov: 43 },
 
-  // Act 3: 00:09 – 00:16 | Twin-bank overview keeping North Monument right of left-side comment card
-  { t: 10.4, pos: [58, 54, 128], target: [-122, 21, -165], fov: 46 },
-  { t: 12.8, pos: [4, 48, 96], target: [-134, 22, -205], fov: 45 },
-  { t: 15.4, pos: [-54, 46, 84], target: [-126, 23, -218], fov: 44 },
+  // Act 3: 08:80 – 14:60 | Fluid sweeping return arc (zero reversal) -> gentle drift framing North + Comment Card
+  { t: null, pos: [48, 52, 126], target: [28, 19, 64], fov: 46 },
+  { t: 11.7, pos: [-10, 48, 92], target: [-124, 21, -184], fov: 45 },
+  { t: 14.6, pos: [-56, 45, 84], target: [-124, 22, -210], fov: 44 },
 
-  // Act 4: 00:16 – 00:23 | Construction Site + Profit Telemetry + Wide City Skyline Finale
-  { t: 17.0, pos: [-168, 42, 156], target: [-98, 17, 232], fov: 45 },
-  { t: 19.2, pos: [-174, 40, 294], target: [-92, 18, 238], fov: 45 },
-  { t: 21.4, pos: [-176, 50, 312], target: [-74, 18, 175], fov: 47 },
-  { t: 23.0, pos: [-180, 60, 324], target: [-58, 17, 130], fov: 48 },
+  // Act 4: 14:60 – 23:00 | Smooth wide turn south to Construction + Profit Chart -> continuous finale orbit
+  { t: null, pos: [-124, 44, 134], target: [-112, 19, 18], fov: 45 },
+  { t: 18.4, pos: [-170, 41, 272], target: [-94, 18, 236], fov: 45 },
+  { t: 23.0, pos: [-180, 56, 322], target: [-64, 17, 150], fov: 48 },
 ];
 
-const CAMERA_KEYFRAMES_PORTRAIT = [
+const CAMERA_WAYPOINTS_PORTRAIT = [
   // Act 1: Hero low-angle vertical approach centering full North Monument in 9:16
   { t: 0.0, pos: [-194, 108, -28], target: [-105, 11, -220], fov: 60 },
-  { t: 2.3, pos: [-114, 44, -110], target: [-106, 13, -220], fov: 58 },
-  { t: 4.5, pos: [-78, 27, -142], target: [-106, 14, -220], fov: 56 },
+  { t: null, pos: [-136, 52, -96], target: [-106, 12.5, -220], fov: 58.5 },
+  { t: 2.8, pos: [-106, 38, -118], target: [-106, 13, -220], fov: 57.5 },
+  { t: 4.5, pos: [-76, 27, -142], target: [-106, 14, -220], fov: 56 },
 
-  // Act 2: Sweeping cross-river flight & vertical reveal centered on South Monument + pillar
-  { t: 5.8, pos: [-16, 54, -40], target: [48, 14, 72], fov: 62 },
-  { t: 7.4, pos: [96, 40, 116], target: [130, 14, 248], fov: 60 },
-  { t: 8.4, pos: [148, 30, 174], target: [132, 14, 265], fov: 59 },
-  { t: 9.05, pos: [144, 30, 174], target: [132, 14, 264], fov: 59 },
+  // Act 2: Continuous East-bank cross-river sweep -> wide East-to-West South showcase arc
+  { t: null, pos: [-12, 50, -24], target: [-22, 14, -56], fov: 61 },
+  { t: null, pos: [68, 46, 52], target: [62, 14, 128], fov: 60.5 },
+  { t: null, pos: [128, 39, 114], target: [116, 14, 228], fov: 60 },
+  { t: 7.3, pos: [144, 34, 158], target: [134, 14, 265], fov: 60 },
+  { t: 8.8, pos: [110, 31, 168], target: [134, 14, 265], fov: 59 },
 
-  // Act 3: Vertical two-tier composition (North Monument upper half, 1.6:1 Comment Card lower half)
-  { t: 10.6, pos: [42, 54, 42], target: [-105, 6, -180], fov: 62 },
-  { t: 12.6, pos: [-74, 35, -116], target: [-105, -2.5, -218], fov: 62 },
-  { t: 14.5, pos: [-82, 33, -110], target: [-105, -0.5, -218], fov: 61 },
-  { t: 15.8, pos: [-118, 46, 36], target: [-112, 10, 120], fov: 63 },
+  // Act 3: Sweeping twin-bank return arc (zero reversal) -> gentle drift framing North above 1.6:1 Comment Card
+  { t: null, pos: [48, 54, 104], target: [68, 10, 126], fov: 62 },
+  { t: null, pos: [-14, 52, -16], target: [-28, 3, -54], fov: 62 },
+  { t: 11.7, pos: [-64, 36, -118], target: [-105, -2.0, -218], fov: 62 },
+  { t: 14.5, pos: [-88, 33, -106], target: [-105, -1.0, -218], fov: 61 },
 
-  // Act 4: Stacked vertical framing (Construction Tower & Lattice Crane cleanly above Profit Chart)
-  { t: 17.2, pos: [-160, 36, 178], target: [-116, 12, 226], fov: 62 },
-  { t: 19.2, pos: [-166, 35, 336], target: [-116, 9.8, 228], fov: 62 },
-  { t: 21.4, pos: [-170, 38, 344], target: [-114, 10.2, 220], fov: 63 },
-  { t: 23.0, pos: [-174, 44, 350], target: [-112, 10.2, 206], fov: 64 },
+  // Act 4: Continuous curve south to stacked Construction Tower + Profit Chart Finale
+  { t: null, pos: [-134, 44, 66], target: [-110, 5, -12], fov: 62 },
+  { t: null, pos: [-156, 38, 198], target: [-114, 9, 178], fov: 62 },
+  { t: 18.4, pos: [-164, 36, 308], target: [-116, 10.2, 228], fov: 62 },
+  { t: 23.0, pos: [-174, 43, 350], target: [-112, 10.2, 206], fov: 64 },
 ];
 
-function sampleKeyframeTrack(frames, t) {
-  if (t <= frames[0].t) {
-    return {
-      position: { x: frames[0].pos[0], y: frames[0].pos[1], z: frames[0].pos[2] },
-      target: { x: frames[0].target[0], y: frames[0].target[1], z: frames[0].target[2] },
-      fov: frames[0].fov,
-    };
-  }
-  const last = frames[frames.length - 1];
-  if (t >= last.t) {
-    return {
-      position: { x: last.pos[0], y: last.pos[1], z: last.pos[2] },
-      target: { x: last.target[0], y: last.target[1], z: last.target[2] },
-      fov: last.fov,
-    };
-  }
+function catmullCentripetalScalar(p0, p1, p2, p3, t0, t1, t2, t3, t) {
+  const a1 = ((t1 - t) / (t1 - t0)) * p0 + ((t - t0) / (t1 - t0)) * p1;
+  const a2 = ((t2 - t) / (t2 - t1)) * p1 + ((t - t1) / (t2 - t1)) * p2;
+  const a3 = ((t3 - t) / (t3 - t2)) * p2 + ((t - t2) / (t3 - t2)) * p3;
+  const b1 = ((t2 - t) / (t2 - t0)) * a1 + ((t - t0) / (t2 - t0)) * a2;
+  const b2 = ((t3 - t) / (t3 - t1)) * a2 + ((t - t1) / (t3 - t1)) * a3;
+  return ((t2 - t) / (t2 - t1)) * b1 + ((t - t1) / (t2 - t1)) * b2;
+}
 
-  let idx = 0;
-  for (let i = 0; i < frames.length - 1; i++) {
-    if (t >= frames[i].t && t <= frames[i + 1].t) {
-      idx = i;
-      break;
+function evalOpenCentripetalVec3(points, segIdx, localT) {
+  const n = points.length;
+  const p1 = points[segIdx];
+  const p2 = points[segIdx + 1];
+  const p0 =
+    segIdx > 0
+      ? points[segIdx - 1]
+      : [2 * p1[0] - p2[0], 2 * p1[1] - p2[1], 2 * p1[2] - p2[2]];
+  const p3 =
+    segIdx + 2 < n
+      ? points[segIdx + 2]
+      : [2 * p2[0] - p1[0], 2 * p2[1] - p1[1], 2 * p2[2] - p1[2]];
+
+  const knot = (a, b) => {
+    const d = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+    return Math.max(Math.sqrt(Math.max(d, 0.05)), 0.15);
+  };
+  const t0 = 0;
+  const t1 = t0 + knot(p0, p1);
+  const t2 = t1 + knot(p1, p2);
+  const t3 = t2 + knot(p2, p3);
+  const t = lerp(t1, t2, localT);
+
+  return [
+    catmullCentripetalScalar(p0[0], p1[0], p2[0], p3[0], t0, t1, t2, t3, t),
+    catmullCentripetalScalar(p0[1], p1[1], p2[1], p3[1], t0, t1, t2, t3, t),
+    catmullCentripetalScalar(p0[2], p1[2], p2[2], p3[2], t0, t1, t2, t3, t),
+  ];
+}
+
+/**
+ * Bakes a 100% smooth Centripetal Catmull-Rom spatial path + Fritsch-Carlson
+ * monotone cubic Hermite time-to-arc-length curve L(t):
+ * - C1 continuous camera velocity (no abrupt braking or acceleration jumps)
+ * - Strictly monotonic arc-length progress (zero backwards loops or erratic stalls)
+ * - Slows gently into an uninterrupted showcase glide ONLY at the 4 key story beats
+ */
+function buildBakedCameraTrack(waypoints) {
+  const SUBDIVS = 48;
+  const rawPos = waypoints.map((w) => w.pos);
+  const rawTgt = waypoints.map((w) => w.target);
+
+  const fineSamples = [];
+  const cumLen = [0];
+  const waypointSampleIndices = new Array(waypoints.length).fill(0);
+  let totalLen = 0;
+
+  for (let seg = 0; seg < waypoints.length - 1; seg++) {
+    waypointSampleIndices[seg] = fineSamples.length;
+    const wA = waypoints[seg];
+    const wB = waypoints[seg + 1];
+    const startStep = seg === 0 ? 0 : 1;
+    for (let step = startStep; step <= SUBDIVS; step++) {
+      const u = step / SUBDIVS;
+      const pos = evalOpenCentripetalVec3(rawPos, seg, u);
+      pos[1] = Math.max(8, pos[1]);
+      const target = evalOpenCentripetalVec3(rawTgt, seg, u);
+      const fov = lerp(wA.fov, wB.fov, u);
+
+      if (fineSamples.length > 0) {
+        const prevPos = fineSamples[fineSamples.length - 1].pos;
+        const ds = Math.hypot(pos[0] - prevPos[0], pos[1] - prevPos[1], pos[2] - prevPos[2]);
+        totalLen += ds;
+        cumLen.push(totalLen);
+      }
+      fineSamples.push({ pos, target, fov });
+    }
+  }
+  waypointSampleIndices[waypoints.length - 1] = fineSamples.length - 1;
+
+  // Extract timed anchors (t_k, L_k) and compute Fritsch-Carlson monotone Hermite slopes
+  const anchors = [];
+  for (let i = 0; i < waypoints.length; i++) {
+    if (typeof waypoints[i].t === 'number') {
+      anchors.push({ t: waypoints[i].t, L: cumLen[waypointSampleIndices[i]] });
     }
   }
 
-  const p0 = frames[Math.max(0, idx - 1)];
-  const p1 = frames[idx];
-  const p2 = frames[idx + 1];
-  const p3 = frames[Math.min(frames.length - 1, idx + 2)];
+  const m = anchors.length;
+  const h = new Array(m - 1);
+  const delta = new Array(m - 1);
+  for (let i = 0; i < m - 1; i++) {
+    h[i] = Math.max(1e-4, anchors[i + 1].t - anchors[i].t);
+    delta[i] = (anchors[i + 1].L - anchors[i].L) / h[i];
+  }
 
-  const span = Math.max(1e-4, p2.t - p1.t);
-  const u = clamp01((t - p1.t) / span);
+  const slope = new Array(m).fill(0);
+  slope[0] = delta[0] * 0.92;
+  slope[m - 1] = delta[m - 2] * 0.72;
+  for (let i = 1; i < m - 1; i++) {
+    if (delta[i - 1] <= 0 || delta[i] <= 0) {
+      slope[i] = 0;
+    } else {
+      // Weighted harmonic mean guarantees C1 monotonicity + smooth easing across showcase transitions
+      const w1 = 2 * h[i] + h[i - 1];
+      const w2 = h[i] + 2 * h[i - 1];
+      slope[i] = (w1 + w2) / (w1 / delta[i - 1] + w2 / delta[i]);
+    }
+  }
 
-  const catmull = (a, b, c, d, s) => {
+  const evalArcLengthAtTime = (t) => {
+    if (t <= anchors[0].t) return anchors[0].L;
+    if (t >= anchors[m - 1].t) return anchors[m - 1].L;
+    let i = 0;
+    for (let k = 0; k < m - 1; k++) {
+      if (t >= anchors[k].t && t <= anchors[k + 1].t) {
+        i = k;
+        break;
+      }
+    }
+    const dt = h[i];
+    const s = (t - anchors[i].t) / dt;
     const s2 = s * s;
     const s3 = s2 * s;
+    const h00 = 2 * s3 - 3 * s2 + 1;
+    const h10 = s3 - 2 * s2 + s;
+    const h01 = -2 * s3 + 3 * s2;
+    const h11 = s3 - s2;
     return (
-      0.5 *
-      (2 * b +
-        (-a + c) * s +
-        (2 * a - 5 * b + 4 * c - d) * s2 +
-        (-a + 3 * b - 3 * c + d) * s3)
+      h00 * anchors[i].L +
+      h10 * dt * slope[i] +
+      h01 * anchors[i + 1].L +
+      h11 * dt * slope[i + 1]
     );
   };
 
-  return {
-    position: {
-      x: catmull(p0.pos[0], p1.pos[0], p2.pos[0], p3.pos[0], u),
-      y: Math.max(8, catmull(p0.pos[1], p1.pos[1], p2.pos[1], p3.pos[1], u)),
-      z: catmull(p0.pos[2], p1.pos[2], p2.pos[2], p3.pos[2], u),
-    },
-    target: {
-      x: catmull(p0.target[0], p1.target[0], p2.target[0], p3.target[0], u),
-      y: catmull(p0.target[1], p1.target[1], p2.target[1], p3.target[1], u),
-      z: catmull(p0.target[2], p1.target[2], p2.target[2], p3.target[2], u),
-    },
-    fov: lerp(p1.fov, p2.fov, easeInOutCubic(u)),
+  return (t) => {
+    const targetL = Math.max(0, Math.min(totalLen, evalArcLengthAtTime(t)));
+    // Binary search cumulative arc length LUT
+    let lo = 0;
+    let hi = cumLen.length - 1;
+    while (lo + 1 < hi) {
+      const mid = (lo + hi) >> 1;
+      if (cumLen[mid] <= targetL) lo = mid;
+      else hi = mid;
+    }
+    const L0 = cumLen[lo];
+    const L1 = cumLen[hi];
+    const alpha = L1 > L0 + 1e-6 ? clamp01((targetL - L0) / (L1 - L0)) : 0;
+    const a = fineSamples[lo];
+    const b = fineSamples[hi];
+    return {
+      position: {
+        x: lerp(a.pos[0], b.pos[0], alpha),
+        y: lerp(a.pos[1], b.pos[1], alpha),
+        z: lerp(a.pos[2], b.pos[2], alpha),
+      },
+      target: {
+        x: lerp(a.target[0], b.target[0], alpha),
+        y: lerp(a.target[1], b.target[1], alpha),
+        z: lerp(a.target[2], b.target[2], alpha),
+      },
+      fov: lerp(a.fov, b.fov, alpha),
+    };
   };
 }
 
+const sampleLandscapeCamera = buildBakedCameraTrack(CAMERA_WAYPOINTS_LANDSCAPE);
+const samplePortraitCamera = buildBakedCameraTrack(CAMERA_WAYPOINTS_PORTRAIT);
+
 function sampleContinuousCamera(t, portraitFactor) {
-  const land = sampleKeyframeTrack(CAMERA_KEYFRAMES_LANDSCAPE, t);
+  const land = sampleLandscapeCamera(t);
   if (portraitFactor <= 0.001) return land;
-  const port = sampleKeyframeTrack(CAMERA_KEYFRAMES_PORTRAIT, t);
+  const port = samplePortraitCamera(t);
   if (portraitFactor >= 0.999) return port;
   return {
     position: {
@@ -405,123 +538,135 @@ export function evaluateBudgetCommentaryTimeline(timeSeconds, aspect = 16 / 9) {
 
 function drawPoleMonumentCanvas(pair, config) {
   if (!pair.ctx2d) return;
-  const key = `${config.poleId}|${config.budget}|${config.deltaVisible ? 1 : 0}|${Math.round(config.titleAlpha * 20)}`;
+  const targetMilestone =
+    config.budget <= 120
+      ? 0
+      : Math.abs(config.budget - 150000) < 250
+        ? 150000
+        : Math.abs(config.budget - 175000) < 250
+          ? 175000
+          : Math.round(config.budget / 2500) * 2500;
+  const key = `${config.poleId}|${targetMilestone}|${config.deltaVisible ? 1 : 0}`;
   if (pair.lastKey === key) return;
   pair.lastKey = key;
 
   const ctx = pair.ctx2d;
   const W = pair.canvas.width;
   const H = pair.canvas.height;
-  ctx.clearRect(0, 0, W, H);
-
   const isNorth = config.poleId === 'north';
   const primary = isNorth ? POLE_COLORS.northBright : POLE_COLORS.southBright;
   const deep = isNorth ? POLE_COLORS.northDeep : POLE_COLORS.southDeep;
   const glow = isNorth ? POLE_COLORS.northGlow : POLE_COLORS.southGlow;
 
-  // Multi-stop luxury obsidian architectural glass backdrop (Royal Blue vs Blood Red)
-  const grad = ctx.createLinearGradient(0, 0, 0, H);
-  grad.addColorStop(0, isNorth ? '#071b44' : '#3d060b');
-  grad.addColorStop(0.5, isNorth ? '#051029' : '#1b0407');
-  grad.addColorStop(1, isNorth ? '#030816' : '#090204');
-  roundRectPath(ctx, 32, 32, W - 64, H - 64, 78);
-  ctx.fillStyle = grad;
-  ctx.fill();
+  if (pair.backdropCtx2d && pair.backdropKey !== config.poleId) {
+    pair.backdropKey = config.poleId;
+    const bctx = pair.backdropCtx2d;
+    bctx.clearRect(0, 0, W, H);
 
-  // Ambient radial aura behind monumental Arabic title
-  const sheen = ctx.createRadialGradient(W * 0.5, 260, 60, W * 0.5, 260, W * 0.58);
-  sheen.addColorStop(0, isNorth ? 'rgba(37, 99, 235, 0.36)' : 'rgba(220, 38, 38, 0.38)');
-  sheen.addColorStop(1, 'rgba(0, 0, 0, 0)');
-  roundRectPath(ctx, 32, 32, W - 64, H - 64, 78);
-  ctx.fillStyle = sheen;
-  ctx.fill();
+    const grad = bctx.createLinearGradient(0, 0, 0, H);
+    grad.addColorStop(0, isNorth ? '#071b44' : '#3d060b');
+    grad.addColorStop(0.5, isNorth ? '#051029' : '#1b0407');
+    grad.addColorStop(1, isNorth ? '#030816' : '#090204');
+    roundRectPath(bctx, 32, 32, W - 64, H - 64, 78);
+    bctx.fillStyle = grad;
+    bctx.fill();
 
-  // Architectural telemetry grid
-  ctx.save();
-  roundRectPath(ctx, 38, 38, W - 76, H - 76, 72);
-  ctx.clip();
-  ctx.strokeStyle = isNorth ? 'rgba(96, 165, 250, 0.09)' : 'rgba(248, 113, 113, 0.09)';
-  ctx.lineWidth = 2.5;
-  for (let gx = 180; gx < W; gx += 180) {
-    ctx.beginPath();
-    ctx.moveTo(gx, 38);
-    ctx.lineTo(gx, H - 38);
-    ctx.stroke();
+    const sheen = bctx.createRadialGradient(W * 0.5, 260, 60, W * 0.5, 260, W * 0.58);
+    sheen.addColorStop(0, isNorth ? 'rgba(37, 99, 235, 0.36)' : 'rgba(220, 38, 38, 0.38)');
+    sheen.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    roundRectPath(bctx, 32, 32, W - 64, H - 64, 78);
+    bctx.fillStyle = sheen;
+    bctx.fill();
+
+    bctx.save();
+    roundRectPath(bctx, 38, 38, W - 76, H - 76, 72);
+    bctx.clip();
+    bctx.strokeStyle = isNorth ? 'rgba(96, 165, 250, 0.09)' : 'rgba(248, 113, 113, 0.09)';
+    bctx.lineWidth = 2.5;
+    for (let gx = 180; gx < W; gx += 180) {
+      bctx.beginPath();
+      bctx.moveTo(gx, 38);
+      bctx.lineTo(gx, H - 38);
+      bctx.stroke();
+    }
+    for (let gy = 180; gy < H; gy += 180) {
+      bctx.beginPath();
+      bctx.moveTo(38, gy);
+      bctx.lineTo(W - 38, gy);
+      bctx.stroke();
+    }
+    bctx.restore();
+
+    bctx.lineWidth = 14;
+    bctx.strokeStyle = primary;
+    roundRectPath(bctx, 44, 44, W - 88, H - 88, 70);
+    bctx.stroke();
+
+    bctx.lineWidth = 4;
+    bctx.strokeStyle = isNorth ? 'rgba(147, 197, 253, 0.34)' : 'rgba(252, 165, 165, 0.34)';
+    roundRectPath(bctx, 78, 78, W - 156, H - 156, 54);
+    bctx.stroke();
+
+    // Top luminous crown telemetry bar (layered glow stroke instead of costly CPU shadowBlur)
+    bctx.fillStyle = isNorth ? 'rgba(59, 130, 246, 0.28)' : 'rgba(239, 68, 68, 0.28)';
+    roundRectPath(bctx, 206, 102, W - 412, 38, 19);
+    bctx.fill();
+    bctx.fillStyle = primary;
+    roundRectPath(bctx, 220, 112, W - 440, 18, 9);
+    bctx.fill();
+
+    // Pure Arabic classification badge pill
+    roundRectPath(bctx, W * 0.5 - 480, 182, 960, 102, 51);
+    bctx.fillStyle = isNorth ? 'rgba(37, 99, 235, 0.28)' : 'rgba(185, 28, 28, 0.34)';
+    bctx.fill();
+    bctx.lineWidth = 4;
+    bctx.strokeStyle = glow;
+    bctx.stroke();
+
+    bctx.textAlign = 'center';
+    bctx.textBaseline = 'middle';
+    bctx.font = 'bold 60px Tahoma, "Segoe UI", Arial, sans-serif';
+    bctx.fillStyle = glow;
+    bctx.fillText(
+      isNorth ? 'احتياطي رأس المال · القطاع الشمالي' : 'احتياطي رأس المال · القطاع الجنوبي',
+      W * 0.5,
+      234
+    );
+
+    // Monumental Pure Arabic Title with soft alpha halo (no CPU shadowBlur)
+    bctx.font = 'bold 232px Tahoma, "Segoe UI", Arial, sans-serif';
+    bctx.lineWidth = 22;
+    bctx.strokeStyle = isNorth ? 'rgba(59, 130, 246, 0.24)' : 'rgba(239, 68, 68, 0.24)';
+    bctx.strokeText(isNorth ? 'القطب الشمالي' : 'القطب الجنوبي', W * 0.5, 510);
+    bctx.fillStyle = '#ffffff';
+    bctx.fillText(isNorth ? 'القطب الشمالي' : 'القطب الجنوبي', W * 0.5, 510);
+
+    // Recessed metallic treasury numeric well
+    roundRectPath(bctx, 220, 725, W - 440, 365, 52);
+    const wellGrad = bctx.createLinearGradient(0, 725, 0, 1090);
+    wellGrad.addColorStop(0, isNorth ? 'rgba(2, 8, 28, 0.94)' : 'rgba(22, 3, 7, 0.94)');
+    wellGrad.addColorStop(1, isNorth ? 'rgba(15, 32, 68, 0.88)' : 'rgba(54, 8, 14, 0.88)');
+    bctx.fillStyle = wellGrad;
+    bctx.fill();
+    bctx.lineWidth = 6;
+    bctx.strokeStyle = deep;
+    bctx.stroke();
   }
-  for (let gy = 180; gy < H; gy += 180) {
-    ctx.beginPath();
-    ctx.moveTo(38, gy);
-    ctx.lineTo(W - 38, gy);
-    ctx.stroke();
+
+  ctx.clearRect(0, 0, W, H);
+  if (pair.backdropCanvas) {
+    ctx.drawImage(pair.backdropCanvas, 0, 0);
   }
-  ctx.restore();
-
-  // Outer dual-rim illuminated architectural frame
-  ctx.lineWidth = 14;
-  ctx.strokeStyle = primary;
-  roundRectPath(ctx, 44, 44, W - 88, H - 88, 70);
-  ctx.stroke();
-
-  ctx.lineWidth = 4;
-  ctx.strokeStyle = isNorth ? 'rgba(147, 197, 253, 0.34)' : 'rgba(252, 165, 165, 0.34)';
-  roundRectPath(ctx, 78, 78, W - 156, H - 156, 54);
-  ctx.stroke();
-
-  // Top luminous crown telemetry bar
-  ctx.save();
-  ctx.shadowColor = primary;
-  ctx.shadowBlur = 42;
-  ctx.fillStyle = primary;
-  roundRectPath(ctx, 220, 112, W - 440, 18, 9);
-  ctx.fill();
-  ctx.restore();
-
-  // Pure Arabic classification badge pill
-  roundRectPath(ctx, W * 0.5 - 480, 182, 960, 102, 51);
-  ctx.fillStyle = isNorth ? 'rgba(37, 99, 235, 0.28)' : 'rgba(185, 28, 28, 0.34)';
-  ctx.fill();
-  ctx.lineWidth = 4;
-  ctx.strokeStyle = glow;
-  ctx.stroke();
 
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.font = 'bold 60px Tahoma, "Segoe UI", Arial, sans-serif';
-  ctx.fillStyle = glow;
-  ctx.fillText(
-    isNorth ? 'احتياطي رأس المال · القطاع الشمالي' : 'احتياطي رأس المال · القطاع الجنوبي',
-    W * 0.5,
-    234
-  );
-
-  // Monumental Pure Arabic Title
-  ctx.save();
-  ctx.shadowColor = primary;
-  ctx.shadowBlur = 54;
-  ctx.font = 'bold 232px Tahoma, "Segoe UI", Arial, sans-serif';
-  ctx.fillStyle = '#ffffff';
-  ctx.fillText(isNorth ? 'القطب الشمالي' : 'القطب الجنوبي', W * 0.5, 510);
-  ctx.restore();
-
-  // Recessed metallic treasury numeric well
-  roundRectPath(ctx, 220, 725, W - 440, 365, 52);
-  const wellGrad = ctx.createLinearGradient(0, 725, 0, 1090);
-  wellGrad.addColorStop(0, isNorth ? 'rgba(2, 8, 28, 0.94)' : 'rgba(22, 3, 7, 0.94)');
-  wellGrad.addColorStop(1, isNorth ? 'rgba(15, 32, 68, 0.88)' : 'rgba(54, 8, 14, 0.88)');
-  ctx.fillStyle = wellGrad;
-  ctx.fill();
-  ctx.lineWidth = 6;
-  ctx.strokeStyle = deep;
-  ctx.stroke();
-
-  // Tabular monetary counter ($150,000 -> $175,000)
-  ctx.save();
-  ctx.shadowColor = primary;
-  ctx.shadowBlur = 44;
   ctx.font = '900 258px "Consolas", "Courier New", monospace';
+  ctx.lineWidth = 20;
+  ctx.strokeStyle = isNorth ? 'rgba(59, 130, 246, 0.22)' : 'rgba(239, 68, 68, 0.22)';
+  const formatted = formatUsd(targetMilestone);
+  ctx.strokeText(formatted, W * 0.5, 916);
   ctx.fillStyle = glow;
-  ctx.fillText(formatUsd(config.budget), W * 0.5, 916);
-  ctx.restore();
+  ctx.fillText(formatted, W * 0.5, 916);
 
   if (config.deltaVisible) {
     roundRectPath(ctx, W * 0.5 - 660, 1148, 1320, 136, 68);
@@ -544,45 +689,140 @@ function drawPoleMonumentCanvas(pair, config) {
 
 function drawInvestorCommentCanvas(pair, state) {
   if (!pair.ctx2d) return;
-  const hoverBucket = Math.round(state.cursorGlide * 12);
-  const key = `${state.northSelected ? 1 : 0}|${hoverBucket}|${state.clickPulse > 0.2 ? 1 : 0}`;
+  const hoverBucket = state.cursorGlide > 0.66 ? 1 : 0;
+  const key = `${state.northSelected ? 1 : 0}|${hoverBucket}`;
   if (pair.lastKey === key) return;
   pair.lastKey = key;
 
   const ctx = pair.ctx2d;
   const W = pair.canvas.width;
   const H = pair.canvas.height;
+
+  const btnY = 930;
+  const btnH = 520;
+  const btnGap = 76;
+  const btnW = (W - 224 - btnGap) * 0.5;
+  const northX = 112;
+  const southX = northX + btnW + btnGap;
+
+  if (pair.backdropCtx2d && pair.backdropKey !== 'static-v1') {
+    pair.backdropKey = 'static-v1';
+    const bctx = pair.backdropCtx2d;
+    bctx.clearRect(0, 0, W, H);
+
+    const bg = bctx.createLinearGradient(0, 0, W, H);
+    bg.addColorStop(0, '#051029');
+    bg.addColorStop(0.5, '#091b3f');
+    bg.addColorStop(1, '#040c1f');
+    roundRectPath(bctx, 32, 32, W - 64, H - 64, 86);
+    bctx.fillStyle = bg;
+    bctx.fill();
+
+    const topGlow = bctx.createLinearGradient(0, 32, 0, 380);
+    topGlow.addColorStop(0, 'rgba(59, 130, 246, 0.28)');
+    topGlow.addColorStop(1, 'rgba(59, 130, 246, 0)');
+    roundRectPath(bctx, 32, 32, W - 64, H - 64, 86);
+    bctx.fillStyle = topGlow;
+    bctx.fill();
+
+    bctx.lineWidth = 3;
+    bctx.strokeStyle = 'rgba(255, 255, 255, 0.2)';
+    roundRectPath(bctx, 74, 74, W - 148, H - 148, 60);
+    bctx.stroke();
+
+    // Investor avatar (soft radial halo instead of costly shadowBlur)
+    bctx.fillStyle = 'rgba(59, 130, 246, 0.22)';
+    bctx.beginPath();
+    bctx.arc(W - 216, 196, 114, 0, Math.PI * 2);
+    bctx.fill();
+    bctx.fillStyle = POLE_COLORS.northHex;
+    bctx.beginPath();
+    bctx.arc(W - 216, 196, 86, 0, Math.PI * 2);
+    bctx.fill();
+
+    bctx.lineWidth = 7;
+    bctx.strokeStyle = '#dbeafe';
+    bctx.beginPath();
+    bctx.arc(W - 216, 196, 96, 0, Math.PI * 2);
+    bctx.stroke();
+
+    bctx.textBaseline = 'middle';
+    bctx.fillStyle = '#ffffff';
+    bctx.font = 'bold 82px Tahoma, Arial, sans-serif';
+    bctx.textAlign = 'center';
+    bctx.fillText('م', W - 216, 200);
+
+    bctx.textAlign = 'right';
+    bctx.fillStyle = '#ffffff';
+    bctx.font = 'bold 82px Tahoma, "Segoe UI", Arial, sans-serif';
+    bctx.fillText('تعليق مستثمر مباشر', W - 348, 166);
+    bctx.fillStyle = POLE_COLORS.northGlow;
+    bctx.font = 'bold 54px Tahoma, Arial, sans-serif';
+    bctx.fillText('تصويت الجمهور لتمويل المشاريع', W - 348, 246);
+
+    roundRectPath(bctx, 112, 344, W - 224, 520, 52);
+    bctx.fillStyle = 'rgba(2, 6, 23, 0.72)';
+    bctx.fill();
+    bctx.lineWidth = 4;
+    bctx.strokeStyle = 'rgba(147, 197, 253, 0.34)';
+    bctx.stroke();
+
+    bctx.textAlign = 'center';
+    bctx.fillStyle = '#ffffff';
+    bctx.font = 'bold 116px Tahoma, "Segoe UI", Arial, sans-serif';
+    bctx.fillText('ندعم القطب الشمالي', W * 0.5, 488);
+    bctx.fillText('لبناء مشروع جديد', W * 0.5, 632);
+
+    roundRectPath(bctx, W * 0.5 - 620, 720, 1240, 114, 57);
+    bctx.fillStyle = 'rgba(16, 185, 129, 0.16)';
+    bctx.fill();
+    bctx.lineWidth = 3;
+    bctx.strokeStyle = 'rgba(52, 211, 153, 0.55)';
+    bctx.stroke();
+
+    bctx.textAlign = 'right';
+    bctx.fillStyle = POLE_COLORS.profitGlow;
+    bctx.font = 'bold 68px Tahoma, Arial, sans-serif';
+    bctx.fillText('تعزيز فوري للميزانية', W * 0.5 + 540, 778);
+    bctx.textAlign = 'left';
+    bctx.font = '900 72px "Consolas", monospace';
+    bctx.fillText('+$25,000', W * 0.5 - 540, 780);
+
+    // Static South Choice Button (Blood Red)
+    const southBtnGrad = bctx.createLinearGradient(0, btnY, 0, btnY + btnH);
+    southBtnGrad.addColorStop(0, 'rgba(127, 29, 29, 0.88)');
+    southBtnGrad.addColorStop(1, 'rgba(42, 6, 10, 0.96)');
+    roundRectPath(bctx, southX, btnY, btnW, btnH, 54);
+    bctx.fillStyle = southBtnGrad;
+    bctx.fill();
+    bctx.lineWidth = 7;
+    bctx.strokeStyle = POLE_COLORS.southHex;
+    bctx.stroke();
+
+    bctx.textAlign = 'center';
+    bctx.fillStyle = '#ffffff';
+    bctx.font = 'bold 104px Tahoma, "Segoe UI", Arial, sans-serif';
+    bctx.fillText('القطب الجنوبي', southX + btnW * 0.5, btnY + 150);
+    bctx.fillStyle = POLE_COLORS.southGlow;
+    bctx.font = '900 94px "Consolas", monospace';
+    bctx.fillText('$150,000', southX + btnW * 0.5, btnY + 306);
+    bctx.fillStyle = '#fecaca';
+    bctx.font = 'bold 54px Tahoma, Arial, sans-serif';
+    bctx.fillText('الرصيد الحالي', southX + btnW * 0.5, btnY + 422);
+  }
+
   ctx.clearRect(0, 0, W, H);
+  if (pair.backdropCanvas) {
+    ctx.drawImage(pair.backdropCanvas, 0, 0);
+  }
 
-  // Dark obsidian frosted tablet glass surface (2560x1600 — 1.6:1 vertical-friendly card)
-  const bg = ctx.createLinearGradient(0, 0, W, H);
-  bg.addColorStop(0, '#051029');
-  bg.addColorStop(0.5, '#091b3f');
-  bg.addColorStop(1, '#040c1f');
-  roundRectPath(ctx, 32, 32, W - 64, H - 64, 86);
-  ctx.fillStyle = bg;
-  ctx.fill();
-
-  // Top edge specular reflection
-  const topGlow = ctx.createLinearGradient(0, 32, 0, 380);
-  topGlow.addColorStop(0, 'rgba(59, 130, 246, 0.28)');
-  topGlow.addColorStop(1, 'rgba(59, 130, 246, 0)');
-  roundRectPath(ctx, 32, 32, W - 64, H - 64, 86);
-  ctx.fillStyle = topGlow;
-  ctx.fill();
-
+  // Dynamic outer border highlight
   ctx.lineWidth = 14;
   ctx.strokeStyle = state.northSelected ? POLE_COLORS.northBright : 'rgba(96, 165, 250, 0.82)';
   roundRectPath(ctx, 40, 40, W - 80, H - 80, 82);
   ctx.stroke();
 
-  // Inner chamfer hairline
-  ctx.lineWidth = 3;
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.2)';
-  roundRectPath(ctx, 74, 74, W - 148, H - 148, 60);
-  ctx.stroke();
-
-  // Header status badge on left
+  // Dynamic header status badge
   roundRectPath(ctx, 118, 132, 420, 108, 54);
   ctx.fillStyle = state.northSelected ? 'rgba(16, 185, 129, 0.26)' : 'rgba(37, 99, 235, 0.28)';
   ctx.fill();
@@ -595,78 +835,13 @@ function drawInvestorCommentCanvas(pair, state) {
   ctx.font = 'bold 54px Tahoma, "Segoe UI", Arial, sans-serif';
   ctx.fillText(state.northSelected ? 'تم الاعتماد' : 'تصويت نشط', 328, 188);
 
-  // Investor avatar on right + Arabic title
-  ctx.save();
-  ctx.shadowColor = POLE_COLORS.northBright;
-  ctx.shadowBlur = 32;
-  ctx.fillStyle = POLE_COLORS.northHex;
-  ctx.beginPath();
-  ctx.arc(W - 216, 196, 86, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.restore();
-
-  ctx.lineWidth = 7;
-  ctx.strokeStyle = '#dbeafe';
-  ctx.beginPath();
-  ctx.arc(W - 216, 196, 96, 0, Math.PI * 2);
-  ctx.stroke();
-
-  ctx.fillStyle = '#ffffff';
-  ctx.font = 'bold 82px Tahoma, Arial, sans-serif';
-  ctx.textAlign = 'center';
-  ctx.fillText('م', W - 216, 200);
-
-  ctx.textAlign = 'right';
-  ctx.fillStyle = '#ffffff';
-  ctx.font = 'bold 82px Tahoma, "Segoe UI", Arial, sans-serif';
-  ctx.fillText('تعليق مستثمر مباشر', W - 348, 166);
-  ctx.fillStyle = POLE_COLORS.northGlow;
-  ctx.font = 'bold 54px Tahoma, Arial, sans-serif';
-  ctx.fillText('تصويت الجمهور لتمويل المشاريع', W - 348, 246);
-
-  // Large high-contrast Arabic quote panel
-  roundRectPath(ctx, 112, 344, W - 224, 520, 52);
-  ctx.fillStyle = 'rgba(2, 6, 23, 0.72)';
-  ctx.fill();
-  ctx.lineWidth = 4;
-  ctx.strokeStyle = 'rgba(147, 197, 253, 0.34)';
-  ctx.stroke();
-
-  ctx.textAlign = 'center';
-  ctx.fillStyle = '#ffffff';
-  ctx.font = 'bold 116px Tahoma, "Segoe UI", Arial, sans-serif';
-  ctx.fillText('ندعم القطب الشمالي', W * 0.5, 488);
-  ctx.fillText('لبناء مشروع جديد', W * 0.5, 632);
-
-  // Separate crisp emerald boost badge pill inside quote box (avoids mixed RTL +/+ glyph inversion)
-  roundRectPath(ctx, W * 0.5 - 620, 720, 1240, 114, 57);
-  ctx.fillStyle = 'rgba(16, 185, 129, 0.16)';
-  ctx.fill();
-  ctx.lineWidth = 3;
-  ctx.strokeStyle = 'rgba(52, 211, 153, 0.55)';
-  ctx.stroke();
-
-  ctx.textAlign = 'right';
-  ctx.fillStyle = POLE_COLORS.profitGlow;
-  ctx.font = 'bold 68px Tahoma, Arial, sans-serif';
-  ctx.fillText('تعزيز فوري للميزانية', W * 0.5 + 540, 778);
-  ctx.textAlign = 'left';
-  ctx.font = '900 72px "Consolas", monospace';
-  ctx.fillText('+$25,000', W * 0.5 - 540, 780);
-
-  // Tall, commanding interactive pole choice buttons (North Blue vs South Blood Red)
-  const btnY = 930;
-  const btnH = 520;
-  const btnGap = 76;
-  const btnW = (W - 224 - btnGap) * 0.5;
-  const northX = 112;
-  const southX = northX + btnW + btnGap;
-
-  const hoverNorth = state.cursorGlide > 0.66;
-  ctx.save();
+  // Dynamic North Choice Button (Royal Blue)
+  const hoverNorth = hoverBucket === 1;
   if (state.northSelected || hoverNorth) {
-    ctx.shadowColor = POLE_COLORS.northBright;
-    ctx.shadowBlur = state.northSelected ? 52 : 28;
+    ctx.lineWidth = state.northSelected ? 28 : 18;
+    ctx.strokeStyle = state.northSelected ? 'rgba(59, 130, 246, 0.34)' : 'rgba(59, 130, 246, 0.22)';
+    roundRectPath(ctx, northX, btnY, btnW, btnH, 54);
+    ctx.stroke();
   }
   const northBtnGrad = ctx.createLinearGradient(0, btnY, 0, btnY + btnH);
   northBtnGrad.addColorStop(
@@ -684,7 +859,6 @@ function drawInvestorCommentCanvas(pair, state) {
   ctx.lineWidth = state.northSelected ? 14 : 7;
   ctx.strokeStyle = POLE_COLORS.northBright;
   ctx.stroke();
-  ctx.restore();
 
   ctx.textAlign = 'center';
   ctx.fillStyle = '#ffffff';
@@ -707,34 +881,13 @@ function drawInvestorCommentCanvas(pair, state) {
     ctx.fillText('الرصيد الحالي', northX + btnW * 0.5, btnY + 422);
   }
 
-  // South Choice Button (Blood Red)
-  const southBtnGrad = ctx.createLinearGradient(0, btnY, 0, btnY + btnH);
-  southBtnGrad.addColorStop(0, 'rgba(127, 29, 29, 0.88)');
-  southBtnGrad.addColorStop(1, 'rgba(42, 6, 10, 0.96)');
-  roundRectPath(ctx, southX, btnY, btnW, btnH, 54);
-  ctx.fillStyle = southBtnGrad;
-  ctx.fill();
-  ctx.lineWidth = 7;
-  ctx.strokeStyle = POLE_COLORS.southHex;
-  ctx.stroke();
-
-  ctx.fillStyle = '#ffffff';
-  ctx.font = 'bold 104px Tahoma, "Segoe UI", Arial, sans-serif';
-  ctx.fillText('القطب الجنوبي', southX + btnW * 0.5, btnY + 150);
-  ctx.fillStyle = POLE_COLORS.southGlow;
-  ctx.font = '900 94px "Consolas", monospace';
-  ctx.fillText('$150,000', southX + btnW * 0.5, btnY + 306);
-  ctx.fillStyle = '#fecaca';
-  ctx.font = 'bold 54px Tahoma, Arial, sans-serif';
-  ctx.fillText('الرصيد الحالي', southX + btnW * 0.5, btnY + 422);
-
   pair.texture.needsUpdate = true;
 }
 
-function drawProfitChartCanvas(pair, t, chartState) {
+function drawProfitChartCanvas(pair, _t, chartState) {
   if (!pair.ctx2d) return;
-  const stepBucket = Math.round(chartState.progress * 32);
-  const riskBucket = Math.round(chartState.riskHighlight * 8);
+  const stepBucket = Math.round(chartState.progress * 24);
+  const riskBucket = Math.round(chartState.riskHighlight * 6);
   const outroBucket = chartState.outroHighlight > 0.35 ? 1 : 0;
   const key = `${stepBucket}|${riskBucket}|${outroBucket}`;
   if (pair.lastKey === key) return;
@@ -743,70 +896,116 @@ function drawProfitChartCanvas(pair, t, chartState) {
   const ctx = pair.ctx2d;
   const W = pair.canvas.width;
   const H = pair.canvas.height;
-  ctx.clearRect(0, 0, W, H);
-
-  // Dark obsidian command telemetry frame (2560x1600 QHD)
-  const bg = ctx.createLinearGradient(0, 0, 0, H);
-  bg.addColorStop(0, '#061124');
-  bg.addColorStop(1, '#091834');
-  roundRectPath(ctx, 30, 30, W - 60, H - 60, 68);
-  ctx.fillStyle = bg;
-  ctx.fill();
-
-  ctx.lineWidth = 12;
-  ctx.strokeStyle = POLE_COLORS.profitHex;
-  roundRectPath(ctx, 36, 36, W - 72, H - 72, 64);
-  ctx.stroke();
-
-  // Pure Arabic Header
-  ctx.textAlign = 'right';
-  ctx.textBaseline = 'middle';
-  ctx.fillStyle = POLE_COLORS.profitGlow;
-  ctx.font = 'bold 74px Tahoma, "Segoe UI", Arial, sans-serif';
-  ctx.fillText('تأثير المشاريع على الأرباح والخسائر', W - 112, 122);
-  ctx.fillStyle = '#94a3b8';
-  ctx.font = 'bold 50px Tahoma, Arial, sans-serif';
-  ctx.fillText('مؤشر النمو المالي — بث مباشر', W - 112, 200);
-
-  const profitAmount = Math.round(18000 + chartState.progress * 64000);
-  ctx.textAlign = 'left';
-  ctx.fillStyle = '#ffffff';
-  ctx.font = '900 84px "Consolas", monospace';
-  ctx.fillText('+' + formatUsd(profitAmount), 112, 128);
-  ctx.fillStyle = POLE_COLORS.profitGlow;
-  ctx.font = 'bold 46px Tahoma, Arial, sans-serif';
-  ctx.fillText('عائد الجولة الاستثمارية', 112, 202);
-
-  // Chart Grid + Y-axis labels
   const gx = 190;
   const gy = 280;
   const gw = W - 310;
   const gh = 640;
 
-  ctx.strokeStyle = 'rgba(148, 163, 184, 0.24)';
-  ctx.lineWidth = 3.5;
-  const yLabels = ['$80K', '$60K', '$40K', '$20K', '$0'];
-  ctx.textAlign = 'right';
-  ctx.font = 'bold 42px "Consolas", monospace';
-  for (let i = 0; i <= 4; i++) {
-    const y = gy + (gh * i) / 4;
-    ctx.beginPath();
-    ctx.moveTo(gx, y);
-    ctx.lineTo(gx + gw, y);
-    ctx.stroke();
-    ctx.fillStyle = '#94a3b8';
-    ctx.fillText(yLabels[i], gx - 28, y);
+  if (pair.backdropCtx2d && pair.backdropKey !== 'static-v1') {
+    pair.backdropKey = 'static-v1';
+    const bctx = pair.backdropCtx2d;
+    bctx.clearRect(0, 0, W, H);
+
+    const bg = bctx.createLinearGradient(0, 0, 0, H);
+    bg.addColorStop(0, '#061124');
+    bg.addColorStop(1, '#091834');
+    roundRectPath(bctx, 30, 30, W - 60, H - 60, 68);
+    bctx.fillStyle = bg;
+    bctx.fill();
+
+    bctx.lineWidth = 12;
+    bctx.strokeStyle = POLE_COLORS.profitHex;
+    roundRectPath(bctx, 36, 36, W - 72, H - 72, 64);
+    bctx.stroke();
+
+    bctx.textAlign = 'right';
+    bctx.textBaseline = 'middle';
+    bctx.fillStyle = POLE_COLORS.profitGlow;
+    bctx.font = 'bold 74px Tahoma, "Segoe UI", Arial, sans-serif';
+    bctx.fillText('تأثير المشاريع على الأرباح والخسائر', W - 112, 122);
+    bctx.fillStyle = '#94a3b8';
+    bctx.font = 'bold 50px Tahoma, Arial, sans-serif';
+    bctx.fillText('مؤشر النمو المالي — بث مباشر', W - 112, 200);
+
+    bctx.textAlign = 'left';
+    bctx.fillStyle = POLE_COLORS.profitGlow;
+    bctx.font = 'bold 46px Tahoma, Arial, sans-serif';
+    bctx.fillText('عائد الجولة الاستثمارية', 112, 202);
+
+    bctx.strokeStyle = 'rgba(148, 163, 184, 0.24)';
+    bctx.lineWidth = 3.5;
+    const yLabels = ['$80K', '$60K', '$40K', '$20K', '$0'];
+    bctx.textAlign = 'right';
+    bctx.font = 'bold 42px "Consolas", monospace';
+    for (let i = 0; i <= 4; i++) {
+      const y = gy + (gh * i) / 4;
+      bctx.beginPath();
+      bctx.moveTo(gx, y);
+      bctx.lineTo(gx + gw, y);
+      bctx.stroke();
+      bctx.fillStyle = '#94a3b8';
+      bctx.fillText(yLabels[i], gx - 28, y);
+    }
+    for (let i = 1; i < 4; i++) {
+      const x = gx + (gw * i) / 4;
+      bctx.beginPath();
+      bctx.moveTo(x, gy);
+      bctx.lineTo(x, gy + gh);
+      bctx.stroke();
+    }
+
+    bctx.textAlign = 'left';
+    bctx.font = 'bold 58px Tahoma, "Segoe UI", Arial, sans-serif';
+    bctx.fillStyle = POLE_COLORS.profitGlow;
+    bctx.fillText('▲ أرباح متصاعدة', gx + 36, gy + 72);
+    bctx.fillStyle = POLE_COLORS.southGlow;
+    bctx.fillText('▼ خسائر المخاطرة العالية', gx + 36, gy + gh - 58);
+
+    bctx.fillStyle = 'rgba(255,255,255,0.16)';
+    bctx.fillRect(112, 964, W - 224, 5);
+
+    const boxW = (W - 294) * 0.5;
+    roundRectPath(bctx, 112, 1006, boxW, 270, 42);
+    bctx.fillStyle = 'rgba(37, 99, 235, 0.24)';
+    bctx.fill();
+    bctx.lineWidth = 7;
+    bctx.strokeStyle = POLE_COLORS.northBright;
+    bctx.stroke();
+    bctx.textAlign = 'center';
+    bctx.fillStyle = POLE_COLORS.northGlow;
+    bctx.font = 'bold 68px Tahoma, "Segoe UI", Arial, sans-serif';
+    bctx.fillText('القطب الشمالي', 112 + boxW * 0.5, 1094);
+    bctx.fillStyle = '#ffffff';
+    bctx.font = '900 100px "Consolas", monospace';
+    bctx.fillText('$175,000', 112 + boxW * 0.5, 1208);
+
+    const sx = 112 + boxW + 70;
+    roundRectPath(bctx, sx, 1006, boxW, 270, 42);
+    bctx.fillStyle = 'rgba(185, 28, 28, 0.28)';
+    bctx.fill();
+    bctx.lineWidth = 7;
+    bctx.strokeStyle = POLE_COLORS.southBright;
+    bctx.stroke();
+    bctx.fillStyle = POLE_COLORS.southGlow;
+    bctx.font = 'bold 68px Tahoma, "Segoe UI", Arial, sans-serif';
+    bctx.fillText('القطب الجنوبي', sx + boxW * 0.5, 1094);
+    bctx.fillStyle = '#ffffff';
+    bctx.font = '900 100px "Consolas", monospace';
+    bctx.fillText('$150,000', sx + boxW * 0.5, 1208);
   }
 
-  for (let i = 1; i < 4; i++) {
-    const x = gx + (gw * i) / 4;
-    ctx.beginPath();
-    ctx.moveTo(x, gy);
-    ctx.lineTo(x, gy + gh);
-    ctx.stroke();
+  ctx.clearRect(0, 0, W, H);
+  if (pair.backdropCanvas) {
+    ctx.drawImage(pair.backdropCanvas, 0, 0);
   }
 
-  // Risk Curve (downward loss scenario dashed crimson line)
+  const profitAmount = Math.round(18000 + chartState.progress * 64000);
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#ffffff';
+  ctx.font = '900 84px "Consolas", monospace';
+  ctx.fillText('+' + formatUsd(profitAmount), 112, 128);
+
   const riskAlpha = 0.56 + chartState.riskHighlight * 0.42;
   const riskEnd = Math.min(1, chartState.progress * 1.15);
   if (riskEnd > 0.02) {
@@ -827,14 +1026,9 @@ function drawProfitChartCanvas(pair, t, chartState) {
     ctx.restore();
   }
 
-  // Growth Profit Curve (glowing emerald spline + area gradient)
   const profEnd = chartState.progress;
   if (profEnd > 0.02) {
     ctx.save();
-    ctx.shadowColor = POLE_COLORS.profitHex;
-    ctx.shadowBlur = 36;
-    ctx.strokeStyle = POLE_COLORS.profitGlow;
-    ctx.lineWidth = 16;
     ctx.beginPath();
     const steps = 40;
     let lastX = gx;
@@ -848,9 +1042,14 @@ function drawProfitChartCanvas(pair, t, chartState) {
       lastX = px;
       lastY = py;
     }
+    // Soft outer glow stroke (zero CPU shadowBlur stall)
+    ctx.strokeStyle = 'rgba(16, 185, 129, 0.3)';
+    ctx.lineWidth = 34;
+    ctx.stroke();
+    ctx.strokeStyle = POLE_COLORS.profitGlow;
+    ctx.lineWidth = 16;
     ctx.stroke();
 
-    ctx.shadowBlur = 0;
     ctx.lineTo(lastX, gy + gh);
     ctx.lineTo(gx, gy + gh);
     ctx.closePath();
@@ -860,7 +1059,6 @@ function drawProfitChartCanvas(pair, t, chartState) {
     ctx.fillStyle = areaGrad;
     ctx.fill();
 
-    // Glowing active node
     ctx.fillStyle = 'rgba(52, 211, 153, 0.48)';
     ctx.beginPath();
     ctx.arc(lastX, lastY, 34, 0, Math.PI * 2);
@@ -872,49 +1070,6 @@ function drawProfitChartCanvas(pair, t, chartState) {
     ctx.restore();
   }
 
-  // Labels on curves (pure Arabic)
-  ctx.textAlign = 'left';
-  ctx.font = 'bold 58px Tahoma, "Segoe UI", Arial, sans-serif';
-  ctx.fillStyle = POLE_COLORS.profitGlow;
-  ctx.fillText('▲ أرباح متصاعدة', gx + 36, gy + 72);
-  ctx.fillStyle = POLE_COLORS.southGlow;
-  ctx.fillText('▼ خسائر المخاطرة العالية', gx + 36, gy + gh - 58);
-
-  // Dual Pole Comparison Footer (North = Royal Blue, South = Blood Red) + Closing CTA
-  ctx.fillStyle = 'rgba(255,255,255,0.16)';
-  ctx.fillRect(112, 964, W - 224, 5);
-
-  const boxW = (W - 294) * 0.5;
-  // North footer box (Royal Blue)
-  roundRectPath(ctx, 112, 1006, boxW, 270, 42);
-  ctx.fillStyle = 'rgba(37, 99, 235, 0.24)';
-  ctx.fill();
-  ctx.lineWidth = 7;
-  ctx.strokeStyle = POLE_COLORS.northBright;
-  ctx.stroke();
-  ctx.textAlign = 'center';
-  ctx.fillStyle = POLE_COLORS.northGlow;
-  ctx.font = 'bold 68px Tahoma, "Segoe UI", Arial, sans-serif';
-  ctx.fillText('القطب الشمالي', 112 + boxW * 0.5, 1094);
-  ctx.fillStyle = '#ffffff';
-  ctx.font = '900 100px "Consolas", monospace';
-  ctx.fillText('$175,000', 112 + boxW * 0.5, 1208);
-
-  // South footer box (Blood Red)
-  const sx = 112 + boxW + 70;
-  roundRectPath(ctx, sx, 1006, boxW, 270, 42);
-  ctx.fillStyle = 'rgba(185, 28, 28, 0.28)';
-  ctx.fill();
-  ctx.lineWidth = 7;
-  ctx.strokeStyle = POLE_COLORS.southBright;
-  ctx.stroke();
-  ctx.fillStyle = POLE_COLORS.southGlow;
-  ctx.font = 'bold 68px Tahoma, "Segoe UI", Arial, sans-serif';
-  ctx.fillText('القطب الجنوبي', sx + boxW * 0.5, 1094);
-  ctx.fillStyle = '#ffffff';
-  ctx.font = '900 100px "Consolas", monospace';
-  ctx.fillText('$150,000', sx + boxW * 0.5, 1208);
-
   if (chartState.outroHighlight > 0.35) {
     roundRectPath(ctx, W * 0.5 - 760, 1344, 1520, 128, 64);
     ctx.fillStyle = 'rgba(250, 204, 21, 0.14)';
@@ -922,6 +1077,7 @@ function drawProfitChartCanvas(pair, t, chartState) {
     ctx.lineWidth = 4;
     ctx.strokeStyle = 'rgba(254, 240, 138, 0.58)';
     ctx.stroke();
+    ctx.textAlign = 'center';
     ctx.fillStyle = '#fef08a';
     ctx.font = 'bold 68px Tahoma, Arial, sans-serif';
     ctx.fillText('شنو نبني بهالفلوس؟ · وقطبك شنو يحتاج؟', W * 0.5, 1410);
@@ -2101,7 +2257,7 @@ export function createBudgetCommentaryFilmElement(manifest) {
       return;
     }
     audio.playbackRate = Math.max(0.25, Math.min(4, speed));
-    if (Math.abs((audio.currentTime || 0) - timeSec) > 0.35 || audio.paused) {
+    if (Math.abs((audio.currentTime || 0) - timeSec) > 0.55 || audio.paused) {
       try {
         audio.currentTime = Math.max(0, Math.min(maxAudioSec - 0.02, timeSec));
       } catch {
