@@ -5,10 +5,13 @@ import {
   offsetAlongBridge,
 } from '../../../data/worldConfig';
 
-export const TWIN_POLE_DURATION_SECONDS = 80.0;
+export const TWIN_POLE_DURATION_SECONDS = 96.0;
 
 export type TwinPoleSceneId =
   | 'aerial-poles'
+  | 'north-pole-sweep'
+  | 'south-pole-sweep'
+  | 'between-poles-aerial'
   | 'bridge-approach'
   | 'investors-hold'
   | 'investors-reverse'
@@ -196,57 +199,78 @@ export const TWIN_POLE_SCENES: readonly TwinPoleSceneBeat[] = [
     titleAr: 'افتتاحية مدينة القطبين — نظرة علوية ثابتة',
   },
   {
-    id: 'bridge-approach',
+    id: 'north-pole-sweep',
     startSeconds: 8.0,
-    endSeconds: 13.5,
+    endSeconds: 11.0,
+    titleEn: 'Northern Pole Overflight (3s)',
+    titleAr: 'القطب الشمالي شمال النهر',
+  },
+  {
+    id: 'south-pole-sweep',
+    startSeconds: 11.0,
+    endSeconds: 14.0,
+    titleEn: 'Southern Pole Overflight (3s)',
+    titleAr: 'القطب الجنوبي جنوب النهر',
+  },
+  {
+    id: 'between-poles-aerial',
+    startSeconds: 14.0,
+    endSeconds: 20.0,
+    titleEn: 'Mid-Air Twin-Pole Corridor Glide (6s)',
+    titleAr: 'حركة جوية بين القطبين دون النزول للأرض',
+  },
+  {
+    id: 'bridge-approach',
+    startSeconds: 20.0,
+    endSeconds: 25.0,
     titleEn: 'Descent to Al-Marbat Central Bridge',
     titleAr: 'النزول إلى جسر المربط الرئيسي',
   },
   {
     id: 'investors-hold',
-    startSeconds: 13.5,
-    endSeconds: 18.5,
-    titleEn: 'Masked Investors & Protection Guards (5s Hold)',
+    startSeconds: 25.0,
+    endSeconds: 31.0,
+    titleEn: 'Masked Investors & Protection Guards (6s Hold)',
     titleAr: 'لقاء المستثمرين الأربعة وحرس الحماية',
   },
   {
     id: 'investors-reverse',
-    startSeconds: 18.5,
-    endSeconds: 24.5,
-    titleEn: 'Ornate Masks, Gestures, Cigar & Motorcade',
-    titleAr: 'الأقنعة المزخرفة والإشارات والسيجارة الكوبية',
+    startSeconds: 31.0,
+    endSeconds: 46.2,
+    titleEn: 'Ornate Masks, Tailored Suits, Cigar & Guards Showcase',
+    titleAr: 'استعراض المستثمرين والأقنعة المزخرفة والسيجارة الكوبية',
   },
   {
     id: 'fly-to-police',
-    startSeconds: 24.5,
-    endSeconds: 28.0,
+    startSeconds: 46.2,
+    endSeconds: 48.4,
     titleEn: 'Flight to North Civic District',
     titleAr: 'الانتقال إلى موقع مركز الشرطة',
   },
   {
     id: 'police-rise-hold',
-    startSeconds: 28.0,
-    endSeconds: 36.2,
+    startSeconds: 48.4,
+    endSeconds: 55.4,
     titleEn: 'Holographic Police Station Rise & Retract',
     titleAr: 'مركز الشرطة الهولوغرامي — صعود ثم اختفاء',
   },
   {
     id: 'house-rise-hold',
-    startSeconds: 36.2,
-    endSeconds: 44.0,
+    startSeconds: 55.4,
+    endSeconds: 62.2,
     titleEn: 'Holographic Low-Poly House Rise & Retract',
     titleAr: 'المنزل الهولوغرامي المجاور — صعود ثم اختفاء',
   },
   {
     id: 'east-checkpoint-car',
-    startSeconds: 44.0,
-    endSeconds: 62.6,
+    startSeconds: 62.2,
+    endSeconds: 79.6,
     titleEn: 'Sedan Spawns on Their Street & Cruises to East Bridge',
     titleAr: 'انطلاق السيارة من نفس الشارع نحو الجسر الشرقي',
   },
   {
     id: 'river-under-bridges',
-    startSeconds: 62.6,
+    startSeconds: 79.6,
     endSeconds: TWIN_POLE_DURATION_SECONDS,
     titleEn: 'Continuous Glide Under East, Main & West Bridges',
     titleAr: 'انفصال الكاميرا والمرور المستمر تحت الجسور الثلاثة',
@@ -300,8 +324,10 @@ interface CameraKeyframe {
   fov: number;
 }
 
-const INVESTORS_HOLD_POS = bridgeLocalToWorld(1.8, -11.8, 4.15);
-const INVESTORS_HOLD_TARGET = bridgeLocalToWorld(0.0, 0.0, 1.35);
+// Unobstructed inside-bridge hero angle (between lampposts at ±6.45m and far clear of diagonal cables)
+const INVESTORS_HOLD_POS = bridgeLocalToWorld(4.8, -5.2, 2.65);
+const INVESTORS_HOLD_TARGET = bridgeLocalToWorld(-1.2, 0.1, 1.25);
+const INVESTORS_HOLD_FOV = 48;
 
 const POLICE_CAM_POS: TwinPoleVec3 = {
   x: POLICE_WORLD_X + POLICE_HOUSE_CAMERA_OFFSET.dx,
@@ -432,11 +458,11 @@ function sampleRoadByDistance(distMeters: number): ArcSample2D {
 }
 
 // Smooth S-curve travel profile over [CAR_DRIVE_START, CAR_DRIVE_END] giving balanced cruise speed
-// (~33-38 m/s on wide collector roads) with gentle departure in front of House and clean checkpoint stop.
-const CAR_SPAWN_TIME = 41.8;
-const CAR_DRIVE_START = 43.4;
-const CAR_DRIVE_END = 62.6;
-const CAR_HIDE_TIME = 65.0;
+// (~35 m/s on wide collector roads) with gentle departure in front of House and clean checkpoint stop.
+const CAR_SPAWN_TIME = 60.6;
+const CAR_DRIVE_START = 62.0;
+const CAR_DRIVE_END = 79.6;
+const CAR_HIDE_TIME = 82.0;
 
 function evaluateCarDistanceProfile(t: number): { dist: number; speedMps: number } {
   const dur = CAR_DRIVE_END - CAR_DRIVE_START;
@@ -662,8 +688,77 @@ function sampleRiverUnderBridgesPose(t: number): {
   return { position, target, fov };
 }
 
-const CAMERA_KEYS: readonly CameraKeyframe[] = [
-  // 8s stationary sky panorama handled cleanly before 8.0s; descent begins cleanly at 8.0s
+// Time-normalized cubic Hermite spline sampler (zero overshoot on uneven keyframe spans, C1 continuous)
+function sampleTimedHermiteSpline(
+  keys: readonly CameraKeyframe[],
+  t: number,
+  minFloorY: number
+): { position: TwinPoleVec3; target: TwinPoleVec3; fov: number } {
+  const n = keys.length;
+  if (t <= keys[0].t) {
+    return { position: { ...keys[0].pos }, target: { ...keys[0].target }, fov: keys[0].fov };
+  }
+  if (t >= keys[n - 1].t) {
+    return {
+      position: { ...keys[n - 1].pos },
+      target: { ...keys[n - 1].target },
+      fov: keys[n - 1].fov,
+    };
+  }
+
+  let idx = 0;
+  for (let i = 0; i < n - 1; i++) {
+    if (t >= keys[i].t && t <= keys[i + 1].t) {
+      idx = i;
+      break;
+    }
+  }
+
+  const k1 = keys[idx];
+  const k2 = keys[idx + 1];
+  const dt = Math.max(1e-4, k2.t - k1.t);
+  const u = clamp01((t - k1.t) / dt);
+
+  const hermite = (v0: number, m0: number, v1: number, m1: number): number => {
+    const u2 = u * u;
+    const u3 = u2 * u;
+    const h00 = 2 * u3 - 3 * u2 + 1;
+    const h10 = u3 - 2 * u2 + u;
+    const h01 = -2 * u3 + 3 * u2;
+    const h11 = u3 - u2;
+    return h00 * v0 + h10 * m0 * dt + h01 * v1 + h11 * m1 * dt;
+  };
+
+  // Clamped monotonic-safe velocity slope per node (zero at endpoint holds i === 0 or i === n - 1)
+  const slopeAt = (i: number, read: (k: CameraKeyframe) => number): number => {
+    if (i <= 0 || i >= n - 1) return 0;
+    const sPrev = (read(keys[i]) - read(keys[i - 1])) / Math.max(1e-4, keys[i].t - keys[i - 1].t);
+    const sNext = (read(keys[i + 1]) - read(keys[i])) / Math.max(1e-4, keys[i + 1].t - keys[i].t);
+    if (sPrev * sNext <= 0) return 0;
+    return (2 * sPrev * sNext) / (sPrev + sNext);
+  };
+
+  const interpChannel = (read: (k: CameraKeyframe) => number): number =>
+    hermite(read(k1), slopeAt(idx, read), read(k2), slopeAt(idx + 1, read));
+
+  return {
+    position: {
+      x: interpChannel((k) => k.pos.x),
+      y: Math.max(minFloorY, interpChannel((k) => k.pos.y)),
+      z: interpChannel((k) => k.pos.z),
+    },
+    target: {
+      x: interpChannel((k) => k.target.x),
+      y: interpChannel((k) => k.target.y),
+      z: interpChannel((k) => k.target.z),
+    },
+    fov: lerp(k1.fov, k2.fov, smoothstep(u)),
+  };
+}
+
+// Aerial Opening Tour (8.0s -> 25.0s):
+//   8.0->11.0 (3s) North Pole -> 11.0->14.0 (3s) South Pole -> 14.0->20.0 (6s) Mid-Air Between Poles -> 20.0->25.0 Descent to Main Bridge
+const AERIAL_TOUR_KEYS: readonly CameraKeyframe[] = [
   {
     t: 8.0,
     pos: { ...TWIN_POLE_LANDMARKS.openingSkyCenter },
@@ -671,58 +766,101 @@ const CAMERA_KEYS: readonly CameraKeyframe[] = [
     fov: 55,
   },
   {
-    t: 10.6,
-    pos: { x: -45, y: 310, z: 185 },
-    target: bridgeLocalToWorld(0, 0, 1.2),
-    fov: 50,
+    t: 9.4,
+    pos: { x: -10, y: 540, z: -135 },
+    target: { x: 4, y: 0, z: -70 },
+    fov: 54,
   },
   {
-    t: 12.2,
-    pos: bridgeLocalToWorld(-2.4, -22.0, 16.5),
-    target: bridgeLocalToWorld(0, 0, 1.3),
-    fov: 50,
+    t: 11.0,
+    pos: { x: -20, y: 210, z: -265 },
+    target: { x: 10, y: 0, z: -135 },
+    fov: 54,
   },
   {
-    t: 13.5,
+    t: 12.5,
+    pos: { x: 4, y: 195, z: 0 },
+    target: { x: 0, y: 0, z: 10 },
+    fov: 54,
+  },
+  {
+    t: 14.0,
+    pos: { x: 25, y: 200, z: 265 },
+    target: { x: -10, y: 0, z: 135 },
+    fov: 54,
+  },
+  {
+    t: 15.6,
+    pos: { x: 185, y: 122, z: 85 },
+    target: { x: 45, y: 2, z: 4 },
+    fov: 52,
+  },
+  {
+    t: 17.8,
+    pos: { x: 105, y: 105, z: -46 },
+    target: { x: -20, y: 2, z: 2 },
+    fov: 52,
+  },
+  {
+    t: 20.0,
+    pos: { x: -145, y: 112, z: 62 },
+    target: { x: 20, y: 2, z: 6 },
+    fov: 52,
+  },
+  {
+    t: 22.6,
+    pos: { x: -46, y: 40, z: 42 },
+    target: { x: 12, y: 2.0, z: 12 },
+    fov: 49,
+  },
+  {
+    t: 25.0,
     pos: { ...INVESTORS_HOLD_POS },
     target: { ...INVESTORS_HOLD_TARGET },
-    fov: 50,
+    fov: INVESTORS_HOLD_FOV,
   },
-  // Stationary 5.0s hold (13.5 -> 18.5) locked inside sampleCameraPose!
+];
+
+// Extended Unobstructed Investors Showcase & Flight to North Civic District (31.0s -> 48.4s)
+const INVESTORS_SHOWCASE_KEYS: readonly CameraKeyframe[] = [
   {
-    t: 18.5,
+    t: 31.0,
     pos: { ...INVESTORS_HOLD_POS },
     target: { ...INVESTORS_HOLD_TARGET },
-    fov: 50,
+    fov: INVESTORS_HOLD_FOV,
   },
-  // Orbit around investors, masks, guards & Cuban cigar
   {
-    t: 21.4,
-    pos: bridgeLocalToWorld(3.4, -6.2, 2.55),
-    target: bridgeLocalToWorld(-0.8, 0.0, 1.25),
+    t: 35.2,
+    pos: bridgeLocalToWorld(1.8, -4.6, 2.05),
+    target: bridgeLocalToWorld(-2.4, -0.35, 1.42),
+    fov: 40,
+  },
+  {
+    t: 39.5,
+    pos: bridgeLocalToWorld(-4.6, -4.4, 2.15),
+    target: bridgeLocalToWorld(2.2, 0.2, 1.38),
     fov: 41,
   },
   {
-    t: 23.0,
-    pos: bridgeLocalToWorld(4.2, 8.6, 2.95),
-    target: bridgeLocalToWorld(-0.4, 0.0, 1.15),
-    fov: 44,
-  },
-  {
-    t: 24.5,
-    pos: bridgeLocalToWorld(-5.0, 9.8, 3.65),
-    target: bridgeLocalToWorld(1.2, 0.0, 1.12),
+    t: 43.2,
+    pos: bridgeLocalToWorld(-5.4, 4.9, 2.55),
+    target: bridgeLocalToWorld(0.4, -0.1, 1.28),
     fov: 46,
   },
-  // Flight to Police Station plot on north-west-collector street
   {
-    t: 26.3,
-    pos: { x: -64, y: 38, z: -85 },
-    target: { x: POLICE_WORLD_X, y: POLICE_GROUND_Y + 3.0, z: POLICE_WORLD_Z },
+    t: 46.2,
+    pos: bridgeLocalToWorld(-7.8, 5.2, 3.65),
+    target: bridgeLocalToWorld(0.0, 0.0, 1.2),
+    fov: 47,
+  },
+  {
+    t: 47.3,
+    pos: { x: -58, y: 28, z: -88 },
+    target: { x: POLICE_WORLD_X, y: POLICE_GROUND_Y + 2.8, z: POLICE_WORLD_Z },
     fov: 45,
   },
   {
-    t: 28.0,
+    t: 48.4,
     pos: { ...POLICE_CAM_POS },
     target: { ...POLICE_CAM_TARGET },
     fov: POLICE_HOUSE_CAMERA_OFFSET.fov,
@@ -741,17 +879,28 @@ function sampleCameraPose(t: number): { position: TwinPoleVec3; target: TwinPole
     };
   }
 
-  // 2. Exact 5.0s stationary investors + guards + luxury cars frame (13.5s -> 18.5s)
-  if (clamped >= 13.5 && clamped <= 18.5) {
+  // 2. 3s North + 3s South + 6s Mid-Air Between Poles + Descent to Main Bridge (8.0s -> 25.0s)
+  if (clamped < 25.0) {
+    const floorY = clamped <= 20.05 ? 92.0 : 3.2;
+    return sampleTimedHermiteSpline(AERIAL_TOUR_KEYS, clamped, floorY);
+  }
+
+  // 3. Exact 6.0s stationary unobstructed hero frame of 4 investors + guards + luxury cars (25.0s -> 31.0s)
+  if (clamped >= 25.0 && clamped <= 31.0) {
     return {
       position: { ...INVESTORS_HOLD_POS },
       target: { ...INVESTORS_HOLD_TARGET },
-      fov: 50,
+      fov: INVESTORS_HOLD_FOV,
     };
   }
 
-  // 3. Police Station semi-human stationary frame (28.0s -> 33.6s)
-  if (clamped >= 28.0 && clamped <= 33.6) {
+  // 4. Extended Investors cinematic showcase + flight to North Civic District (31.0s -> 48.4s)
+  if (clamped < 48.4) {
+    return sampleTimedHermiteSpline(INVESTORS_SHOWCASE_KEYS, clamped, 3.2);
+  }
+
+  // 5. Police Station semi-human stationary frame (48.4s -> 53.4s)
+  if (clamped >= 48.4 && clamped <= 53.4) {
     return {
       position: { ...POLICE_CAM_POS },
       target: { ...POLICE_CAM_TARGET },
@@ -759,9 +908,9 @@ function sampleCameraPose(t: number): { position: TwinPoleVec3; target: TwinPole
     };
   }
 
-  // 4. Smooth glide from Police Station next door to House (33.6s -> 36.2s)
-  if (clamped > 33.6 && clamped < 36.2) {
-    const u = smootherstep((clamped - 33.6) / (36.2 - 33.6));
+  // 6. Smooth glide from Police Station next door to House (53.4s -> 55.4s)
+  if (clamped > 53.4 && clamped < 55.4) {
+    const u = smootherstep((clamped - 53.4) / (55.4 - 53.4));
     return {
       position: {
         x: lerp(POLICE_CAM_POS.x, HOUSE_CAM_POS.x, u),
@@ -777,8 +926,8 @@ function sampleCameraPose(t: number): { position: TwinPoleVec3; target: TwinPole
     };
   }
 
-  // 5. House semi-human stationary frame (36.2s -> 41.6s)
-  if (clamped >= 36.2 && clamped <= 41.6) {
+  // 7. House semi-human stationary frame (55.4s -> 60.4s)
+  if (clamped >= 55.4 && clamped <= 60.4) {
     return {
       position: { ...HOUSE_CAM_POS },
       target: { ...HOUSE_CAM_TARGET },
@@ -786,9 +935,9 @@ function sampleCameraPose(t: number): { position: TwinPoleVec3; target: TwinPole
     };
   }
 
-  // 6. Seamless swing right behind the newly spawned sedan on their street (41.6s -> 44.0s)
-  if (clamped > 41.6 && clamped < 44.0) {
-    const u = smootherstep((clamped - 41.6) / (44.0 - 41.6));
+  // 8. Seamless swing right behind the newly spawned sedan on their street (60.4s -> 62.6s)
+  if (clamped > 60.4 && clamped < 62.6) {
+    const u = smootherstep((clamped - 60.4) / (62.6 - 60.4));
     const chase = getCheckpointChasePose(clamped);
     return {
       position: {
@@ -805,8 +954,8 @@ function sampleCameraPose(t: number): { position: TwinPoleVec3; target: TwinPole
     };
   }
 
-  // 7. Real-time smooth chase behind sedan along North streets to Eastern Bridge checkpoint (44.0s -> 62.6s)
-  if (clamped >= 44.0 && clamped < RIVER_RUN_START) {
+  // 9. Real-time smooth chase behind sedan along North streets to Eastern Bridge checkpoint (62.6s -> 79.6s)
+  if (clamped >= 62.6 && clamped < RIVER_RUN_START) {
     const chase = getCheckpointChasePose(clamped);
     return {
       position: chase.pos,
@@ -815,41 +964,8 @@ function sampleCameraPose(t: number): { position: TwinPoleVec3; target: TwinPole
     };
   }
 
-  // 8. Continuous zero-stop glide detaching down to river & passing under all 3 bridges (62.6s -> 80.0s)
-  if (clamped >= RIVER_RUN_START) {
-    return sampleRiverUnderBridgesPose(clamped);
-  }
-
-  // 9. Opening descent & bridge orbit (8.0s -> 28.0s)
-  let segIdx = 0;
-  for (let i = 0; i < CAMERA_KEYS.length - 1; i++) {
-    if (clamped >= CAMERA_KEYS[i].t && clamped <= CAMERA_KEYS[i + 1].t) {
-      segIdx = i;
-      break;
-    }
-  }
-
-  const k0 = CAMERA_KEYS[Math.max(0, segIdx - 1)];
-  const k1 = CAMERA_KEYS[segIdx];
-  const k2 = CAMERA_KEYS[Math.min(CAMERA_KEYS.length - 1, segIdx + 1)];
-  const k3 = CAMERA_KEYS[Math.min(CAMERA_KEYS.length - 1, segIdx + 2)];
-
-  const span = Math.max(0.0001, k2.t - k1.t);
-  const u = smoothstep((clamped - k1.t) / span);
-
-  return {
-    position: {
-      x: catmullRomScalar(k0.pos.x, k1.pos.x, k2.pos.x, k3.pos.x, u),
-      y: Math.max(2.35, catmullRomScalar(k0.pos.y, k1.pos.y, k2.pos.y, k3.pos.y, u)),
-      z: catmullRomScalar(k0.pos.z, k1.pos.z, k2.pos.z, k3.pos.z, u),
-    },
-    target: {
-      x: catmullRomScalar(k0.target.x, k1.target.x, k2.target.x, k3.target.x, u),
-      y: catmullRomScalar(k0.target.y, k1.target.y, k2.target.y, k3.target.y, u),
-      z: catmullRomScalar(k0.target.z, k1.target.z, k2.target.z, k3.target.z, u),
-    },
-    fov: lerp(k1.fov, k2.fov, u),
-  };
+  // 10. Continuous zero-stop glide detaching down to river & passing under all 3 bridges (79.6s -> 96.0s)
+  return sampleRiverUnderBridgesPose(clamped);
 }
 
 function evaluateCigarMotion(t: number): {
@@ -971,7 +1087,7 @@ export function evaluateTwinPoleTimeline(timeSeconds: number): TwinPoleFrameStat
   const scene = findSceneBeat(t);
   const camera = sampleCameraPose(t);
 
-  const investorsVisible = t >= 8.2 && t <= 27.2;
+  const investorsVisible = t >= 20.5 && t <= 48.2;
   const cigar = evaluateCigarMotion(t);
 
   const northYaw = MAIN_BRIDGE.rotationY; // facing South (+along)
@@ -1178,11 +1294,11 @@ export function evaluateTwinPoleTimeline(timeSeconds: number): TwinPoleFrameStat
     };
   });
 
-  // Holographic Blue Police Station rises 28.0->30.3, holds 30.3->33.6, sinks back & disappears 33.6->35.8
-  const policeLife = evaluateHologramLifecycle(t, 28.0, 2.3, 33.6, 2.2, POLICE_RISE_DEPTH);
+  // Holographic Blue Police Station rises 48.4->50.6, holds 50.6->53.3, sinks back & disappears 53.3->55.2
+  const policeLife = evaluateHologramLifecycle(t, 48.4, 2.2, 53.3, 1.9, POLICE_RISE_DEPTH);
 
-  // Holographic Blue House (LowPolyHouseElement) rises 36.4->38.6, holds 38.6->41.2, sinks back & disappears 41.2->43.0
-  const houseLife = evaluateHologramLifecycle(t, 36.4, 2.2, 41.2, 1.8, HOUSE_RISE_DEPTH);
+  // Holographic Blue House (LowPolyHouseElement) rises 55.4->57.5, holds 57.5->60.2, sinks back & disappears 60.2->62.0
+  const houseLife = evaluateHologramLifecycle(t, 55.4, 2.1, 60.2, 1.8, HOUSE_RISE_DEPTH);
 
   const checkpointCar = evaluateEastCheckpointCar(t);
 
@@ -1201,7 +1317,7 @@ export function evaluateTwinPoleTimeline(timeSeconds: number): TwinPoleFrameStat
       yaw: 0,
       riseProgress: policeLife.riseProgress,
       offsetY: policeLife.offsetY,
-      localAnimSeconds: Math.max(0, t - 28.0),
+      localAnimSeconds: Math.max(0, t - 48.4),
       beaconActive: policeLife.riseProgress > 0.7,
       hologramOpacity: policeLife.hologramOpacity,
       hologramPulse: policeLife.hologramPulse,

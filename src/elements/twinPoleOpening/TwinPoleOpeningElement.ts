@@ -40,24 +40,24 @@ import {
 type PlaybackMode = 'idle' | 'playing' | 'paused' | 'completed';
 
 const _smokeBasePos = new THREE.Vector3(-0.02, 1.66, 0.17);
+const TWIN_POLE_AUDIO_URL =
+  '/assets/aistudio/ElevenLabs_2026-12-01T22_53_00_Ali_Al-Bazzaz_-_Iraqi__Narration___Commercials_pvc_s51_sim75_v4_7fc29623.mp3';
 
 /**
- * TwinPoleOpeningElement — "مدينة القطبين — Twin-Pole City Launch" (80s)
+ * TwinPoleOpeningElement — "مدينة القطبين — Twin-Pole City Launch" (96s)
  * ---------------------------------------------------------------------------
- * Synchronized cinematic launch sequence:
- *  1. 8-second stationary centered overhead opening (x=0, z=0) showing both poles.
- *  2. Al-Marbat Main Bridge: 5-second stationary frame + sweep of 4 faceless black-masked
- *     investors matching guard soldier stature (random blue patterns North, random red patterns
- *     South) 5m apart actively gesturing/pointing with human hands, 2 briefcases, 1 smoking
- *     Cuban cigar, 4 protection guard soldiers standing behind them, and 4 luxury sedans.
- *  3. Blue holographic Police Station rising from underground under a semi-human camera
- *     angle, holding cleanly, then sinking back underground and disappearing as camera leaves.
- *  4. Immediate move next door where holographic blue LowPolyHouseElement rises under the
- *     identical semi-human angle, holds, then sinks underground and disappears.
- *  5. Executive sedan spawns on the exact same street in front of the House/Police plots,
- *     camera smoothly settles behind it along North collector roads to the Eastern Bridge
- *     checkpoint, then detaches and glides continuously with zero pauses UNDER the East,
- *     Main Central, and West Bridges until finishing past West Bridge.
+ * Synchronized with the Iraqi Arabic narration track (62.43s speech + river outro):
+ *  1. 0–8s: Stationary centered overhead opening (x=0, z=0) showing both poles.
+ *  2. 8–11s (3s): Sweep over Northern Pole, then 11–14s (3s) sweep back over Southern Pole,
+ *     then 14–20s (6s) elevated mid-air glide between both poles without descending to ground.
+ *  3. 20–25s descent onto Al-Marbat Bridge, followed by extended Investors & Guards showcase
+ *     (25–46.2s) with unobstructed inside-bridge cinematic angles, 4 masked investors (5m apart),
+ *     gesturing hands, 2 briefcases, Cuban cigar smoke, 4 guards, and 4 luxury sedans.
+ *  4. 48.4–55.4s: Blue holographic Police Station rising and retracting underground.
+ *  5. 55.4–62.2s: Adjacent holographic LowPolyHouseElement rising and retracting underground.
+ *  6. 60.6–79.6s: Executive sedan spawns on their exact street, camera swings behind it
+ *     to Eastern Bridge checkpoint, then detaches and glides continuously (79.6–96s) UNDER
+ *     the East, Main Central, and West Bridges with zero pauses.
  */
 export function createTwinPoleOpeningElement(manifest: ElementManifest): ElementInstance {
   const tracker = new ElementResourceTracker();
@@ -89,6 +89,43 @@ export function createTwinPoleOpeningElement(manifest: ElementManifest): Element
   let lastAppliedTime = -1;
   let lastNightFactor = -1;
   let meshCount = 0;
+  let narrationAudio: HTMLAudioElement | null = null;
+
+  const ensureNarrationAudio = (): HTMLAudioElement | null => {
+    if (narrationAudio) return narrationAudio;
+    if (typeof Audio === 'undefined') return null;
+    const audio = new Audio(TWIN_POLE_AUDIO_URL);
+    audio.preload = 'auto';
+    narrationAudio = audio;
+    return narrationAudio;
+  };
+
+  const syncAudioToPlayState = (playing: boolean, timeSec: number, speed = 1): void => {
+    if (!playing) {
+      if (narrationAudio && !narrationAudio.paused) {
+        narrationAudio.pause();
+      }
+      return;
+    }
+    const audio = ensureNarrationAudio();
+    if (!audio) return;
+    const maxAudioSec = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : 62.43;
+    if (timeSec >= maxAudioSec) {
+      if (!audio.paused) audio.pause();
+      return;
+    }
+    audio.playbackRate = Math.max(0.25, Math.min(4, speed));
+    if (Math.abs((audio.currentTime || 0) - timeSec) > 0.35 || audio.paused) {
+      try {
+        audio.currentTime = Math.max(0, Math.min(maxAudioSec - 0.02, timeSec));
+      } catch {
+        // Ignore before metadata loads
+      }
+    }
+    if (audio.paused) {
+      void audio.play().catch(() => {});
+    }
+  };
 
   const syncStageInverseTransform = (ctx: ElementContext): void => {
     const { x: px, y: py, z: pz } = ctx.placement.position;
@@ -197,6 +234,7 @@ export function createTwinPoleOpeningElement(manifest: ElementManifest): Element
     lastAppliedTime = -1;
     elementCtx?.setAnimationActive?.(true);
     ensureCameraControl();
+    syncAudioToPlayState(true, cinematicTime, elementCtx?.animation.speed ?? 1);
     const state = evaluateTwinPoleTimeline(cinematicTime);
     applyFrameState(state, defaultEnv, hasOwnedCamera);
     lastAppliedTime = cinematicTime;
@@ -205,6 +243,7 @@ export function createTwinPoleOpeningElement(manifest: ElementManifest): Element
   const pausePlayback = (): void => {
     if (mode === 'idle') return;
     mode = 'paused';
+    syncAudioToPlayState(false, cinematicTime);
     releaseCameraControl();
     elementCtx?.setAnimationActive?.(false);
   };
@@ -213,6 +252,14 @@ export function createTwinPoleOpeningElement(manifest: ElementManifest): Element
     mode = 'idle';
     cinematicTime = 0;
     lastAppliedTime = -1;
+    syncAudioToPlayState(false, 0);
+    if (narrationAudio) {
+      try {
+        narrationAudio.currentTime = 0;
+      } catch {
+        // Ignore
+      }
+    }
     worldStageGroup.visible = false;
     releaseCameraControl();
     elementCtx?.setAnimationActive?.(false);
@@ -236,6 +283,18 @@ export function createTwinPoleOpeningElement(manifest: ElementManifest): Element
     const clamped = Math.max(0, Math.min(TWIN_POLE_DURATION_SECONDS, seconds));
     cinematicTime = clamped;
     mode = 'paused';
+    syncAudioToPlayState(false, clamped);
+    if (narrationAudio) {
+      const maxAudioSec =
+        Number.isFinite(narrationAudio.duration) && narrationAudio.duration > 0
+          ? narrationAudio.duration
+          : 62.43;
+      try {
+        narrationAudio.currentTime = Math.min(clamped, maxAudioSec);
+      } catch {
+        // Ignore before metadata loads
+      }
+    }
     worldStageGroup.visible = true;
     elementCtx?.setAnimationActive?.(false);
     ensureCameraControl();
@@ -386,6 +445,7 @@ export function createTwinPoleOpeningElement(manifest: ElementManifest): Element
         if (cinematicTime >= TWIN_POLE_DURATION_SECONDS) {
           cinematicTime = TWIN_POLE_DURATION_SECONDS;
           mode = 'completed';
+          syncAudioToPlayState(false, cinematicTime);
           const endFrame = evaluateTwinPoleTimeline(cinematicTime);
           applyFrameState(endFrame, env, hasOwnedCamera);
           lastAppliedTime = cinematicTime;
@@ -395,6 +455,7 @@ export function createTwinPoleOpeningElement(manifest: ElementManifest): Element
           return;
         }
 
+        syncAudioToPlayState(true, cinematicTime, speed);
         const frame = evaluateTwinPoleTimeline(cinematicTime);
         applyFrameState(frame, env, hasOwnedCamera);
         lastAppliedTime = cinematicTime;
@@ -463,6 +524,12 @@ export function createTwinPoleOpeningElement(manifest: ElementManifest): Element
 
     dispose(): void {
       stopAndCleanUp();
+      if (narrationAudio) {
+        narrationAudio.pause();
+        narrationAudio.removeAttribute('src');
+        narrationAudio.load();
+        narrationAudio = null;
+      }
       houseRig?.instance.dispose();
       houseRig = null;
       for (const g of guardRigs.values()) {
@@ -491,9 +558,9 @@ const twinPoleOpeningDefinition: ElementModuleDefinition = {
   id: 'twin-pole-opening-01',
   type: 'twin-pole-opening',
   name: 'Twin-Pole Opening — افتتاح مدينة القطبين',
-  label: 'Twin-Pole City Launch Film (80s)',
+  label: 'Twin-Pole City Launch Film (96s)',
   description:
-    'Twin-Pole City launch film: 8s stationary world opening, 5s stationary masked investors with guards and gestures on Al-Marbat Bridge, blue holographic Police Station & LowPolyHouse rising and retracting underground, and same-street sedan chase to Eastern Bridge followed by a continuous zero-stop glide under all 3 bridges.',
+    'Synchronized with narration: 8s centered world opening, 3s North Pole & 3s South Pole overflights, 6s mid-air glide between poles, extended unobstructed Investors showcase on Al-Marbat Bridge, blue holographic Police Station & LowPolyHouse, same-street sedan chase to East Bridge, and zero-stop under-bridge finale.',
   region: 'north',
   neighborhood: 'north-castle',
   defaultVariant: 'launch-film',

@@ -42,18 +42,49 @@ test('Opening beat stays centered above world midpoint (x=0, z=0) and completely
   assert.equal(f0.house.visible, false);
 });
 
-test('Main bridge summit holds 5s stationary with 4 masked gesturing investors (5m apart), 4 guards behind, 4 luxury cars, and cigar smoke', () => {
-  const fHoldStart = evaluateTwinPoleTimeline(13.5);
-  const fHoldMid = evaluateTwinPoleTimeline(16.0);
-  const fHoldEnd = evaluateTwinPoleTimeline(18.5);
+test('Second 8 triggers 3s North Pole overflight, 3s South Pole overflight, and 6s mid-air glide between poles without touching ground', () => {
+  const fNorth = evaluateTwinPoleTimeline(11.0);
+  const fSouth = evaluateTwinPoleTimeline(14.0);
+
+  assert.equal(evaluateTwinPoleTimeline(9.5).scene.id, 'north-pole-sweep');
+  assert.ok(fNorth.camera.position.z < -220, `Expected camera over North Pole at 11s, got z=${fNorth.camera.position.z}`);
+  assert.ok(fNorth.camera.position.y >= 150);
+
+  assert.equal(evaluateTwinPoleTimeline(12.5).scene.id, 'south-pole-sweep');
+  assert.ok(fSouth.camera.position.z > 220, `Expected camera over South Pole at 14s, got z=${fSouth.camera.position.z}`);
+  assert.ok(fSouth.camera.position.y >= 150);
+
+  // 14.0 -> 20.0 (6s): continuously airborne between both poles (never descending to ground)
+  for (let t = 14.0; t <= 20.0; t += 0.25) {
+    const f = evaluateTwinPoleTimeline(t);
+    assert.ok(
+      f.camera.position.y >= 92.0,
+      `Mid-air 6s corridor must stay airborne at t=${t}, got y=${f.camera.position.y}`
+    );
+  }
+  assert.equal(evaluateTwinPoleTimeline(17.0).scene.id, 'between-poles-aerial');
+});
+
+test('Main bridge summit holds 6s stationary from unobstructed inside-bridge angle with extended showcase (25s->46.2s), 4 guards, 4 cars, and cigar smoke', () => {
+  const fHoldStart = evaluateTwinPoleTimeline(25.0);
+  const fHoldMid = evaluateTwinPoleTimeline(28.0);
+  const fHoldEnd = evaluateTwinPoleTimeline(31.0);
 
   assert.equal(fHoldStart.scene.id, 'investors-hold');
-  const drift5s = Math.hypot(
+  const drift6s = Math.hypot(
     fHoldEnd.camera.position.x - fHoldStart.camera.position.x,
     fHoldEnd.camera.position.y - fHoldStart.camera.position.y,
     fHoldEnd.camera.position.z - fHoldStart.camera.position.z
   );
-  assert.ok(drift5s < 1e-6, `Investors 5s hold must stay stationary, drift=${drift5s}`);
+  assert.ok(drift6s < 1e-6, `Investors 6s hold must stay stationary, drift=${drift6s}`);
+
+  // Unobstructed inside-bridge camera placement (clear of ±6.45m boulevard lampposts)
+  const lateralOffset =
+    (fHoldMid.camera.position.x - TWIN_POLE_LANDMARKS.bridgeCenter.x) *
+      Math.sin(TWIN_POLE_LANDMARKS.bridgeRotationY) +
+    (fHoldMid.camera.position.z - TWIN_POLE_LANDMARKS.bridgeCenter.z) *
+      -Math.cos(TWIN_POLE_LANDMARKS.bridgeRotationY);
+  assert.ok(Math.abs(lateralOffset) < 6.0, `Expected unobstructed inside-bridge lateral < 6m`);
 
   assert.equal(fHoldMid.investorsVisible, true);
   assert.equal(fHoldMid.investors.length, 4);
@@ -92,20 +123,23 @@ test('Main bridge summit holds 5s stationary with 4 masked gesturing investors (
     assert.ok(distFromCenter >= 4.5 && distFromCenter <= 6.2, `Guard should stand behind investors`);
   }
 
-  // Expressive hand gestures animate actively during the 5s stationary hold
-  const pitchRange = [0, 1, 2, 3, 4, 5].map(
-    (s) => evaluateTwinPoleTimeline(13.5 + s).investors[3].leftGesture.shoulderPitch
+  // Expressive hand gestures animate actively during the 6s stationary hold
+  const pitchRange = [0, 1, 2, 3, 4, 5, 6].map(
+    (s) => evaluateTwinPoleTimeline(25.0 + s).investors[3].leftGesture.shoulderPitch
   );
   assert.ok(
     Math.max(...pitchRange) - Math.min(...pitchRange) > 0.35,
-    'Investors must actively move & point hands during the 5s hold'
+    'Investors must actively move & point hands during the hold'
   );
 
-  // Cigar smoker raises/lowers arm & emits smoke across sequence
+  // Extended showcase continues smoothly through 46.2s with cigar smoke & raising/lowering
+  assert.equal(evaluateTwinPoleTimeline(42.0).scene.id, 'investors-reverse');
+  assert.equal(evaluateTwinPoleTimeline(42.0).investorsVisible, true);
+
   let minRaise = 1;
   let maxRaise = 0;
   let sawSmoke = false;
-  for (let t = 13.5; t <= 24.5; t += 0.2) {
+  for (let t = 25.0; t <= 46.0; t += 0.2) {
     const f = evaluateTwinPoleTimeline(t);
     const smoker = f.investors.find((i) => i.hasCigar)!;
     if (smoker.cigarRaise < minRaise) minRaise = smoker.cigarRaise;
@@ -118,11 +152,11 @@ test('Main bridge summit holds 5s stationary with 4 masked gesturing investors (
 });
 
 test('Holographic blue Police Station & House use semi-human camera angle, rise cleanly, then retract underground and disappear', () => {
-  // Police rise & hold
-  const fPolStart = evaluateTwinPoleTimeline(28.0);
-  const fPolHold = evaluateTwinPoleTimeline(31.5);
-  const fPolRetract = evaluateTwinPoleTimeline(34.9);
-  const fPolGone = evaluateTwinPoleTimeline(36.0);
+  // Police rise & hold (48.4 -> 55.2)
+  const fPolStart = evaluateTwinPoleTimeline(48.4);
+  const fPolHold = evaluateTwinPoleTimeline(51.8);
+  const fPolRetract = evaluateTwinPoleTimeline(54.3);
+  const fPolGone = evaluateTwinPoleTimeline(55.3);
 
   assert.equal(fPolStart.policeStation.visible, true);
   assert.ok(fPolStart.policeStation.offsetY < -8.0);
@@ -131,7 +165,7 @@ test('Holographic blue Police Station & House use semi-human camera angle, rise 
   assert.ok(fPolRetract.policeStation.offsetY < -1.0, 'Police Station sinks back underground when camera departs');
   assert.equal(fPolGone.policeStation.visible, false, 'Police Station disappears completely after retracting');
 
-  // Verify semi-human angle (balanced elevation ~5.2m, ~22m horizontal, neither low nor high aerial)
+  // Verify semi-human angle (balanced elevation ~5.2m, ~22m horizontal)
   const pdx = fPolHold.camera.position.x - fPolHold.policeStation.position.x;
   const pdy = fPolHold.camera.position.y - fPolHold.policeStation.position.y;
   const pdz = fPolHold.camera.position.z - fPolHold.policeStation.position.z;
@@ -139,11 +173,11 @@ test('Holographic blue Police Station & House use semi-human camera angle, rise 
   assert.ok(pdy >= 4.0 && pdy <= 7.0, `Expected semi-human camera height, got ${pdy}`);
   assert.ok(Math.hypot(pdx, pdz) >= 18.0 && Math.hypot(pdx, pdz) <= 26.0);
 
-  // Adjacent LowPolyHouse rise, hold, retract & vanish
-  const fHouseStart = evaluateTwinPoleTimeline(36.4);
-  const fHouseHold = evaluateTwinPoleTimeline(40.0);
-  const fHouseRetract = evaluateTwinPoleTimeline(42.2);
-  const fHouseGone = evaluateTwinPoleTimeline(43.1);
+  // Adjacent LowPolyHouse rise, hold, retract & vanish (55.4 -> 62.0)
+  const fHouseStart = evaluateTwinPoleTimeline(55.4);
+  const fHouseHold = evaluateTwinPoleTimeline(58.8);
+  const fHouseRetract = evaluateTwinPoleTimeline(61.4);
+  const fHouseGone = evaluateTwinPoleTimeline(62.1);
 
   assert.equal(fHouseStart.house.visible, true);
   assert.ok(fHouseStart.house.offsetY < -6.0);
@@ -158,11 +192,11 @@ test('Holographic blue Police Station & House use semi-human camera angle, rise 
 });
 
 test('Finale spawns sedan on same street in front of House, camera follows smoothly to Eastern Bridge, then glides continuously under East, Main, and West bridges with zero pauses', () => {
-  const fHouse = evaluateTwinPoleTimeline(40.0);
-  const fCarSpawn = evaluateTwinPoleTimeline(42.4);
-  const fCarChase = evaluateTwinPoleTimeline(45.4);
-  const fCarMid = evaluateTwinPoleTimeline(53.0);
-  const fCarEnd = evaluateTwinPoleTimeline(62.6);
+  const fHouse = evaluateTwinPoleTimeline(58.8);
+  const fCarSpawn = evaluateTwinPoleTimeline(61.0);
+  const fCarChase = evaluateTwinPoleTimeline(63.8);
+  const fCarMid = evaluateTwinPoleTimeline(70.8);
+  const fCarEnd = evaluateTwinPoleTimeline(79.6);
 
   assert.equal(fCarSpawn.checkpointCar.visible, true);
   // Spawns right on north-west-collector street directly in front of the House plot (x=-84, z=-177 -> road z=-156.4)
@@ -183,15 +217,15 @@ test('Finale spawns sedan on same street in front of House, camera follows smoot
   assert.ok(distCamToCar > 6.0 && distCamToCar < 15.0, `Expected tight behind-car chase, got ${distCamToCar}`);
 
   // Balanced eastbound cruise along North collector road before curving to Eastern Bridge
-  assert.ok(fCarMid.checkpointCar.speedMps > 20.0 && fCarMid.checkpointCar.speedMps < 45.0, 'Car drives at balanced cruise speed');
+  assert.ok(fCarMid.checkpointCar.speedMps > 20.0 && fCarMid.checkpointCar.speedMps < 48.0, 'Car drives at balanced cruise speed');
   assert.ok(fCarEnd.checkpointCar.position.x > 455 && fCarEnd.checkpointCar.position.x < 475);
   assert.ok(fCarEnd.checkpointCar.position.z < -35 && fCarEnd.checkpointCar.position.z > -60);
   assert.ok(fCarEnd.checkpointCar.wheelSpinRad > 500, 'Car wheels visibly spin along full route');
 
   // Continuous zero-stop river glide: camera passes cleanly UNDER all 3 bridges in order (East -> Main -> West)
-  const fUnderEast = evaluateTwinPoleTimeline(65.44);
-  const fUnderMain = evaluateTwinPoleTimeline(71.92);
-  const fUnderWest = evaluateTwinPoleTimeline(78.62);
+  const fUnderEast = evaluateTwinPoleTimeline(82.28);
+  const fUnderMain = evaluateTwinPoleTimeline(88.38);
+  const fUnderWest = evaluateTwinPoleTimeline(94.70);
   const fEnd = evaluateTwinPoleTimeline(TWIN_POLE_DURATION_SECONDS);
 
   // Under East Bridge: above water (-0.55), below girder bottom (+1.55)
@@ -206,9 +240,9 @@ test('Finale spawns sedan on same street in front of House, camera follows smoot
   assert.ok(Math.hypot(fUnderWest.camera.position.x - -460.0, fUnderWest.camera.position.z - -23.72) < 2.0);
   assert.ok(fUnderWest.camera.position.y > 0.0 && fUnderWest.camera.position.y < 2.4);
 
-  // Zero-stop invariant across river glide (64.5s -> 79.5s): no intermediate pause/stall points
+  // Zero-stop invariant across river glide (81.2s -> 95.5s): no intermediate pause/stall points
   const speeds: number[] = [];
-  for (let t = 64.5; t < 79.5; t += 0.25) {
+  for (let t = 81.2; t < 95.5; t += 0.25) {
     const a = evaluateTwinPoleTimeline(t).camera.position;
     const b = evaluateTwinPoleTimeline(t + 0.25).camera.position;
     speeds.push(Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z) / 0.25);
