@@ -1,4 +1,5 @@
 import {
+  ElementAnimationStatus,
   ElementCameraBridge,
   EnvironmentUpdateState,
   PlacementAssignment,
@@ -529,6 +530,21 @@ export class WorldManager {
       return false;
     }
     return true;
+  }
+
+  public getElementAnimationStatus(elementId: string): ElementAnimationStatus | null {
+    const rec = this.registry.get(elementId);
+    if (!rec || !rec.active || rec.stage !== 'ACTIVE') return null;
+    const live = rec.instance.getAnimationState?.();
+    if (live) return live;
+    return {
+      hasAnimation: rec.anim.hasAnimation,
+      playing: rec.anim.playing,
+      policy: rec.anim.visibilityPolicy,
+      importance: rec.anim.importance,
+      boundingRadius: rec.anim.boundingRadius,
+      durationSeconds: rec.manifest.animation?.durationSeconds,
+    };
   }
 
   private invokeVisibilityChange(rec: RegisteredElementRecord, visible: boolean): void {

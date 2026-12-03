@@ -36,6 +36,9 @@ import type { SerializedEncodedChunk } from './rendering/workers/renderEncode.wo
 import { AdminPage } from './ui/AdminPage';
 import { WorldUI } from './ui/WorldUI';
 import { WorldPerformanceMetrics, WorldScene } from './world/WorldScene';
+import { MontageOverlayHost } from './montage/MontageOverlayHost';
+import { MontageRegistry, MontageRegistrySnapshot } from './montage/MontageRegistry';
+import { MontageFrameSync } from './montage/MontageTypes';
 import {
   LiveAnimationPlayerState,
   LivePlayerCameraMode,
@@ -116,11 +119,27 @@ export default function App() {
     createInitialLivePlayerState()
   );
   const [viewportFrame, setViewportFrame] = useState<'auto' | '9:16' | '16:9'>('auto');
+  const [montageState, setMontageState] = useState<MontageRegistrySnapshot>(() =>
+    MontageRegistry.getSnapshot()
+  );
   const [cloudSync, setCloudSync] = useState<CloudSyncState>(() =>
     ResidentCloudStore.getState()
   );
   const livePlayerRef = useRef<LiveAnimationPlayerState>(livePlayer);
   livePlayerRef.current = livePlayer;
+  const montageFrameHandlerRef = useRef<((frame: MontageFrameSync) => void) | null>(null);
+
+  const registerMontageSyncHandler = useCallback(
+    (handler: (frame: MontageFrameSync) => void) => {
+      montageFrameHandlerRef.current = handler;
+      return () => {
+        if (montageFrameHandlerRef.current === handler) {
+          montageFrameHandlerRef.current = null;
+        }
+      };
+    },
+    []
+  );
 
   useEffect(() => {
     const id = window.requestAnimationFrame(() => {
@@ -152,6 +171,9 @@ export default function App() {
 
     // Hydrate world via Assist -> WorldAPI -> Core, then restore persisted houses (Local + Firebase)
     Assist.bootstrapWorld();
+    const unsubMontage = MontageRegistry.subscribe((nextMontage) => {
+      setMontageState(nextMontage);
+    });
     const unsubCloud = ResidentCloudStore.subscribe((nextCloud) => {
       setCloudSync(nextCloud);
     });
@@ -295,6 +317,7 @@ export default function App() {
       unsubAssist();
       unsubConfig();
       unsubTemplates();
+      unsubMontage();
       unsubCloud();
       ResidentCloudStore.stop();
     };
@@ -318,6 +341,9 @@ export default function App() {
       onLivePlayerUpdate: (nextLive) => {
         livePlayerRef.current = nextLive;
         setLivePlayer(nextLive);
+      },
+      onAnimationFrameSync: (frame) => {
+        montageFrameHandlerRef.current?.(frame);
       },
     });
     sceneRef.current = worldScene;
@@ -363,6 +389,14 @@ export default function App() {
       }
     };
   }, [viewMode]);
+
+  const activeMontage = useMemo(
+    () =>
+      montageState.activeMontageId
+        ? montageState.montages.find((m) => m.id === montageState.activeMontageId) ?? null
+        : null,
+    [montageState]
+  );
 
   const isNight = worldConfig.lighting.nightEmissiveFactor >= 0.5;
   const shadowsEnabled = !metrics.isSoftwareGl && worldConfig.lighting.shadowsEnabled;
@@ -816,18 +850,23 @@ export default function App() {
           {/* Dedicated isolated WebGL canvas stage supporting Full, 9:16 Vertical Shorts, and 16:9 Wide */}
           <div className="absolute inset-0 flex items-center justify-center bg-slate-950">
             <div
-              ref={mountRef}
               data-testid="world-canvas-container"
               data-viewport-frame={viewportFrame}
               aria-label="Interactive 3D Twin-Bank World Viewport"
               className={
                 viewportFrame === '9:16'
-                  ? 'aspect-[9/16] w-[min(100%,calc(100dvh*9/16))] h-[min(100%,calc(100dvw*16/9))] ring-1 ring-slate-700/80 shadow-2xl overflow-hidden'
+                  ? 'relative aspect-[9/16] w-[min(100%,calc(100dvh*9/16))] h-[min(100%,calc(100dvw*16/9))] ring-1 ring-slate-700/80 shadow-2xl overflow-hidden'
                   : viewportFrame === '16:9'
-                    ? 'aspect-video w-[min(100%,calc(100dvh*16/9))] h-[min(100%,calc(100dvw*9/16))] ring-1 ring-slate-700/80 shadow-2xl overflow-hidden'
-                    : 'w-full h-full'
+                    ? 'relative aspect-video w-[min(100%,calc(100dvh*16/9))] h-[min(100%,calc(100dvw*9/16))] ring-1 ring-slate-700/80 shadow-2xl overflow-hidden'
+                    : 'relative w-full h-full overflow-hidden'
               }
-            />
+            >
+              <div ref={mountRef} className="w-full h-full" />
+              <MontageOverlayHost
+                activeMontage={activeMontage}
+                registerSyncHandler={registerMontageSyncHandler}
+              />
+            </div>
           </div>
 
           {/* Semantic Management HUD */}
@@ -901,6 +940,12 @@ export default function App() {
             onChangeLiveLightingMode={handleChangeLiveLightingMode}
             viewportFrame={viewportFrame}
             onChangeViewportFrame={setViewportFrame}
+            montages={montageState.montages}
+            activeMontageId={montageState.activeMontageId}
+            onSelectMontageId={(id) => MontageRegistry.setActiveMontageId(id)}
+            onRefreshMontages={() => {
+              void MontageRegistry.refresh();
+            }}
             onOpenAdmin={() => setViewMode('admin')}
           />
         </>

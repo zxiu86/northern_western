@@ -2780,6 +2780,8 @@ export function createBudgetCommentaryFilmElement(manifest) {
         policy: 'always-active',
         importance: 'critical',
         boundingRadius: 950,
+        currentTimeSeconds: cinematicTime,
+        durationSeconds: DURATION_SECONDS,
       };
     },
 

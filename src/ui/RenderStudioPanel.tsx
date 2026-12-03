@@ -15,6 +15,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { ElementGroupSummary, ElementSummary } from '../api/APIContract';
+import { MontageDescriptor } from '../montage/MontageTypes';
 import { computeAdaptivePipelinePlan } from '../rendering/AdaptiveScheduler';
 import { probeCodecSupport } from '../rendering/RenderCapabilities';
 import {
@@ -48,6 +49,9 @@ interface RenderStudioPanelProps {
   groups?: ElementGroupSummary[];
   jobs: RenderJob[];
   systemCapabilities: RenderSystemCapabilities | null;
+  montages?: MontageDescriptor[];
+  activeMontageId?: string | null;
+  onSelectMontageId?: (id: string | null) => void;
   preselectedTargetId: string | null;
   onClearPreselectedTarget: () => void;
   preselectedAspectRatio?: AspectRatioPreset | null;
@@ -81,6 +85,9 @@ export const RenderStudioPanel: React.FC<RenderStudioPanelProps> = ({
   groups = [],
   jobs,
   systemCapabilities,
+  montages = [],
+  activeMontageId = null,
+  onSelectMontageId,
   preselectedTargetId,
   onClearPreselectedTarget,
   preselectedAspectRatio = null,
@@ -255,6 +262,11 @@ export const RenderStudioPanel: React.FC<RenderStudioPanelProps> = ({
     }
   };
 
+  const selectedMontage = useMemo(
+    () => (activeMontageId ? montages.find((m) => m.id === activeMontageId) ?? null : null),
+    [montages, activeMontageId]
+  );
+
   const buildSettings = (): RenderSettings | null => {
     if (!selectedEntry) return null;
     return {
@@ -263,6 +275,8 @@ export const RenderStudioPanel: React.FC<RenderStudioPanelProps> = ({
       targetKind: selectedEntry.kind ?? 'element',
       targetGroupId: selectedEntry.groupId,
       isCameraDirector: selectedEntry.isCameraDirector,
+      montageId: selectedMontage ? selectedMontage.id : null,
+      montageName: selectedMontage?.name,
       durationSeconds: Math.max(0.2, durationSeconds),
       startOffsetSeconds: Math.max(0, startOffsetSeconds),
       fps,
@@ -311,41 +325,63 @@ export const RenderStudioPanel: React.FC<RenderStudioPanelProps> = ({
 
         <div className="max-h-[250px] overflow-y-auto world-scroll pr-1 flex flex-col gap-2">
 
-        {/* Animation Target Selector */}
-        <label className="flex flex-col gap-0.5">
-          <span className="text-[11px] text-slate-400">Target Animation ({catalog.length} available)</span>
-          <select
-            data-testid="render-target-select"
-            value={selectedEntry?.id ?? ''}
-            onChange={(e) => handleSelectTarget(e.target.value)}
-            className="h-8 px-2 rounded-md bg-slate-900 border border-slate-700 text-xs text-slate-100 focus:outline-none focus:border-amber-500"
-          >
-            {catalog.length === 0 ? (
-              <option value="">No animated elements active</option>
-            ) : (
-              <>
-                {groupCatalog.length > 0 && (
-                  <optgroup label="Groups (Group ID — Isolated Group Export)">
-                    {groupCatalog.map((entry) => (
-                      <option key={entry.id} value={entry.id}>
-                        {entry.label}
-                      </option>
-                    ))}
-                  </optgroup>
-                )}
-                {elementCatalog.length > 0 && (
-                  <optgroup label="World Elements">
-                    {elementCatalog.map((entry) => (
-                      <option key={entry.id} value={entry.id}>
-                        {entry.label}
-                      </option>
-                    ))}
-                  </optgroup>
-                )}
-              </>
-            )}
-          </select>
-        </label>
+        {/* Animation Target & Auto-Composited Montage Row */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <label className="flex flex-col gap-0.5">
+            <span className="text-[11px] text-slate-400">Target Animation ({catalog.length} available)</span>
+            <select
+              data-testid="render-target-select"
+              value={selectedEntry?.id ?? ''}
+              onChange={(e) => handleSelectTarget(e.target.value)}
+              className="h-8 px-2 rounded-md bg-slate-900 border border-slate-700 text-xs text-slate-100 focus:outline-none focus:border-amber-500"
+            >
+              {catalog.length === 0 ? (
+                <option value="">No animated elements active</option>
+              ) : (
+                <>
+                  {groupCatalog.length > 0 && (
+                    <optgroup label="Groups (Group ID — Isolated Group Export)">
+                      {groupCatalog.map((entry) => (
+                        <option key={entry.id} value={entry.id}>
+                          {entry.label}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                  {elementCatalog.length > 0 && (
+                    <optgroup label="World Elements">
+                      {elementCatalog.map((entry) => (
+                        <option key={entry.id} value={entry.id}>
+                          {entry.label}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                </>
+              )}
+            </select>
+          </label>
+
+          <label className="flex flex-col gap-0.5">
+            <span className="text-[11px] text-slate-400">Montage Layer ({montages.length} discovered)</span>
+            <select
+              data-testid="render-montage-select"
+              value={selectedMontage?.id ?? '__none__'}
+              onChange={(e) => {
+                const v = e.target.value;
+                onSelectMontageId?.(v === '__none__' ? null : v);
+              }}
+              className="h-8 px-2 rounded-md bg-slate-900 border border-slate-700 text-xs text-slate-100 focus:outline-none focus:border-emerald-500"
+            >
+              <option value="__none__">None (3D World Only)</option>
+              {montages.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.name} ({['HTML', m.hasCss ? 'CSS' : null, m.hasJs ? 'JS' : null].filter(Boolean).join('+')})
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
 
         {/* Timing & Lighting Row */}
         <div className="grid grid-cols-3 gap-2">
@@ -633,13 +669,15 @@ export const RenderStudioPanel: React.FC<RenderStudioPanelProps> = ({
                 className="inline-flex items-center gap-1 font-mono-tabular text-[10px] text-slate-300"
               >
                 <Cpu className="w-3 h-3 text-amber-400 shrink-0" />
-                {pipelinePlanPreview?.useParallelGop
-                  ? `Parallel GOP (${pipelinePlanPreview.renderWorkerCount}w)`
-                  : systemCapabilities.offscreenWebgl2Supported && systemCapabilities.workerWebCodecsSupported
-                    ? 'Zero-Copy Worker (1w)'
-                    : systemCapabilities.pboAsyncSupported
-                      ? 'PBO Async'
-                      : 'Sync Readback'}{' '}
+                {selectedMontage
+                  ? 'Single-Pass Montage Composite'
+                  : pipelinePlanPreview?.useParallelGop
+                    ? `Parallel GOP (${pipelinePlanPreview.renderWorkerCount}w)`
+                    : systemCapabilities.offscreenWebgl2Supported && systemCapabilities.workerWebCodecsSupported
+                      ? 'Zero-Copy Worker (1w)'
+                      : systemCapabilities.pboAsyncSupported
+                        ? 'PBO Async'
+                        : 'Sync Readback'}{' '}
                 · {systemCapabilities.workerWebCodecsSupported ? 'WebCodecs' : 'Main Thread'} ·{' '}
                 {systemCapabilities.hardwareConcurrency} cores
               </span>

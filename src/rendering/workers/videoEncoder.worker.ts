@@ -94,6 +94,11 @@ workerSelf.onmessage = async (ev: MessageEvent<VideoEncoderWorkerRequest>) => {
           if (aborted || !muxer) return;
           encodedBytes += chunk.byteLength;
           muxer.addVideoChunk(chunk, meta);
+          workerSelf.postMessage({
+            type: 'queueDrain',
+            encodedBytes,
+            encodeQueueSize: encoder ? encoder.encodeQueueSize : 0,
+          });
         },
         error: (err) => {
           fatalError = err instanceof Error ? err : new Error(String(err));

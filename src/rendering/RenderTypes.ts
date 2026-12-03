@@ -77,6 +77,9 @@ export interface RenderSettings {
   workerThreads?: number | 'auto';
   shadowsOverride?: 'profile' | 'on' | 'off';
   antialiasOverride?: 'profile' | 'on' | 'off';
+  /** Active HTML/CSS/JS Montage overlay ID to composite directly into exported frames (null/undefined = none). */
+  montageId?: string | null;
+  montageName?: string;
 }
 
 export interface RenderJobProgress {

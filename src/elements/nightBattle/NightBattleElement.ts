@@ -412,6 +412,8 @@ export function createNightBattleElement(manifest: ElementManifest): ElementInst
         policy: 'always-active',
         importance: 'critical',
         boundingRadius: 850,
+        currentTimeSeconds: cinematicTime,
+        durationSeconds: NIGHT_BATTLE_DURATION_SECONDS,
       };
     },
 

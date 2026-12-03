@@ -9,6 +9,7 @@ import {
 } from '../config/WorldConfigDefaults';
 import { EnvironmentConfig, WorldConfig } from '../config/WorldConfigTypes';
 import { Core } from '../kernel/Core';
+import { MontageFrameSync } from '../montage/MontageTypes';
 import {
   DeviceHardwareProfile,
   DynamicResolutionGovernor,
@@ -223,6 +224,7 @@ export class WorldScene {
   private onSelectElement?: (elementId: string | null) => void;
   private onMetrics?: (metrics: WorldPerformanceMetrics) => void;
   private onLivePlayerUpdate?: (state: LiveAnimationPlayerState) => void;
+  private onAnimationFrameSync?: (frame: MontageFrameSync) => void;
 
   private livePlayer: LiveAnimationPlayerState = createInitialLivePlayerState();
   private lastLivePlayerUiSyncMs = 0;
@@ -240,11 +242,13 @@ export class WorldScene {
       onSelectElement?: (elementId: string | null) => void;
       onMetrics?: (metrics: WorldPerformanceMetrics) => void;
       onLivePlayerUpdate?: (state: LiveAnimationPlayerState) => void;
+      onAnimationFrameSync?: (frame: MontageFrameSync) => void;
     }
   ) {
     this.onSelectElement = options?.onSelectElement;
     this.onMetrics = options?.onMetrics;
     this.onLivePlayerUpdate = options?.onLivePlayerUpdate;
+    this.onAnimationFrameSync = options?.onAnimationFrameSync;
     this.isSoftwareGl = detectSoftwareWebGL();
     this.activeConfig = sanitizeWorldConfig(options?.initialConfig, DEFAULT_WORLD_CONFIG);
 
@@ -684,6 +688,56 @@ export class WorldScene {
     }
   }
 
+  public setAnimationFrameSyncHandler(handler?: (frame: MontageFrameSync) => void): void {
+    this.onAnimationFrameSync = handler;
+    if (handler) {
+      this.emitAnimationFrameSync();
+    }
+  }
+
+  private emitAnimationFrameSync(): void {
+    if (!this.onAnimationFrameSync) return;
+    const width = Math.max(this.mountContainer.clientWidth, 160);
+    const height = Math.max(this.mountContainer.clientHeight, 160);
+
+    if (this.livePlayer.active && this.livePlayer.targetId) {
+      this.onAnimationFrameSync({
+        active: true,
+        playing: this.livePlayer.playing,
+        timeSeconds: this.livePlayer.currentTimeSeconds,
+        durationSeconds: this.livePlayer.durationSeconds,
+        width,
+        height,
+      });
+      return;
+    }
+
+    const ownerId = this.cameraController.getActiveCinematicOwner();
+    if (ownerId) {
+      const anim = Core.getElementAnimationStatus(ownerId);
+      if (anim?.hasAnimation) {
+        this.onAnimationFrameSync({
+          active: true,
+          playing: anim.playing,
+          timeSeconds: anim.currentTimeSeconds ?? 0,
+          durationSeconds: anim.durationSeconds ?? 23,
+          width,
+          height,
+        });
+        return;
+      }
+    }
+
+    this.onAnimationFrameSync({
+      active: false,
+      playing: false,
+      timeSeconds: 0,
+      durationSeconds: 0,
+      width,
+      height,
+    });
+  }
+
   private getEffectiveLiveLighting(): {
     nightFactor: number;
     isNight: boolean;
@@ -729,6 +783,7 @@ export class WorldScene {
       if (prev.active && prev.lightingMode !== 'live') {
         this.applyWorldConfig(this.activeConfig, true);
       }
+      this.emitAnimationFrameSync();
       return;
     }
 
@@ -813,6 +868,7 @@ export class WorldScene {
     Core.evaluateElementAt(next.targetId, next.currentTimeSeconds, env, this.camera.position);
     this.shadowMapDirty = true;
     this.userCameraDirty = true;
+    this.emitAnimationFrameSync();
   }
 
   public highlightElement(elementId: string | null): void {
@@ -1201,6 +1257,8 @@ export class WorldScene {
         }
       }
 
+      this.emitAnimationFrameSync();
+
       const renderDurationMs = this.renderScene();
 
       // Adaptive Dynamic Resolution Scaling on hardware GPUs (especially Android/mobile)
@@ -1290,6 +1348,9 @@ export class WorldScene {
     this.renderer.setSize(w, h);
     if (this.livePlayer.active && this.livePlayer.targetId) {
       this.userCameraDirty = true;
+    }
+    if (!this.disposed && !this.offlineRenderBusy) {
+      this.renderScene();
     }
   };
 

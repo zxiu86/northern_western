@@ -46,6 +46,7 @@ import {
   LivePlayerLightingMode,
   LivePlayerTargetKind,
 } from '../elements/shared/LiveAnimationPlayer';
+import { MontageDescriptor } from '../montage/MontageTypes';
 import {
   AspectRatioPreset,
   RenderJob,
@@ -157,6 +158,10 @@ interface WorldUIProps {
   onChangeLiveLightingMode: (mode: LivePlayerLightingMode) => void;
   viewportFrame?: 'auto' | '9:16' | '16:9';
   onChangeViewportFrame?: (frame: 'auto' | '9:16' | '16:9') => void;
+  montages?: MontageDescriptor[];
+  activeMontageId?: string | null;
+  onSelectMontageId?: (id: string | null) => void;
+  onRefreshMontages?: () => void;
   onOpenAdmin?: () => void;
 }
 
@@ -230,6 +235,10 @@ export const WorldUI: React.FC<WorldUIProps> = ({
   onChangeLiveLightingMode,
   viewportFrame = 'auto',
   onChangeViewportFrame,
+  montages = [],
+  activeMontageId = null,
+  onSelectMontageId,
+  onRefreshMontages,
   onOpenAdmin,
 }) => {
   const [dockOpen, setDockOpen] = useState(true);
@@ -754,6 +763,10 @@ export const WorldUI: React.FC<WorldUIProps> = ({
                   onChangeLightingMode={onChangeLiveLightingMode}
                   viewportFrame={viewportFrame}
                   onChangeViewportFrame={onChangeViewportFrame}
+                  montages={montages}
+                  activeMontageId={activeMontageId}
+                  onSelectMontageId={onSelectMontageId}
+                  onRefreshMontages={onRefreshMontages}
                   onOpenExportForTarget={(elId) => {
                     setPreselectedRenderId(elId);
                     if (viewportFrame === '9:16') {
@@ -770,6 +783,9 @@ export const WorldUI: React.FC<WorldUIProps> = ({
                   groups={groups}
                   jobs={renderJobs}
                   systemCapabilities={systemCapabilities}
+                  montages={montages}
+                  activeMontageId={activeMontageId}
+                  onSelectMontageId={onSelectMontageId}
                   preselectedTargetId={preselectedRenderId}
                   onClearPreselectedTarget={() => setPreselectedRenderId(null)}
                   preselectedAspectRatio={preselectedAspectRatio}

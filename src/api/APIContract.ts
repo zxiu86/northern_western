@@ -156,6 +156,8 @@ export interface ElementAnimationStatus {
   policy?: AnimationVisibilityPolicy;
   importance?: AnimationImportance;
   boundingRadius?: number;
+  currentTimeSeconds?: number;
+  durationSeconds?: number;
 }
 
 export interface CameraPose {

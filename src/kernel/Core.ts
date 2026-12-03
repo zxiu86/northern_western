@@ -3,6 +3,7 @@ import {
   ClusterSearchRequest,
   ClusterSearchResult,
   CoreReceiver,
+  ElementAnimationStatus,
   ElementGroupSummary,
   ElementManifest,
   ElementSettings,
@@ -497,6 +498,10 @@ export class WorldCore implements CoreReceiver {
     cameraPos?: { x: number; y: number; z: number }
   ): number {
     return this.worldManager.evaluateGroupAt(groupId, timeSeconds, env, cameraPos);
+  }
+
+  public getElementAnimationStatus(elementId: string): ElementAnimationStatus | null {
+    return this.worldManager.getElementAnimationStatus(elementId);
   }
 
   private notifyListeners(): void {

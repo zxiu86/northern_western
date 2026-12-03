@@ -18,6 +18,9 @@ import {
 } from '../config/WorldConfigDefaults';
 import { WorldConfig } from '../config/WorldConfigTypes';
 import { Core } from '../kernel/Core';
+import { MontageRasterizer } from '../montage/MontageRasterizer';
+import { MontageRegistry } from '../montage/MontageRegistry';
+import { MontageDescriptor } from '../montage/MontageTypes';
 import { createDistricts } from '../world/Districts';
 import { createRiver } from '../world/River';
 import { createRoads } from '../world/Roads';
@@ -1064,6 +1067,12 @@ export async function renderAnimationJob(
   let contactShadowTex: THREE.Texture | null = null;
   let contactShadowMat: THREE.MeshBasicMaterial | null = null;
   let ownedOfflineEnvTex: THREE.Texture | null = null;
+  let montageRasterizer: MontageRasterizer | null = null;
+  let montageCompositeCanvas: OffscreenCanvas | null = null;
+  let montageCompositeCtx: OffscreenCanvasRenderingContext2D | null = null;
+  let montageOverlayTex: THREE.CanvasTexture | null = null;
+  let montageOverlayGeo: THREE.PlaneGeometry | null = null;
+  let montageOverlayMat: THREE.MeshBasicMaterial | null = null;
   let pipelineError: Error | null = null;
 
   const waitWithPauseAndCancel = async (): Promise<void> => {
@@ -1097,6 +1106,24 @@ export async function renderAnimationJob(
         { jobId: controls.jobId, filename: settings.filename }
       );
     }
+
+    // Resolve active HTML/CSS/JS Montage Layer (unless explicitly disabled via montageId: null)
+    let resolvedMontage: MontageDescriptor | null = null;
+    if (settings.montageId !== null) {
+      if (settings.montageId) {
+        resolvedMontage = MontageRegistry.getMontageById(settings.montageId);
+        if (!resolvedMontage) {
+          await MontageRegistry.refresh();
+          resolvedMontage = MontageRegistry.getMontageById(settings.montageId);
+        }
+      } else {
+        if (MontageRegistry.getSnapshot().lastUpdatedAt === 0) {
+          await MontageRegistry.refresh();
+        }
+        resolvedMontage = MontageRegistry.getActiveMontage();
+      }
+    }
+    const hasActiveMontage = Boolean(resolvedMontage);
 
     const allElementSummaries = WorldAPI.listElements();
     const isGroupTarget = settings.targetKind === 'group' && Boolean(settings.targetGroupId);
@@ -1313,7 +1340,9 @@ export async function renderAnimationJob(
     );
 
     // TIER 1: Parallel Multi-Core GOP Pipeline (2-8 CPU cores) OR Dedicated Zero-Copy Worker
+    // Bypass worker-only Tier 1 when an HTML/CSS/JS montage overlay is active so DOM rasterization composites in one pass
     if (
+      !hasActiveMontage &&
       (plan.useParallelGop || plan.useZeroCopyVideoFrame) &&
       codecCap.backend === 'webcodecs' &&
       allTypesKnownInCatalog
@@ -1417,6 +1446,11 @@ export async function renderAnimationJob(
                   encodeQueueSize: number;
                   encodeMs: number;
                 }
+              | {
+                  type: 'queueDrain';
+                  encodedBytes: number;
+                  encodeQueueSize: number;
+                }
               | { type: 'finalized'; blob: Blob; byteSize: number; finalizeMs: number }
               | {
                   type: 'error';
@@ -1430,6 +1464,9 @@ export async function renderAnimationJob(
 
             if (msg.type === 'ready') {
               resolve();
+            } else if (msg.type === 'queueDrain') {
+              encodedBytes = msg.encodedBytes;
+              encoderQueueSize = msg.encodeQueueSize;
             } else if (msg.type === 'recycle' || msg.type === 'frameAck') {
               if (msg.type === 'recycle') {
                 bufferPool?.release(msg.buffer);
@@ -1540,6 +1577,15 @@ export async function renderAnimationJob(
       offscreenRenderer.shadowMap.type = THREE.PCFShadowMap;
       offscreenRenderer.shadowMap.autoUpdate = false;
       activeRenderer = offscreenRenderer;
+
+      if (resolvedMontage) {
+        montageCompositeCanvas = new OffscreenCanvas(width, height);
+        montageCompositeCtx = montageCompositeCanvas.getContext('2d');
+      }
+    }
+
+    if (resolvedMontage) {
+      montageRasterizer = await MontageRasterizer.create(resolvedMontage, width, height);
     }
 
     if (!useZeroCopy && ownedFallbackRenderer) {
@@ -1889,6 +1935,29 @@ export async function renderAnimationJob(
       postCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
       postScene.add(new THREE.Mesh(postQuadGeo, postMat));
 
+      if (montageRasterizer) {
+        const initMontageCanvas = await montageRasterizer.renderFrameToCanvas(
+          settings.startOffsetSeconds,
+          targetSummary.animation?.durationSeconds ?? settings.startOffsetSeconds + settings.durationSeconds
+        );
+        montageOverlayTex = new THREE.CanvasTexture(initMontageCanvas);
+        montageOverlayTex.flipY = false;
+        montageOverlayTex.colorSpace = THREE.NoColorSpace;
+        montageOverlayTex.minFilter = THREE.LinearFilter;
+        montageOverlayTex.magFilter = THREE.LinearFilter;
+        montageOverlayGeo = new THREE.PlaneGeometry(2, 2);
+        montageOverlayMat = new THREE.MeshBasicMaterial({
+          map: montageOverlayTex,
+          transparent: true,
+          depthTest: false,
+          depthWrite: false,
+          toneMapped: false,
+        });
+        const overlayMesh = new THREE.Mesh(montageOverlayGeo, montageOverlayMat);
+        overlayMesh.renderOrder = 10;
+        postScene.add(overlayMesh);
+      }
+
       bufferPool = new ArrayBufferPool(
         frameByteLength,
         plan.bufferPoolSize,
@@ -1931,8 +2000,12 @@ export async function renderAnimationJob(
     for (let frameIdx = 0; frameIdx < totalFrames; frameIdx++) {
       await waitWithPauseAndCancel();
 
-      while (adaptiveCtrl.shouldThrottleSubmission(inFlightFrames, encoderQueueSize)) {
-        await fastYield();
+      while (
+        inFlightFrames > 0 &&
+        adaptiveCtrl.shouldThrottleSubmission(inFlightFrames, encoderQueueSize)
+      ) {
+        emitProgress(encodedCount > 0 ? 'Encoding' : 'Frame Rendering');
+        await new Promise<void>((r) => setTimeout(r, 12));
         await waitWithPauseAndCancel();
       }
 
@@ -2019,7 +2092,19 @@ export async function renderAnimationJob(
       const activeTierShadows =
         offlineShadows && (!sunLight || sunLight.intensity >= 0.05);
 
+      const montageTotalDuration =
+        targetSummary.animation?.durationSeconds ??
+        settings.startOffsetSeconds + settings.durationSeconds;
+
       if (useZeroCopy && offscreenRenderer && offscreenCanvas && encoderWorker) {
+        let preRenderedMontageCanvas: HTMLCanvasElement | null = null;
+        if (montageRasterizer && montageCompositeCanvas && montageCompositeCtx) {
+          preRenderedMontageCanvas = await montageRasterizer.renderFrameToCanvas(
+            t,
+            montageTotalDuration
+          );
+        }
+
         offscreenRenderer.shadowMap.enabled = activeTierShadows;
         if (activeTierShadows) {
           if (
@@ -2032,12 +2117,21 @@ export async function renderAnimationJob(
           }
         }
         offscreenRenderer.render(offlineScene, offlineCamera);
+
+        let frameSource: OffscreenCanvas = offscreenCanvas;
+        if (preRenderedMontageCanvas && montageCompositeCanvas && montageCompositeCtx) {
+          montageCompositeCtx.clearRect(0, 0, width, height);
+          montageCompositeCtx.drawImage(offscreenCanvas, 0, 0, width, height);
+          montageCompositeCtx.drawImage(preRenderedMontageCanvas, 0, 0, width, height);
+          frameSource = montageCompositeCanvas;
+        }
+
         renderMs += performance.now() - renderStart;
         renderedCount += 1;
         processedCount += 1;
 
         const ptsUs = getFramePtsMicroseconds(frameIdx, settings.fps);
-        const videoFrame = new VideoFrame(offscreenCanvas, {
+        const videoFrame = new VideoFrame(frameSource, {
           timestamp: ptsUs,
           duration: frameDurationUs,
         });
@@ -2062,6 +2156,11 @@ export async function renderAnimationJob(
         let syncFallbackBuffer: ArrayBuffer | null = null;
 
         try {
+          if (montageRasterizer && montageOverlayTex) {
+            await montageRasterizer.renderFrameToCanvas(t, montageTotalDuration);
+            montageOverlayTex.needsUpdate = true;
+          }
+
           liveRenderer.setPixelRatio(1);
           liveRenderer.shadowMap.enabled = activeTierShadows;
           liveRenderer.shadowMap.autoUpdate = false;
@@ -2299,6 +2398,12 @@ export async function renderAnimationJob(
     outputRT?.dispose();
     postQuadGeo?.dispose();
     postMat?.dispose();
+    montageOverlayTex?.dispose();
+    montageOverlayGeo?.dispose();
+    montageOverlayMat?.dispose();
+    montageRasterizer?.dispose();
+    montageCompositeCtx = null;
+    montageCompositeCanvas = null;
 
     if (offscreenCanvas && onOffscreenContextLost) {
       try {

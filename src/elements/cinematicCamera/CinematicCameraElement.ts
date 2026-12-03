@@ -334,6 +334,7 @@ export function createCinematicCameraElement(manifest: ElementManifest): Element
     evaluateAt(timeSeconds: number, env: EnvironmentUpdateState): void {
       if (tracker.isDisposed() || !elementCtx) return;
       const t = Math.max(0, timeSeconds);
+      tourTime = t % TOUR_DURATION_SECONDS;
       localDroneClock = t;
 
       if (beaconMat) {
@@ -395,6 +396,8 @@ export function createCinematicCameraElement(manifest: ElementManifest): Element
         policy: 'always-active',
         importance: 'critical',
         boundingRadius: 3,
+        currentTimeSeconds: tourTime,
+        durationSeconds: TOUR_DURATION_SECONDS,
       };
     },
 

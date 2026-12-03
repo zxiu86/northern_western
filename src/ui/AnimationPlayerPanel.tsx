@@ -2,8 +2,10 @@ import React, { useMemo } from 'react';
 import {
   Camera,
   Clapperboard,
+  Layers,
   Pause,
   Play,
+  RefreshCw,
   Repeat,
   RotateCcw,
   Square,
@@ -17,6 +19,7 @@ import {
   LivePlayerLightingMode,
   LivePlayerTargetKind,
 } from '../elements/shared/LiveAnimationPlayer';
+import { MontageDescriptor } from '../montage/MontageTypes';
 import { buildAnimationCatalog } from '../rendering/RenderTimeline';
 
 interface AnimationPlayerPanelProps {
@@ -44,6 +47,10 @@ interface AnimationPlayerPanelProps {
   onChangeLightingMode: (mode: LivePlayerLightingMode) => void;
   viewportFrame?: 'auto' | '9:16' | '16:9';
   onChangeViewportFrame?: (frame: 'auto' | '9:16' | '16:9') => void;
+  montages?: MontageDescriptor[];
+  activeMontageId?: string | null;
+  onSelectMontageId?: (id: string | null) => void;
+  onRefreshMontages?: () => void;
   onOpenExportForTarget: (elementId: string) => void;
 }
 
@@ -62,6 +69,10 @@ export const AnimationPlayerPanel: React.FC<AnimationPlayerPanelProps> = ({
   onChangeLightingMode,
   viewportFrame = 'auto',
   onChangeViewportFrame,
+  montages = [],
+  activeMontageId = null,
+  onSelectMontageId,
+  onRefreshMontages,
   onOpenExportForTarget,
 }) => {
   const catalog = useMemo(() => buildAnimationCatalog(elements, groups), [elements, groups]);
@@ -71,6 +82,11 @@ export const AnimationPlayerPanel: React.FC<AnimationPlayerPanelProps> = ({
   const activeEntry = useMemo(
     () => catalog.find((c) => c.id === playerState.targetId) ?? catalog[0] ?? null,
     [catalog, playerState.targetId]
+  );
+
+  const selectedMontage = useMemo(
+    () => (activeMontageId ? montages.find((m) => m.id === activeMontageId) ?? null : null),
+    [montages, activeMontageId]
   );
 
   const duration = playerState.targetId
@@ -374,8 +390,55 @@ export const AnimationPlayerPanel: React.FC<AnimationPlayerPanelProps> = ({
           </button>
         </div>
 
+        {/* Auto-Discovered HTML/CSS/JS Montage Layer (Auto-Synced to Timeline) */}
+        <div className="p-2 rounded-md bg-slate-900/80 border border-slate-800 flex flex-col gap-1.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-medium text-slate-200 inline-flex items-center gap-1.5">
+              <Layers className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+              <span>طبقة المونتاج التلقائية · Montage Layer ({montages.length})</span>
+            </span>
+            {onRefreshMontages && (
+              <button
+                type="button"
+                data-testid="player-montage-refresh"
+                onClick={onRefreshMontages}
+                title="Refresh discovered files in /montages/"
+                className="text-[10px] text-slate-400 hover:text-slate-100 inline-flex items-center gap-1 transition-colors"
+              >
+                <RefreshCw className="w-3 h-3" />
+                <span>Refresh</span>
+              </button>
+            )}
+          </div>
+          <select
+            data-testid="player-montage-select"
+            value={activeMontageId ?? '__none__'}
+            onChange={(e) => {
+              const val = e.target.value;
+              onSelectMontageId?.(val === '__none__' ? null : val);
+            }}
+            className="h-8 px-2 rounded bg-slate-950 border border-slate-700 text-xs text-slate-100 focus:outline-none focus:border-emerald-500"
+          >
+            <option value="__none__">None (3D World Only)</option>
+            {montages.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.name} ({[ 'HTML', m.hasCss ? 'CSS' : null, m.hasJs ? 'JS' : null ].filter(Boolean).join(' + ')})
+              </option>
+            ))}
+          </select>
+          {selectedMontage ? (
+            <div className="text-[10px] font-mono-tabular text-emerald-300/90 truncate">
+              Auto-synced with timeline · {selectedMontage.files.length} file(s): {selectedMontage.entryPath}
+            </div>
+          ) : (
+            <div className="text-[10px] text-slate-400">
+              Drop standard HTML/CSS/JS inside <code className="text-slate-300">/montages/</code> to auto-discover.
+            </div>
+          )}
+        </div>
+
         <p className="text-[11px] text-slate-400 leading-relaxed">
-          Plays and scrubs animations directly inside the live 3D world with zero video rendering or encoding overhead. Dragging the viewport switches Follow Camera to Free Orbit automatically.
+          Plays and scrubs animations directly inside the live 3D world and automatically drives the active Montage Layer in lockstep.
         </p>
       </div>
     </div>

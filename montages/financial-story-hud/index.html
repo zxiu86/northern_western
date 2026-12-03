@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>طبقة القصة المالية — الشمال والجنوب</title>
+    <link rel="stylesheet" href="./style.css" />
+    <script src="./script.js" defer></script>
+  </head>
+  <body>
+    <div class="hud-stage">
+      <!-- Top Broadcast Header -->
+      <header class="hud-top-bar">
+        <div class="brand-block">
+          <span class="pulse-dot" aria-hidden="true"></span>
+          <span class="brand-title">تقرير الميزانية والأرباح</span>
+        </div>
+        <div class="act-badge" id="act-label">الفصل الأول · انطلاقة الشمال</div>
+      </header>
+
+      <!-- Dual Pole Live Comparison Metrics -->
+      <div class="metrics-dock">
+        <section class="pole-card north-card">
+          <div class="pole-header">
+            <span class="pole-tag">الشمال</span>
+            <span class="boost-chip" id="boost-chip">+$25,000</span>
+          </div>
+          <div class="pole-value" id="north-amount">$0</div>
+          <div class="pole-bar-track">
+            <div class="pole-bar-fill north-fill" id="north-bar"></div>
+          </div>
+        </section>
+
+        <section class="pole-card south-card">
+          <div class="pole-header">
+            <span class="pole-tag">الجنوب</span>
+          </div>
+          <div class="pole-value" id="south-amount">$0</div>
+          <div class="pole-bar-track">
+            <div class="pole-bar-fill south-fill" id="south-bar"></div>
+          </div>
+        </section>
+      </div>
+
+      <!-- Lower CSS-Keyframed Timeline Rail -->
+      <footer class="hud-footer">
+        <div class="caption-line" id="story-caption">مشهد مالي حي · مقارنة التمويل والتنفيذ</div>
+        <div class="progress-rail">
+          <div class="progress-fill"></div>
+        </div>
+      </footer>
+    </div>
+  </body>
+</html>

@@ -515,6 +515,8 @@ export function createTwinPoleOpeningElement(manifest: ElementManifest): Element
         policy: 'always-active',
         importance: 'critical',
         boundingRadius: 950,
+        currentTimeSeconds: cinematicTime,
+        durationSeconds: TWIN_POLE_DURATION_SECONDS,
       };
     },
 
