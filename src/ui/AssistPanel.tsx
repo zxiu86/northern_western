@@ -1,65 +1,46 @@
 import React, { useMemo, useState } from 'react';
 import { AlertTriangle, Plus, RefreshCw, ShieldAlert, UserPlus } from 'lucide-react';
-import {
-  NeighborhoodId,
-  NeighborhoodInfo,
-  RegionId,
-  SubmissionReceipt,
-} from '../api/APIContract';
+import { RegionId, SubmissionReceipt } from '../api/APIContract';
 import {
   CustomElementSubmissionInput,
   DiscoveredPluginDescriptor,
   FollowerRecord,
 } from '../assist/Assist';
+import { WORLD_PALETTE } from '../config/WorldPalette';
 
 interface AssistPanelProps {
   catalog: DiscoveredPluginDescriptor[];
-  neighborhoods: NeighborhoodInfo[];
   receipts: SubmissionReceipt[];
   onSubmitElement: (input: CustomElementSubmissionInput) => SubmissionReceipt;
   onAddFollower: (follower: FollowerRecord) => SubmissionReceipt;
   onSyncFollowers: () => void;
   onTestBridgeRejection: () => SubmissionReceipt;
-  onTestMismatchRejection: () => SubmissionReceipt;
+  onTestRegionRejection: () => SubmissionReceipt;
 }
 
 export const AssistPanel: React.FC<AssistPanelProps> = ({
   catalog,
-  neighborhoods,
   receipts,
   onSubmitElement,
   onAddFollower,
   onSyncFollowers,
   onTestBridgeRejection,
-  onTestMismatchRejection,
+  onTestRegionRejection,
 }) => {
   const [selectedType, setSelectedType] = useState<string>(catalog[0]?.type || 'cafe');
   const [name, setName] = useState('Riverside Brew');
   const [region, setRegion] = useState<RegionId>('south');
-  const [neighborhood, setNeighborhood] = useState<NeighborhoodId>('south-cafes');
   const [size, setSize] = useState<'small' | 'medium' | 'large' | 'custom'>('medium');
   const [customWidth, setCustomWidth] = useState<number>(25);
   const [customDepth, setCustomDepth] = useState<number>(25);
-  const [color, setColor] = useState('#d8b48a');
+  const [color, setColor] = useState<string>(WORLD_PALETTE.architecture.sandstonePlaster);
 
   const [followerName, setFollowerName] = useState('');
-  const [followerNeighborhood, setFollowerNeighborhood] = useState<NeighborhoodId>('north-castle');
-
-  const regionNeighborhoods = useMemo(
-    () => neighborhoods.filter((n) => n.region === region),
-    [neighborhoods, region]
-  );
 
   const selectedDescriptor = useMemo(
     () => catalog.find((c) => c.type === selectedType) || catalog[0],
     [catalog, selectedType]
   );
-
-  const handleRegionChange = (nextRegion: RegionId) => {
-    setRegion(nextRegion);
-    const firstMatch = neighborhoods.find((n) => n.region === nextRegion);
-    if (firstMatch) setNeighborhood(firstMatch.id);
-  };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -68,7 +49,6 @@ export const AssistPanel: React.FC<AssistPanelProps> = ({
       type: selectedType,
       name: name.trim(),
       region,
-      neighborhood,
       variant: selectedDescriptor?.defaultVariant,
       size: size === 'custom' ? 'large' : size,
       footprint:
@@ -86,12 +66,9 @@ export const AssistPanel: React.FC<AssistPanelProps> = ({
   const handleFollowerSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!followerName.trim()) return;
-    const targetInfo = neighborhoods.find((n) => n.id === followerNeighborhood);
-    const targetRegion: RegionId = targetInfo?.region || 'north';
     onAddFollower({
       name: followerName.trim(),
-      region: targetRegion,
-      neighborhood: followerNeighborhood,
+      region: 'south',
       size: 'medium',
     });
     setFollowerName('');
@@ -114,7 +91,7 @@ export const AssistPanel: React.FC<AssistPanelProps> = ({
             </span>
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
             <label className="flex flex-col gap-1 text-xs text-slate-400">
               Plugin Type
               <select
@@ -148,29 +125,14 @@ export const AssistPanel: React.FC<AssistPanelProps> = ({
             </label>
 
             <label className="flex flex-col gap-1 text-xs text-slate-400">
-              Region
+              Target Region
               <select
                 value={region}
-                onChange={(e) => handleRegionChange(e.target.value as RegionId)}
+                onChange={(e) => setRegion(e.target.value as RegionId)}
                 className="h-9 px-2.5 rounded-md bg-slate-900 border border-slate-700 text-slate-100 text-xs focus:outline-none focus:border-amber-500"
               >
-                <option value="north">North City</option>
-                <option value="south">South City</option>
-              </select>
-            </label>
-
-            <label className="flex flex-col gap-1 text-xs text-slate-400 sm:col-span-2">
-              Neighborhood
-              <select
-                value={neighborhood}
-                onChange={(e) => setNeighborhood(e.target.value as NeighborhoodId)}
-                className="h-9 px-2.5 rounded-md bg-slate-900 border border-slate-700 text-slate-100 text-xs focus:outline-none focus:border-amber-500"
-              >
-                {regionNeighborhoods.map((n) => (
-                  <option key={n.id} value={n.id}>
-                    {n.nameEn} · {n.nameAr} ({n.occupiedCount}/{n.capacity})
-                  </option>
-                ))}
+                <option value="south">South River City (Buildable)</option>
+                <option value="north">North Reserve (Protected)</option>
               </select>
             </label>
 
@@ -246,11 +208,11 @@ export const AssistPanel: React.FC<AssistPanelProps> = ({
               </button>
               <button
                 type="button"
-                onClick={onTestMismatchRejection}
+                onClick={onTestRegionRejection}
                 className="h-9 px-3 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
               >
                 <AlertTriangle className="w-3.5 h-3.5" />
-                Test Region Mismatch
+                Test North Reserve Rejection
               </button>
             </div>
 
@@ -264,13 +226,13 @@ export const AssistPanel: React.FC<AssistPanelProps> = ({
           </div>
         </form>
 
-        {/* Follower House Automation */}
+        {/* Follower House Automation (always built in South River City) */}
         <form
           onSubmit={handleFollowerSubmit}
           className="p-3 rounded-lg bg-slate-950/80 border border-slate-800 flex flex-wrap items-end gap-2"
         >
-          <label className="flex flex-col gap-1 text-xs text-slate-400 flex-1 min-w-[140px]">
-            Add Follower (Auto-Generates House)
+          <label className="flex flex-col gap-1 text-xs text-slate-400 flex-1 min-w-[180px]">
+            Add Follower Resident House (South River City)
             <input
               type="text"
               value={followerName}
@@ -278,21 +240,6 @@ export const AssistPanel: React.FC<AssistPanelProps> = ({
               placeholder="Follower name (e.g. Omar)"
               className="h-9 px-2.5 rounded-md bg-slate-900 border border-slate-700 text-slate-100 text-xs focus:outline-none focus:border-amber-500"
             />
-          </label>
-
-          <label className="flex flex-col gap-1 text-xs text-slate-400 min-w-[170px]">
-            Target Neighborhood
-            <select
-              value={followerNeighborhood}
-              onChange={(e) => setFollowerNeighborhood(e.target.value as NeighborhoodId)}
-              className="h-9 px-2.5 rounded-md bg-slate-900 border border-slate-700 text-slate-100 text-xs focus:outline-none focus:border-amber-500"
-            >
-              {neighborhoods.map((n) => (
-                <option key={n.id} value={n.id}>
-                  {n.nameEn} ({n.region})
-                </option>
-              ))}
-            </select>
           </label>
 
           <button
@@ -345,7 +292,7 @@ export const AssistPanel: React.FC<AssistPanelProps> = ({
                   </span>
                 </div>
                 <div className="text-slate-400 font-mono-tabular mt-0.5 truncate">
-                  {r.elementId} · {r.neighborhood}
+                  {r.elementId} · {r.region}
                   {r.placement ? ` · slot ${r.placement.slotId}` : ''}
                 </div>
                 {!r.accepted && r.error && (

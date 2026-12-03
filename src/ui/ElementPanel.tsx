@@ -1,10 +1,9 @@
 import React, { useMemo, useState } from 'react';
 import { Clapperboard, Crosshair, PauseCircle, Play, PlayCircle, Search, Trash2 } from 'lucide-react';
-import { ElementSummary, NeighborhoodInfo, RegionId } from '../api/APIContract';
+import { ElementSummary, RegionId } from '../api/APIContract';
 
 interface ElementPanelProps {
   elements: ElementSummary[];
-  neighborhoods: NeighborhoodInfo[];
   selectedElementId: string | null;
   onSelectElement: (element: ElementSummary) => void;
   onFocusElement: (element: ElementSummary) => void;
@@ -17,7 +16,6 @@ interface ElementPanelProps {
 
 export const ElementPanel: React.FC<ElementPanelProps> = ({
   elements,
-  neighborhoods,
   selectedElementId,
   onSelectElement,
   onFocusElement,
@@ -30,14 +28,6 @@ export const ElementPanel: React.FC<ElementPanelProps> = ({
   const [search, setSearch] = useState('');
   const [regionFilter, setRegionFilter] = useState<'all' | RegionId>('all');
   const [typeFilter, setTypeFilter] = useState<string>('all');
-
-  const neighborhoodLabels = useMemo(() => {
-    const map = new Map<string, string>();
-    for (const n of neighborhoods) {
-      map.set(n.id, `${n.nameEn} (${n.nameAr})`);
-    }
-    return map;
-  }, [neighborhoods]);
 
   const availableTypes = useMemo(() => {
     const set = new Set(elements.map((e) => e.type));
@@ -54,7 +44,7 @@ export const ElementPanel: React.FC<ElementPanelProps> = ({
         el.name.toLowerCase().includes(q) ||
         el.id.toLowerCase().includes(q) ||
         el.type.toLowerCase().includes(q) ||
-        el.neighborhood.toLowerCase().includes(q)
+        el.region.toLowerCase().includes(q)
       );
     });
   }, [elements, regionFilter, typeFilter, search]);
@@ -69,7 +59,7 @@ export const ElementPanel: React.FC<ElementPanelProps> = ({
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search by name, ID, type, or neighborhood..."
+            placeholder="Search by name, ID, type, or region..."
             aria-label="Search world elements"
             className="w-full h-10 pl-9 pr-3 rounded-lg bg-slate-950 border border-slate-700 text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-amber-500"
           />
@@ -82,8 +72,8 @@ export const ElementPanel: React.FC<ElementPanelProps> = ({
           className="h-10 px-3 rounded-lg bg-slate-950 border border-slate-700 text-sm text-slate-100 focus:outline-none focus:border-amber-500"
         >
           <option value="all">All Regions</option>
-          <option value="north">North City</option>
-          <option value="south">South City</option>
+          <option value="south">South River City</option>
+          <option value="north">North Reserve</option>
         </select>
 
         <select
@@ -139,8 +129,9 @@ export const ElementPanel: React.FC<ElementPanelProps> = ({
                     </span>
                   </div>
                   <div className="text-xs text-slate-400 truncate mt-0.5 font-mono-tabular">
-                    <span>{el.id} · {el.type} · </span>
-                    <bdi>{neighborhoodLabels.get(el.neighborhood) || el.neighborhood}</bdi>
+                    <span>
+                      {el.id} · {el.type} · {el.region === 'south' ? 'River City (South)' : 'North Reserve'}
+                    </span>
                     <span dir="ltr"> · ({el.placement.position.x.toFixed(1)}, {el.placement.position.z.toFixed(1)})</span>
                   </div>
                 </button>

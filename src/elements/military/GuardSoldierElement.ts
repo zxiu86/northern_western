@@ -7,6 +7,7 @@ import {
   EnvironmentUpdateState,
 } from '../../api/APIContract';
 import { CHECKPOINT_SLOTS } from '../../data/worldConfig';
+import { WORLD_PALETTE } from '../../config/WorldPalette';
 import {
   ElementResourceTracker,
   countObjectMeshAndTriangleStats,
@@ -60,8 +61,8 @@ export function createGuardSoldierElement(manifest: ElementManifest): ElementIns
     id: manifest.id,
 
     build(ctx: ElementContext): THREE.Group {
-      const uniformHex = ctx.settings.color || '#45543e';
-      const gearHex = ctx.settings.accentColor || '#263024';
+      const uniformHex = ctx.settings.color || WORLD_PALETTE.security.soldierUniform;
+      const gearHex = ctx.settings.accentColor || WORLD_PALETTE.security.soldierGear;
       const isAlertPose = ctx.variant === 'patrol-ready';
 
       const camoTex = tracker.trackTex(createUniformCamoTexture(uniformHex, gearHex));
@@ -228,18 +229,17 @@ const guardSoldierDefinition: ElementModuleDefinition = {
   defaultVariant: 'patrol-ready',
   variants: ['patrol-ready', 'watch-post'],
   defaultFootprint: { width: 1.4, depth: 1.4 },
-  defaultColor: '#45543e',
-  defaultAccentColor: '#263024',
+  defaultColor: WORLD_PALETTE.security.soldierUniform,
+  defaultAccentColor: WORLD_PALETTE.security.soldierGear,
   instances: soldierSlots.map((slot, idx) => ({
     id: slot.slotId,
     name: `${slot.bridgeId.replace('bridge-', '').toUpperCase()} ${slot.side.toUpperCase()} Guard ${idx % 2 === 0 ? 'Alpha' : 'Bravo'}`,
     region: slot.region,
-    neighborhood: slot.neighborhood,
     role: 'checkpoint',
     infrastructureSlot: slot.slotId,
     variant: idx % 2 === 0 ? 'patrol-ready' : 'watch-post',
-    color: idx % 2 === 0 ? '#45543e' : '#4e5c47',
-    accentColor: '#263024',
+    color: idx % 2 === 0 ? WORLD_PALETTE.security.soldierUniform : WORLD_PALETTE.security.armorOliveDrab,
+    accentColor: WORLD_PALETTE.security.soldierGear,
     footprint: { width: slot.width, depth: slot.depth },
     source: `Standing guard soldier at ${slot.bridgeId} (${slot.side} checkpoint)`,
   })),

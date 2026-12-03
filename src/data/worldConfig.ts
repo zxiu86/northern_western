@@ -1,4 +1,4 @@
-import { BridgeId, NeighborhoodId, RegionId } from '../api/APIContract';
+import { BridgeId, RegionId } from '../api/APIContract';
 
 export interface Point2D {
   x: number;
@@ -13,29 +13,10 @@ export interface RegionDefinition {
   cameraPosition: { x: number; y: number; z: number };
 }
 
-export interface NeighborhoodDefinition {
-  id: NeighborhoodId;
-  region: RegionId;
-  nameEn: string;
-  nameAr: string;
-  description: string;
-  bounds: { minX: number; maxX: number; minZ: number; maxZ: number };
-  /** River-hugging, road-bounded polygon covering the full usable land of this district */
-  polygon: Point2D[];
-  elevation: number;
-  groundColor: string;
-  accentColor: string;
-  slotColumns: number;
-  slotRows: number;
-  /** Optional street-aligned angle so urban blocks avoid rigid square symmetry */
-  blockRotation?: number;
-  cameraPosition: { x: number; y: number; z: number };
-}
-
 export interface BridgeZoneDefinition {
   id: BridgeId;
   name: string;
-  kind: 'main' | 'secondary';
+  kind: 'main';
   centerX: number;
   centerZ: number;
   /** Unit tangent along North -> South bridge span */
@@ -49,11 +30,11 @@ export interface BridgeZoneDefinition {
   deckElevation: number;
   northEnd: Point2D;
   southEnd: Point2D;
-  /** Strict non-buildable exclusion box enforced by Core for civilian elements */
+  /** Strict non-buildable exclusion box enforced by Core for urban elements */
   exclusionBounds: { minX: number; maxX: number; minZ: number; maxZ: number };
 }
 
-export type RoadTier = 'arterial' | 'secondary' | 'local';
+export type RoadTier = 'highway' | 'arterial' | 'secondary' | 'local';
 
 export interface RoadPolylineDef {
   id: string;
@@ -62,8 +43,6 @@ export interface RoadPolylineDef {
   width: number;
   points: Point2D[];
   closed?: boolean;
-  /** Optional neighborhood association for internal district streets */
-  neighborhoodId?: NeighborhoodId;
 }
 
 export interface RoundaboutDef {
@@ -78,10 +57,9 @@ export interface RoundaboutDef {
 export interface CheckpointSlotDef {
   slotId: string;
   bridgeId: BridgeId;
-  side: 'north' | 'south';
+  side: 'south';
   roleKind: 'post' | 'vehicle' | 'soldier';
   region: RegionId;
-  neighborhood: NeighborhoodId;
   x: number;
   z: number;
   rotationY: number;
@@ -91,7 +69,7 @@ export interface CheckpointSlotDef {
 }
 
 export const WORLD_DIMENSIONS = {
-  /** 1600m x 1250m = 2,000,000 m² = 2.00 km² playable urban world */
+  /** 1600m x 1250m = 2.00 km² primary world canvas */
   playableHalfWidth: 800,
   playableHalfDepth: 625,
   playableAreaSqM: 1600 * 1250,
@@ -103,7 +81,7 @@ export const WORLD_DIMENSIONS = {
 };
 
 /**
- * Smooth, natural winding river centerline Z(x) dividing North & South urban regions.
+ * Smooth, natural winding river centerline Z(x) dividing South River City from the open North Reserve.
  */
 export function getRiverCenterZ(x: number): number {
   return 38 * Math.sin(x * 0.0038 + 0.35) + 14 * Math.sin(x * 0.0085 - 0.6);
@@ -136,7 +114,6 @@ export function getRiverBankHalfWidth(x: number): number {
 function createBridgeSpec(
   id: BridgeId,
   name: string,
-  kind: 'main' | 'secondary',
   centerX: number,
   roadwayWidth: number,
   sidewalkTotal: number
@@ -169,7 +146,7 @@ function createBridgeSpec(
   return {
     id,
     name,
-    kind,
+    kind: 'main',
     centerX,
     centerZ,
     axisX: Number(axisX.toFixed(5)),
@@ -191,14 +168,10 @@ function createBridgeSpec(
 }
 
 export const BRIDGE_ZONES: BridgeZoneDefinition[] = [
-  createBridgeSpec('bridge-west', 'West Harbor Steel-Arch Bridge', 'secondary', -460, 11.5, 2.5),
-  createBridgeSpec('bridge-center', 'Grand Twin-Bank Main Bridge', 'main', 20, 16.0, 3.4),
-  createBridgeSpec('bridge-east', 'East Corniche Girder Bridge', 'secondary', 480, 11.5, 2.5),
+  createBridgeSpec('bridge-center', 'Grand River Crossing Bridge', 20, 16.0, 3.4),
 ];
 
-const WEST_BRIDGE = BRIDGE_ZONES[0];
-const CENTER_BRIDGE = BRIDGE_ZONES[1];
-const EAST_BRIDGE = BRIDGE_ZONES[2];
+export const MAIN_BRIDGE = BRIDGE_ZONES[0];
 
 export function offsetAlongBridge(
   bridge: BridgeZoneDefinition,
@@ -208,7 +181,6 @@ export function offsetAlongBridge(
 ): Point2D {
   const dir = side === 'north' ? -1 : 1;
   const end = side === 'north' ? bridge.northEnd : bridge.southEnd;
-  // Right-hand perpendicular to axis (axisX, axisZ) is (axisZ, -axisX)
   const rightX = bridge.axisZ;
   const rightZ = -bridge.axisX;
   return {
@@ -217,858 +189,403 @@ export function offsetAlongBridge(
   };
 }
 
-// Compute exact collinear bridge-axis hubs so all 6 bridge approaches enter roundabouts straight & flush
-const NORTH_CENTRAL_HUB = offsetAlongBridge(CENTER_BRIDGE, 'north', 108, 0);
-const SOUTH_CENTRAL_HUB = offsetAlongBridge(CENTER_BRIDGE, 'south', 108, 0);
-const NORTH_WEST_HUB = offsetAlongBridge(WEST_BRIDGE, 'north', 104, 0);
-const SOUTH_WEST_HUB = offsetAlongBridge(WEST_BRIDGE, 'south', 104, 0);
-const NORTH_EAST_HUB = offsetAlongBridge(EAST_BRIDGE, 'north', 104, 0);
-const SOUTH_EAST_HUB = offsetAlongBridge(EAST_BRIDGE, 'south', 104, 0);
+export const REGIONS: RegionDefinition[] = [
+  {
+    id: 'south',
+    nameEn: 'River City',
+    nameAr: 'مدينة النهر',
+    cameraFocus: { x: 10, y: 2, z: 310 },
+    cameraPosition: { x: -45, y: 245, z: 685 },
+  },
+  {
+    id: 'north',
+    nameEn: 'North Reserve & International Highway',
+    nameAr: 'الضفة الشمالية والطريق الدولي',
+    cameraFocus: { x: 110, y: 2, z: -360 },
+    cameraPosition: { x: 240, y: 230, z: 90 },
+  },
+];
 
-function sampleRiverShoreSpan(
-  xStart: number,
-  xEnd: number,
-  side: 'north' | 'south',
-  steps = 8,
-  bankPad = 2
-): Point2D[] {
-  const pts: Point2D[] = [];
-  for (let i = 0; i <= steps; i++) {
+// ---------------------------------------------------------------------------
+// Organic Curved Span Generator for South City Planimetric Road Network
+// ---------------------------------------------------------------------------
+function roundPt(x: number, z: number): Point2D {
+  return { x: Number(x.toFixed(1)), z: Number(z.toFixed(1)) };
+}
+
+function buildCurvedSpan(a: Point2D, b: Point2D, bowMeters: number, steps = 3): Point2D[] {
+  const pts: Point2D[] = [a];
+  const dx = b.x - a.x;
+  const dz = b.z - a.z;
+  const len = Math.hypot(dx, dz) || 1;
+  const nx = -dz / len;
+  const nz = dx / len;
+  for (let i = 1; i < steps; i++) {
     const t = i / steps;
-    const x = Number((xStart + (xEnd - xStart) * t).toFixed(1));
-    const rz = getRiverCenterZ(x);
-    const offset = getRiverBankHalfWidth(x) + bankPad;
-    const z = Number((side === 'north' ? rz - offset : rz + offset).toFixed(1));
-    pts.push({ x, z });
+    const offset = bowMeters * Math.sin(Math.PI * t);
+    pts.push(roundPt(a.x + dx * t + nx * offset, a.z + dz * t + nz * offset));
   }
+  pts.push(b);
   return pts;
 }
 
-function computePolygonBounds(polygon: Point2D[]): { minX: number; maxX: number; minZ: number; maxZ: number } {
-  let minX = Infinity;
-  let maxX = -Infinity;
-  let minZ = Infinity;
-  let maxZ = -Infinity;
-  for (const p of polygon) {
-    if (p.x < minX) minX = p.x;
-    if (p.x > maxX) maxX = p.x;
-    if (p.z < minZ) minZ = p.z;
-    if (p.z > maxZ) maxZ = p.z;
+function chainSpans(spans: Point2D[][]): Point2D[] {
+  const out: Point2D[] = [];
+  for (const s of spans) {
+    for (let i = 0; i < s.length; i++) {
+      if (out.length > 0 && i === 0) continue;
+      out.push(s[i]);
+    }
   }
-  return {
-    minX: Number(minX.toFixed(1)),
-    maxX: Number(maxX.toFixed(1)),
-    minZ: Number(minZ.toFixed(1)),
-    maxZ: Number(maxZ.toFixed(1)),
-  };
+  return out;
 }
 
-export function isPointInPolygon(x: number, z: number, polygon: Point2D[]): boolean {
-  let inside = false;
-  for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
-    const xi = polygon[i].x;
-    const zi = polygon[i].z;
-    const xj = polygon[j].x;
-    const zj = polygon[j].z;
-    const intersect =
-      (zi > z) !== (zj > z) &&
-      x < ((xj - xi) * (z - zi)) / (zj - zi || 1e-9) + xi;
-    if (intersect) inside = !inside;
-  }
-  return inside;
-}
+// North Bank International Expressway Anchor (straight to northern edge of world)
+export const NORTH_HIGHWAY_START = offsetAlongBridge(MAIN_BRIDGE, 'north', 0, 0);
+export const NORTH_HIGHWAY_END = offsetAlongBridge(MAIN_BRIDGE, 'north', 985, 0);
 
-export const REGIONS: RegionDefinition[] = [
-  {
-    id: 'north',
-    nameEn: 'North City',
-    nameAr: 'المدينة الشمالية',
-    cameraFocus: { x: 0, y: 2, z: -310 },
-    cameraPosition: { x: 0, y: 360, z: 140 },
-  },
-  {
-    id: 'south',
-    nameEn: 'South City',
-    nameAr: 'المدينة الجنوبية',
-    cameraFocus: { x: 0, y: 2, z: 310 },
-    cameraPosition: { x: 0, y: 360, z: 760 },
-  },
-];
+// South Roundabout Hubs
+const RB_GATEWAY = offsetAlongBridge(MAIN_BRIDGE, 'south', 112, 0);
+const RB_WEST_HARBOR: Point2D = { x: -455, z: 235 };
+const RB_MID_CIVIC: Point2D = { x: 24, z: 385 };
+const RB_EAST_GARDEN: Point2D = { x: 475, z: 265 };
 
-// Full-territory river-hugging non-overlapping polygons (4 North districts + 4 South districts)
-const NORTH_DIV_1_SOUTH_X = -315;
-const NORTH_DIV_1_NORTH_X = -345;
-const NORTH_DIV_3_SOUTH_X = 335;
-const NORTH_DIV_3_NORTH_X = 355;
+// South Corniche Row (follows riverfront safely south of riverbank promenade)
+const J_CORN_W: Point2D = { x: -715, z: 96 };
+const J_CORN_NW: Point2D = { x: -475, z: 92 };
+const J_CORN_CW: Point2D = { x: -230, z: 108 };
+const J_CORN_CE: Point2D = { x: 245, z: 162 };
+const J_CORN_NE: Point2D = { x: 505, z: 138 };
+const J_CORN_E: Point2D = { x: 715, z: 122 };
 
-const NORTH_SPINE_RIVER_X = CENTER_BRIDGE.northEnd.x;
-const NORTH_SPINE_MID_X = 18;
-const NORTH_SPINE_FAR_X = -26;
+// Shared Internal T-Anchors along Collector Corridors
+const J_CW_MID_TOP: Point2D = { x: -232, z: 188 };
+const J_SPINE_NW: Point2D = { x: -8, z: 226 };
+const J_SPINE_NE: Point2D = { x: 1, z: 256 };
+const J_CE_MID_TOP: Point2D = { x: 250, z: 224 };
 
-const polyNorthQuiet: Point2D[] = [
-  { x: -790, z: -615 },
-  { x: NORTH_DIV_1_NORTH_X, z: -615 },
-  { x: -330, z: -260 },
-  ...sampleRiverShoreSpan(NORTH_DIV_1_SOUTH_X, -790, 'north', 6),
-];
+// Row 2 Mid-Upper Collector Junctions
+const J_W_HARBOR_NW: Point2D = { x: -706, z: 205 };
+const J_OUTER_W: Point2D = { x: -695, z: 315 };
+const J_CW_MID: Point2D = { x: -235, z: 268 };
+const J_SPINE_N: Point2D = { x: 8, z: 282 };
+const J_CE_MID: Point2D = { x: 255, z: 288 };
+const J_E_CORN_NE: Point2D = { x: 711, z: 220 };
+const J_OUTER_E: Point2D = { x: 705, z: 318 };
 
-const polyNorthCastle: Point2D[] = [
-  { x: NORTH_DIV_1_NORTH_X, z: -615 },
-  { x: NORTH_SPINE_FAR_X, z: -615 },
-  { x: NORTH_SPINE_MID_X, z: -300 },
-  { x: NORTH_CENTRAL_HUB.x, z: NORTH_CENTRAL_HUB.z },
-  ...sampleRiverShoreSpan(NORTH_SPINE_RIVER_X, NORTH_DIV_1_SOUTH_X, 'north', 6),
-  { x: -330, z: -260 },
-];
+// Row 3 Mid-Lower Collector Junctions
+const J_OUTER_WSW: Point2D = { x: -620, z: 428 };
+const J_W_MID: Point2D = { x: -468, z: 382 };
+const J_CW_LOW: Point2D = { x: -242, z: 422 };
+const J_CE_LOW: Point2D = { x: 265, z: 425 };
+const J_E_MID: Point2D = { x: 495, z: 396 };
+const J_E_OUTER_ARC: Point2D = { x: 642, z: 422 };
 
-const polyNorthMarket: Point2D[] = [
-  { x: NORTH_SPINE_FAR_X, z: -615 },
-  { x: NORTH_DIV_3_NORTH_X, z: -615 },
-  { x: 345, z: -270 },
-  ...sampleRiverShoreSpan(NORTH_DIV_3_SOUTH_X, NORTH_SPINE_RIVER_X, 'north', 6),
-  { x: NORTH_CENTRAL_HUB.x, z: NORTH_CENTRAL_HUB.z },
-  { x: NORTH_SPINE_MID_X, z: -300 },
-];
+// Shared Internal T-Anchors in Lower Half
+const J_CW_LOWER_MID: Point2D = { x: -245, z: 492 };
+const J_SPINE_S: Point2D = { x: 21, z: 488 };
+const J_CE_LOWER_MID: Point2D = { x: 271, z: 492 };
+const J_E_MID_LOW: Point2D = { x: 516, z: 446 };
 
-const polyNorthSchool: Point2D[] = [
-  { x: NORTH_DIV_3_NORTH_X, z: -615 },
-  { x: 790, z: -615 },
-  ...sampleRiverShoreSpan(790, NORTH_DIV_3_SOUTH_X, 'north', 6),
-  { x: 345, z: -270 },
-];
+// Row 4 Outer Southern Crescent
+const J_OUTER_SW: Point2D = { x: -512, z: 506 };
+const J_OUTER_SCW: Point2D = { x: -248, z: 558 };
+const J_OUTER_C: Point2D = { x: 16, z: 575 };
+const J_OUTER_SCE: Point2D = { x: 278, z: 554 };
+const J_OUTER_SE: Point2D = { x: 536, z: 494 };
 
-// South Region uses distinct asymmetric dividers & diagonal Grand Avenue spine
-const SOUTH_DIV_1_RIVER_X = -355;
-const SOUTH_DIV_1_FAR_X = -390;
-const SOUTH_DIV_3_RIVER_X = 365;
-const SOUTH_DIV_3_FAR_X = 400;
-
-const SOUTH_SPINE_RIVER_X = CENTER_BRIDGE.southEnd.x;
-const SOUTH_SPINE_MID_X = 48;
-const SOUTH_SPINE_FAR_X = 72;
-
-const polySouthPort: Point2D[] = [
-  ...sampleRiverShoreSpan(-790, SOUTH_DIV_1_RIVER_X, 'south', 6),
-  { x: -375, z: 340 },
-  { x: SOUTH_DIV_1_FAR_X, z: 615 },
-  { x: -790, z: 615 },
-];
-
-const polySouthPalms: Point2D[] = [
-  ...sampleRiverShoreSpan(SOUTH_DIV_1_RIVER_X, SOUTH_SPINE_RIVER_X, 'south', 6),
-  { x: SOUTH_CENTRAL_HUB.x, z: SOUTH_CENTRAL_HUB.z },
-  { x: SOUTH_SPINE_MID_X, z: 345 },
-  { x: SOUTH_SPINE_FAR_X, z: 615 },
-  { x: SOUTH_DIV_1_FAR_X, z: 615 },
-  { x: -375, z: 340 },
-];
-
-const polySouthArtists: Point2D[] = [
-  ...sampleRiverShoreSpan(SOUTH_SPINE_RIVER_X, SOUTH_DIV_3_RIVER_X, 'south', 6),
-  { x: 382, z: 350 },
-  { x: SOUTH_DIV_3_FAR_X, z: 615 },
-  { x: SOUTH_SPINE_FAR_X, z: 615 },
-  { x: SOUTH_SPINE_MID_X, z: 345 },
-  { x: SOUTH_CENTRAL_HUB.x, z: SOUTH_CENTRAL_HUB.z },
-];
-
-const polySouthCafes: Point2D[] = [
-  ...sampleRiverShoreSpan(SOUTH_DIV_3_RIVER_X, 790, 'south', 6),
-  { x: 790, z: 615 },
-  { x: SOUTH_DIV_3_FAR_X, z: 615 },
-  { x: 382, z: 350 },
-];
-
-/**
- * Eight distinct, river-hugging urban districts covering 100% of usable land
- * across North & South regions (~2 km²) with zero unassigned empty land strips.
- */
-export const NEIGHBORHOODS: NeighborhoodDefinition[] = [
-  {
-    id: 'north-quiet',
-    region: 'north',
-    nameEn: 'Quiet Gardens',
-    nameAr: 'حي الهدوء',
-    description: 'Green woodland terraces, shaded gardens, and quiet avenues northwest of the river.',
-    bounds: computePolygonBounds(polyNorthQuiet),
-    polygon: polyNorthQuiet,
-    elevation: 2.35,
-    groundColor: '#4c7545',
-    accentColor: '#6ca965',
-    slotColumns: 5,
-    slotRows: 4,
-    blockRotation: 0.04,
-    cameraPosition: { x: -555, y: 145, z: -120 },
-  },
-  {
-    id: 'north-castle',
-    region: 'north',
-    nameEn: 'Castle Quarter',
-    nameAr: 'حي القلعة',
-    description: 'Elevated limestone citadel parklands overlooking the North Main Bridge approach.',
-    bounds: computePolygonBounds(polyNorthCastle),
-    polygon: polyNorthCastle,
-    elevation: 2.65,
-    groundColor: '#527a48',
-    accentColor: '#8fb974',
-    slotColumns: 5,
-    slotRows: 4,
-    blockRotation: -0.05,
-    cameraPosition: { x: -165, y: 145, z: -120 },
-  },
-  {
-    id: 'north-market',
-    region: 'north',
-    nameEn: 'Market Square',
-    nameAr: 'حي السوق',
-    description: 'Park-lined merchant avenues and garden squares east of the North Citadel spine.',
-    bounds: computePolygonBounds(polyNorthMarket),
-    polygon: polyNorthMarket,
-    elevation: 2.2,
-    groundColor: '#567e4c',
-    accentColor: '#81b29a',
-    slotColumns: 5,
-    slotRows: 4,
-    blockRotation: 0.03,
-    cameraPosition: { x: 185, y: 145, z: -120 },
-  },
-  {
-    id: 'north-school',
-    region: 'north',
-    nameEn: 'Academy District',
-    nameAr: 'حي المدارس',
-    description: 'Verdant campus quads, botanical walks, and study pavilions north of East Bridge.',
-    bounds: computePolygonBounds(polyNorthSchool),
-    polygon: polyNorthSchool,
-    elevation: 2.4,
-    groundColor: '#4a7144',
-    accentColor: '#6b9080',
-    slotColumns: 5,
-    slotRows: 4,
-    blockRotation: -0.04,
-    cameraPosition: { x: 560, y: 145, z: -120 },
-  },
-  {
-    id: 'south-port',
-    region: 'south',
-    nameEn: 'Harbor Port',
-    nameAr: 'حي الميناء',
-    description: 'Green waterfront parks, riverside quays, and harbor avenues in the southwest.',
-    bounds: computePolygonBounds(polySouthPort),
-    polygon: polySouthPort,
-    elevation: 1.55,
-    groundColor: '#4e7748',
-    accentColor: '#4ea898',
-    slotColumns: 5,
-    slotRows: 4,
-    blockRotation: 0.06,
-    cameraPosition: { x: -575, y: 145, z: 540 },
-  },
-  {
-    id: 'south-palms',
-    region: 'south',
-    nameEn: 'Palm Oasis',
-    nameAr: 'حي النخيل',
-    description: 'Lush riverside meadows, palm avenues, and garden villas west of Grand Avenue.',
-    bounds: computePolygonBounds(polySouthPalms),
-    polygon: polySouthPalms,
-    elevation: 1.75,
-    groundColor: '#58824c',
-    accentColor: '#52b788',
-    slotColumns: 5,
-    slotRows: 4,
-    blockRotation: -0.06,
-    cameraPosition: { x: -175, y: 145, z: 545 },
-  },
-  {
-    id: 'south-artists',
-    region: 'south',
-    nameEn: 'Artists Quarter',
-    nameAr: 'حي الفنانين',
-    description: 'Sculpture lawns, gallery lanes, and leafy plazas along the southeastern crescent.',
-    bounds: computePolygonBounds(polySouthArtists),
-    polygon: polySouthArtists,
-    elevation: 1.85,
-    groundColor: '#527b49',
-    accentColor: '#6da37b',
-    slotColumns: 5,
-    slotRows: 4,
-    blockRotation: 0.05,
-    cameraPosition: { x: 220, y: 145, z: 545 },
-  },
-  {
-    id: 'south-cafes',
-    region: 'south',
-    nameEn: 'Cafe Corniche',
-    nameAr: 'حي القهاوي',
-    description: 'Shaded riverside esplanades, courtyard cafes, and garden terraces in the southeast.',
-    bounds: computePolygonBounds(polySouthCafes),
-    polygon: polySouthCafes,
-    elevation: 1.65,
-    groundColor: '#4d7646',
-    accentColor: '#74a562',
-    slotColumns: 5,
-    slotRows: 4,
-    blockRotation: -0.05,
-    cameraPosition: { x: 585, y: 145, z: 540 },
-  },
-];
-
-export function isPointInNeighborhoodPolygon(
-  neighborhoodId: NeighborhoodId,
-  x: number,
-  z: number
-): boolean {
-  const def = NEIGHBORHOODS.find((n) => n.id === neighborhoodId);
-  if (!def) return false;
-  if (
-    x < def.bounds.minX ||
-    x > def.bounds.maxX ||
-    z < def.bounds.minZ ||
-    z > def.bounds.maxZ
-  ) {
-    return false;
-  }
-  return isPointInPolygon(x, z, def.polygon);
-}
-
-/**
- * Connected, hierarchical urban road network:
- * - Main Arterial (16m): collinear Central Bridge corridor & regional spines
- * - Secondary Collectors (11.5m): collinear West/East Bridge corridors & district collectors
- * - Local Neighborhood Streets (7.5m): internal streets inside every single neighborhood
- */
 export const ROAD_ROUNDABOUTS: RoundaboutDef[] = [
-  { id: 'north-citadel-roundabout', region: 'north', center: NORTH_CENTRAL_HUB, radius: 26, roadWidth: 14, hasIslandPlaza: true },
-  { id: 'north-west-hub', region: 'north', center: NORTH_WEST_HUB, radius: 18, roadWidth: 11.5, hasIslandPlaza: true },
-  { id: 'north-east-hub', region: 'north', center: NORTH_EAST_HUB, radius: 18, roadWidth: 11.5, hasIslandPlaza: true },
-  { id: 'south-plaza-roundabout', region: 'south', center: SOUTH_CENTRAL_HUB, radius: 26, roadWidth: 14, hasIslandPlaza: true },
-  { id: 'south-harbor-roundabout', region: 'south', center: SOUTH_WEST_HUB, radius: 20, roadWidth: 11.5, hasIslandPlaza: true },
-  { id: 'south-east-hub', region: 'south', center: SOUTH_EAST_HUB, radius: 18, roadWidth: 11.5, hasIslandPlaza: true },
+  { id: 'south-gateway-roundabout', region: 'south', center: RB_GATEWAY, radius: 26, roadWidth: 14, hasIslandPlaza: true },
+  { id: 'south-west-harbor-hub', region: 'south', center: RB_WEST_HARBOR, radius: 19, roadWidth: 11.5, hasIslandPlaza: true },
+  { id: 'south-civic-mid-hub', region: 'south', center: RB_MID_CIVIC, radius: 21, roadWidth: 13, hasIslandPlaza: true },
+  { id: 'south-east-garden-hub', region: 'south', center: RB_EAST_GARDEN, radius: 19, roadWidth: 11.5, hasIslandPlaza: true },
 ];
 
 export const ROAD_POLYLINES: RoadPolylineDef[] = [
   // =========================================================================
-  // NORTH REGION ARTERIAL & SECONDARY NETWORK
+  // NORTH BANK: SINGLE STRAIGHT INTERNATIONAL EXPRESSWAY TO HORIZON
   // =========================================================================
   {
-    id: 'north-main-bridge-throat',
+    id: 'north-international-highway',
     region: 'north',
+    tier: 'highway',
+    width: 24,
+    points: [
+      NORTH_HIGHWAY_START,
+      offsetAlongBridge(MAIN_BRIDGE, 'north', 140, 0),
+      offsetAlongBridge(MAIN_BRIDGE, 'north', 420, 0),
+      offsetAlongBridge(MAIN_BRIDGE, 'north', 700, 0),
+      NORTH_HIGHWAY_END,
+    ],
+  },
+
+  // =========================================================================
+  // SOUTH CITY: CLEAN ORGANIC INTEGRATED URBAN NETWORK
+  // =========================================================================
+  {
+    id: 'south-main-bridge-approach',
+    region: 'south',
     tier: 'arterial',
     width: 16,
     points: [
-      offsetAlongBridge(CENTER_BRIDGE, 'north', 0, 0),
-      offsetAlongBridge(CENTER_BRIDGE, 'north', 44, 0),
-      NORTH_CENTRAL_HUB,
+      offsetAlongBridge(MAIN_BRIDGE, 'south', 0, 0),
+      offsetAlongBridge(MAIN_BRIDGE, 'south', 48, 0),
+      RB_GATEWAY,
     ],
   },
   {
-    id: 'north-spine-arterial',
-    region: 'north',
-    tier: 'arterial',
-    width: 16,
-    points: [
-      NORTH_CENTRAL_HUB,
-      { x: NORTH_SPINE_MID_X, z: -300 },
-      { x: -8, z: -430 },
-      { x: NORTH_SPINE_FAR_X, z: -555 },
-    ],
-  },
-  {
-    id: 'north-highland-cross',
-    region: 'north',
+    id: 'south-civic-spine',
+    region: 'south',
     tier: 'arterial',
     width: 15,
-    points: [
-      { x: -725, z: -315 },
-      { x: -515, z: -295 },
-      { x: -330, z: -260 },
-      { x: -230, z: -275 },
-      { x: -165, z: -285 },
-      { x: NORTH_SPINE_MID_X, z: -300 },
-      { x: 185, z: -285 },
-      { x: 250, z: -279 },
-      { x: 345, z: -270 },
-      { x: 545, z: -295 },
-      { x: 725, z: -335 },
-    ],
-  },
-  {
-    id: 'north-west-bridge-throat',
-    region: 'north',
-    tier: 'secondary',
-    width: 11.5,
-    points: [
-      offsetAlongBridge(WEST_BRIDGE, 'north', 0, 0),
-      offsetAlongBridge(WEST_BRIDGE, 'north', 44, 0),
-      NORTH_WEST_HUB,
-    ],
-  },
-  {
-    id: 'north-west-collector',
-    region: 'north',
-    tier: 'secondary',
-    width: 11,
-    points: [
-      { x: -720, z: -175 },
-      NORTH_WEST_HUB,
-      { x: -215, z: -165 },
-      NORTH_CENTRAL_HUB,
-    ],
-  },
-  {
-    id: 'north-west-ridge-loop',
-    region: 'north',
-    tier: 'secondary',
-    width: 11,
-    points: [
-      NORTH_WEST_HUB,
-      { x: -515, z: -295 },
-      { x: -495, z: -485 },
-      { x: -345, z: -545 },
-      { x: NORTH_SPINE_FAR_X, z: -555 },
-    ],
-  },
-  {
-    id: 'north-east-bridge-throat',
-    region: 'north',
-    tier: 'secondary',
-    width: 11.5,
-    points: [
-      offsetAlongBridge(EAST_BRIDGE, 'north', 0, 0),
-      offsetAlongBridge(EAST_BRIDGE, 'north', 44, 0),
-      NORTH_EAST_HUB,
-    ],
-  },
-  {
-    id: 'north-east-collector',
-    region: 'north',
-    tier: 'secondary',
-    width: 11,
-    points: [
-      NORTH_CENTRAL_HUB,
-      { x: 255, z: -155 },
-      NORTH_EAST_HUB,
-      { x: 710, z: -195 },
-      { x: 725, z: -335 },
-    ],
-  },
-  {
-    id: 'north-east-ridge-loop',
-    region: 'north',
-    tier: 'secondary',
-    width: 11,
-    points: [
-      NORTH_EAST_HUB,
-      { x: 545, z: -295 },
-      { x: 560, z: -495 },
-      { x: 355, z: -545 },
-      { x: NORTH_SPINE_FAR_X, z: -555 },
-    ],
-  },
-
-  // =========================================================================
-  // NORTH INTERNAL NEIGHBORHOOD STREETS (all endpoints connect to road network)
-  // =========================================================================
-  {
-    id: 'north-quiet-internal-crescent',
-    region: 'north',
-    tier: 'local',
-    width: 7.5,
-    neighborhoodId: 'north-quiet',
-    points: [
-      { x: -720, z: -175 },
-      { x: -725, z: -315 },
-      { x: -695, z: -505 },
-      { x: -495, z: -485 },
-    ],
-  },
-  {
-    id: 'north-quiet-internal-lane',
-    region: 'north',
-    tier: 'local',
-    width: 7.5,
-    neighborhoodId: 'north-quiet',
-    points: [
-      { x: -695, z: -505 },
-      { x: -600, z: -395 },
-      { x: -515, z: -295 },
-    ],
-  },
-  {
-    id: 'north-castle-internal-avenue',
-    region: 'north',
-    tier: 'local',
-    width: 7.5,
-    neighborhoodId: 'north-castle',
-    points: [
-      { x: -215, z: -165 },
-      { x: -230, z: -275 },
-      { x: -245, z: -415 },
-      { x: -165, z: -515 },
-      { x: -8, z: -430 },
-    ],
-  },
-  {
-    id: 'north-castle-internal-cross',
-    region: 'north',
-    tier: 'local',
-    width: 7.5,
-    neighborhoodId: 'north-castle',
-    points: [
-      { x: -330, z: -260 },
-      { x: -345, z: -435 },
-      { x: -245, z: -415 },
-    ],
-  },
-  {
-    id: 'north-market-internal-loop',
-    region: 'north',
-    tier: 'local',
-    width: 7.5,
-    neighborhoodId: 'north-market',
-    points: [
-      { x: 255, z: -155 },
-      { x: 250, z: -279 },
-      { x: 245, z: -420 },
-      { x: 145, z: -515 },
-      { x: -8, z: -430 },
-    ],
-  },
-  {
-    id: 'north-market-internal-cross',
-    region: 'north',
-    tier: 'local',
-    width: 7.5,
-    neighborhoodId: 'north-market',
-    points: [
-      { x: 185, z: -285 },
-      { x: 145, z: -405 },
-      { x: 245, z: -420 },
-    ],
-  },
-  {
-    id: 'north-school-internal-quad',
-    region: 'north',
-    tier: 'local',
-    width: 7.5,
-    neighborhoodId: 'north-school',
-    points: [
-      { x: 725, z: -335 },
-      { x: 705, z: -495 },
-      { x: 560, z: -495 },
-    ],
-  },
-  {
-    id: 'north-school-internal-walk',
-    region: 'north',
-    tier: 'local',
-    width: 7.5,
-    neighborhoodId: 'north-school',
-    points: [
-      { x: 355, z: -545 },
-      { x: 425, z: -405 },
-      { x: 545, z: -295 },
-    ],
-  },
-
-  // =========================================================================
-  // SOUTH REGION ARTERIAL & SECONDARY NETWORK (distinct asymmetric layout)
-  // =========================================================================
-  {
-    id: 'south-main-bridge-throat',
-    region: 'south',
-    tier: 'arterial',
-    width: 16,
-    points: [
-      offsetAlongBridge(CENTER_BRIDGE, 'south', 0, 0),
-      offsetAlongBridge(CENTER_BRIDGE, 'south', 44, 0),
-      SOUTH_CENTRAL_HUB,
-    ],
-  },
-  {
-    id: 'south-grand-avenue',
-    region: 'south',
-    tier: 'arterial',
-    width: 16,
-    points: [
-      SOUTH_CENTRAL_HUB,
-      { x: SOUTH_SPINE_MID_X, z: 345 },
-      { x: 72, z: 485 },
-      { x: 64, z: 575 },
-    ],
+    points: chainSpans([
+      buildCurvedSpan(RB_GATEWAY, J_SPINE_NW, 0, 2),
+      [J_SPINE_NW, J_SPINE_NE, J_SPINE_N],
+      buildCurvedSpan(J_SPINE_N, RB_MID_CIVIC, 8, 3),
+      buildCurvedSpan(RB_MID_CIVIC, J_SPINE_S, -6, 3),
+      buildCurvedSpan(J_SPINE_S, J_OUTER_C, -4, 2),
+    ]),
   },
   {
     id: 'south-corniche-boulevard',
     region: 'south',
     tier: 'arterial',
-    width: 15,
-    points: [
-      { x: -725, z: 165 },
-      { x: -585, z: 160 },
-      SOUTH_WEST_HUB,
-      { x: -235, z: 175 },
-      SOUTH_CENTRAL_HUB,
-      { x: 245, z: 190 },
-      SOUTH_EAST_HUB,
-      { x: 725, z: 220 },
-    ],
+    width: 14.5,
+    points: chainSpans([
+      buildCurvedSpan(J_CORN_W, J_CORN_NW, -10, 4),
+      buildCurvedSpan(J_CORN_NW, J_CORN_CW, -8, 4),
+      buildCurvedSpan(J_CORN_CW, RB_GATEWAY, 10, 4),
+      buildCurvedSpan(RB_GATEWAY, J_CORN_CE, 10, 4),
+      buildCurvedSpan(J_CORN_CE, J_CORN_NE, -12, 4),
+      buildCurvedSpan(J_CORN_NE, J_CORN_E, -8, 3),
+    ]),
   },
   {
-    id: 'south-west-bridge-throat',
+    id: 'south-outer-crescent',
     region: 'south',
-    tier: 'secondary',
-    width: 11.5,
-    points: [
-      offsetAlongBridge(WEST_BRIDGE, 'south', 0, 0),
-      offsetAlongBridge(WEST_BRIDGE, 'south', 44, 0),
-      SOUTH_WEST_HUB,
-    ],
-  },
-  {
-    id: 'south-harbor-diagonal',
-    region: 'south',
-    tier: 'secondary',
-    width: 11,
-    points: [
-      SOUTH_WEST_HUB,
-      { x: -420, z: 350 },
-      { x: -235, z: 445 },
-      { x: SOUTH_SPINE_MID_X, z: 345 },
-    ],
-  },
-  {
-    id: 'south-west-outer-ring',
-    region: 'south',
-    tier: 'secondary',
-    width: 11,
-    points: [
-      { x: -725, z: 165 },
-      { x: -725, z: 375 },
-      { x: -575, z: 530 },
-      { x: -245, z: 555 },
-      { x: 64, z: 575 },
-    ],
-  },
-  {
-    id: 'south-east-bridge-throat',
-    region: 'south',
-    tier: 'secondary',
-    width: 11.5,
-    points: [
-      offsetAlongBridge(EAST_BRIDGE, 'south', 0, 0),
-      offsetAlongBridge(EAST_BRIDGE, 'south', 44, 0),
-      SOUTH_EAST_HUB,
-    ],
-  },
-  {
-    id: 'south-east-crescent',
-    region: 'south',
-    tier: 'secondary',
-    width: 11,
-    points: [
-      SOUTH_EAST_HUB,
-      { x: 480, z: 410 },
-      { x: 295, z: 525 },
-      { x: 72, z: 485 },
-    ],
+    tier: 'arterial',
+    width: 14,
+    points: chainSpans([
+      buildCurvedSpan(J_CORN_W, J_W_HARBOR_NW, 5, 2),
+      buildCurvedSpan(J_W_HARBOR_NW, J_OUTER_W, 8, 2),
+      buildCurvedSpan(J_OUTER_W, J_OUTER_WSW, 12, 3),
+      buildCurvedSpan(J_OUTER_WSW, J_OUTER_SW, 10, 2),
+      buildCurvedSpan(J_OUTER_SW, J_OUTER_SCW, 14, 4),
+      buildCurvedSpan(J_OUTER_SCW, J_OUTER_C, 12, 4),
+      buildCurvedSpan(J_OUTER_C, J_OUTER_SCE, 12, 4),
+      buildCurvedSpan(J_OUTER_SCE, J_OUTER_SE, 14, 4),
+      buildCurvedSpan(J_OUTER_SE, J_E_OUTER_ARC, 10, 2),
+      buildCurvedSpan(J_E_OUTER_ARC, J_OUTER_E, 10, 3),
+      buildCurvedSpan(J_OUTER_E, J_E_CORN_NE, 8, 2),
+      buildCurvedSpan(J_E_CORN_NE, J_CORN_E, 6, 2),
+    ]),
   },
 
-  // =========================================================================
-  // SOUTH INTERNAL NEIGHBORHOOD STREETS (all endpoints connect to road network)
-  // =========================================================================
+  // --- Secondary Collectors (Sweeping Cross-Town & Radial Boulevards) ---
   {
-    id: 'south-port-internal-cross',
+    id: 'south-west-harbor-collector',
     region: 'south',
-    tier: 'local',
-    width: 7.5,
-    neighborhoodId: 'south-port',
-    points: [
-      { x: -725, z: 375 },
-      { x: -565, z: 355 },
-      { x: -420, z: 350 },
-    ],
+    tier: 'secondary',
+    width: 11.5,
+    points: chainSpans([
+      buildCurvedSpan(J_CORN_NW, RB_WEST_HARBOR, -7, 3),
+      buildCurvedSpan(RB_WEST_HARBOR, J_W_MID, 10, 3),
+      buildCurvedSpan(J_W_MID, J_OUTER_SW, -8, 3),
+    ]),
   },
   {
-    id: 'south-port-internal-quay-loop',
+    id: 'south-mid-cross-west',
     region: 'south',
-    tier: 'local',
-    width: 7.5,
-    neighborhoodId: 'south-port',
-    points: [
-      { x: -585, z: 160 },
-      { x: -565, z: 355 },
-      { x: -575, z: 530 },
-    ],
+    tier: 'secondary',
+    width: 11.5,
+    points: chainSpans([
+      buildCurvedSpan(J_OUTER_W, RB_WEST_HARBOR, -10, 4),
+      buildCurvedSpan(RB_WEST_HARBOR, J_CW_MID, -8, 4),
+      buildCurvedSpan(J_CW_MID, J_SPINE_N, 10, 4),
+    ]),
   },
   {
-    id: 'south-palms-internal-avenue',
+    id: 'south-mid-cross-east',
     region: 'south',
-    tier: 'local',
-    width: 7.5,
-    neighborhoodId: 'south-palms',
-    points: [
-      { x: -235, z: 175 },
-      { x: -235, z: 325 },
-      { x: -235, z: 445 },
-      { x: -245, z: 555 },
-    ],
+    tier: 'secondary',
+    width: 11.5,
+    points: chainSpans([
+      buildCurvedSpan(J_SPINE_N, J_CE_MID, 10, 4),
+      buildCurvedSpan(J_CE_MID, RB_EAST_GARDEN, -8, 4),
+      buildCurvedSpan(RB_EAST_GARDEN, J_OUTER_E, -10, 4),
+    ]),
   },
   {
-    id: 'south-palms-internal-garden-lane',
+    id: 'south-east-garden-collector',
     region: 'south',
-    tier: 'local',
-    width: 7.5,
-    neighborhoodId: 'south-palms',
-    points: [
-      { x: -420, z: 350 },
-      { x: -235, z: 325 },
-      { x: -95, z: 300 },
-      { x: SOUTH_CENTRAL_HUB.x, z: SOUTH_CENTRAL_HUB.z },
-    ],
+    tier: 'secondary',
+    width: 11.5,
+    points: chainSpans([
+      buildCurvedSpan(J_CORN_NE, RB_EAST_GARDEN, 8, 3),
+      buildCurvedSpan(RB_EAST_GARDEN, J_E_MID, -10, 3),
+      [J_E_MID, J_E_MID_LOW],
+      buildCurvedSpan(J_E_MID_LOW, J_OUTER_SE, 6, 2),
+    ]),
   },
   {
-    id: 'south-artists-internal-promenade',
+    id: 'south-west-park-collector',
     region: 'south',
-    tier: 'local',
-    width: 7.5,
-    neighborhoodId: 'south-artists',
-    points: [
-      { x: 245, z: 190 },
-      { x: 235, z: 370 },
-      { x: 295, z: 525 },
-    ],
+    tier: 'secondary',
+    width: 10.5,
+    points: chainSpans([
+      [J_CORN_CW, J_CW_MID_TOP],
+      buildCurvedSpan(J_CW_MID_TOP, J_CW_MID, 4, 2),
+      buildCurvedSpan(J_CW_MID, J_CW_LOW, -8, 3),
+      [J_CW_LOW, J_CW_LOWER_MID],
+      buildCurvedSpan(J_CW_LOWER_MID, J_OUTER_SCW, 5, 2),
+    ]),
   },
   {
-    id: 'south-artists-internal-studio-lane',
+    id: 'south-east-terrace-collector',
     region: 'south',
-    tier: 'local',
-    width: 7.5,
-    neighborhoodId: 'south-artists',
-    points: [
-      { x: SOUTH_SPINE_MID_X, z: 345 },
-      { x: 235, z: 370 },
-      { x: 480, z: 410 },
-    ],
+    tier: 'secondary',
+    width: 10.5,
+    points: chainSpans([
+      [J_CORN_CE, J_CE_MID_TOP],
+      buildCurvedSpan(J_CE_MID_TOP, J_CE_MID, -4, 2),
+      buildCurvedSpan(J_CE_MID, J_CE_LOW, 8, 3),
+      [J_CE_LOW, J_CE_LOWER_MID],
+      buildCurvedSpan(J_CE_LOWER_MID, J_OUTER_SCE, -5, 2),
+    ]),
   },
   {
-    id: 'south-cafes-internal-outer',
+    id: 'south-central-crescent-arc',
+    region: 'south',
+    tier: 'secondary',
+    width: 11,
+    points: chainSpans([
+      buildCurvedSpan(J_W_MID, J_CW_LOW, 10, 4),
+      buildCurvedSpan(J_CW_LOW, RB_MID_CIVIC, -8, 4),
+      buildCurvedSpan(RB_MID_CIVIC, J_CE_LOW, -8, 4),
+      buildCurvedSpan(J_CE_LOW, J_E_MID, 10, 4),
+    ]),
+  },
+
+  // --- Curved Local Urban Streets (covering interior blocks smoothly) ---
+  {
+    id: 'south-west-cove-lane',
     region: 'south',
     tier: 'local',
-    width: 7.5,
-    neighborhoodId: 'south-cafes',
-    points: [
-      { x: 725, z: 220 },
-      { x: 735, z: 430 },
-      { x: 480, z: 410 },
-    ],
+    width: 8,
+    points: buildCurvedSpan(J_W_HARBOR_NW, RB_WEST_HARBOR, -12, 4),
   },
   {
-    id: 'south-cafes-internal-south-loop',
+    id: 'south-garden-west-lane',
     region: 'south',
     tier: 'local',
-    width: 7.5,
-    neighborhoodId: 'south-cafes',
-    points: [
-      { x: 295, z: 525 },
-      { x: 565, z: 555 },
-      { x: 735, z: 430 },
-    ],
+    width: 8,
+    points: buildCurvedSpan(J_CW_MID_TOP, J_SPINE_NW, 10, 4),
+  },
+  {
+    id: 'south-garden-east-lane',
+    region: 'south',
+    tier: 'local',
+    width: 8,
+    points: buildCurvedSpan(J_SPINE_NE, J_CE_MID_TOP, -10, 4),
+  },
+  {
+    id: 'south-east-cove-lane',
+    region: 'south',
+    tier: 'local',
+    width: 8,
+    points: buildCurvedSpan(RB_EAST_GARDEN, J_E_CORN_NE, -12, 4),
+  },
+  {
+    id: 'south-harbor-meadow-lane',
+    region: 'south',
+    tier: 'local',
+    width: 8,
+    points: buildCurvedSpan(J_OUTER_WSW, J_W_MID, -11, 3),
+  },
+  {
+    id: 'south-meadow-south-arc',
+    region: 'south',
+    tier: 'local',
+    width: 8,
+    points: chainSpans([
+      buildCurvedSpan(J_CW_LOWER_MID, J_SPINE_S, 10, 4),
+      buildCurvedSpan(J_SPINE_S, J_CE_LOWER_MID, 10, 4),
+      buildCurvedSpan(J_CE_LOWER_MID, J_E_MID_LOW, -10, 4),
+    ]),
+  },
+  {
+    id: 'south-east-orchard-lane',
+    region: 'south',
+    tier: 'local',
+    width: 8,
+    points: buildCurvedSpan(J_E_MID, J_E_OUTER_ARC, -11, 3),
   },
 ];
 
 function buildCheckpointSlots(): CheckpointSlotDef[] {
-  const slots: CheckpointSlotDef[] = [];
-  const meta: Array<{
-    bridge: BridgeZoneDefinition;
-    northNb: NeighborhoodId;
-    southNb: NeighborhoodId;
-  }> = [
-    { bridge: WEST_BRIDGE, northNb: 'north-quiet', southNb: 'south-port' },
-    { bridge: CENTER_BRIDGE, northNb: 'north-castle', southNb: 'south-palms' },
-    { bridge: EAST_BRIDGE, northNb: 'north-school', southNb: 'south-cafes' },
+  const bridge = MAIN_BRIDGE;
+  const halfRoad = bridge.roadwayWidth / 2;
+  const outwardYaw = bridge.rotationY;
+
+  const postPos = offsetAlongBridge(bridge, 'south', 21, halfRoad + 3.6);
+  const vehPos = offsetAlongBridge(bridge, 'south', 30, -(halfRoad + 4.4));
+  const soldier1Pos = offsetAlongBridge(bridge, 'south', 12.5, halfRoad + 1.8);
+  const soldier2Pos = offsetAlongBridge(bridge, 'south', 22.0, -(halfRoad + 1.85));
+
+  return [
+    {
+      slotId: `checkpoint-post-${bridge.id}-south`,
+      bridgeId: bridge.id,
+      side: 'south',
+      roleKind: 'post',
+      region: 'south',
+      x: postPos.x,
+      z: postPos.z,
+      rotationY: Number(outwardYaw.toFixed(4)),
+      width: 6.2,
+      depth: 8.2,
+      isMainBridge: true,
+    },
+    {
+      slotId: `checkpoint-vehicle-${bridge.id}-south`,
+      bridgeId: bridge.id,
+      side: 'south',
+      roleKind: 'vehicle',
+      region: 'south',
+      x: vehPos.x,
+      z: vehPos.z,
+      rotationY: Number((outwardYaw + 0.26).toFixed(4)),
+      width: 4.0,
+      depth: 7.0,
+      isMainBridge: true,
+    },
+    {
+      slotId: `checkpoint-soldier-${bridge.id}-south-1`,
+      bridgeId: bridge.id,
+      side: 'south',
+      roleKind: 'soldier',
+      region: 'south',
+      x: soldier1Pos.x,
+      z: soldier1Pos.z,
+      rotationY: Number((outwardYaw - 0.35).toFixed(4)),
+      width: 1.4,
+      depth: 1.4,
+      isMainBridge: true,
+    },
+    {
+      slotId: `checkpoint-soldier-${bridge.id}-south-2`,
+      bridgeId: bridge.id,
+      side: 'south',
+      roleKind: 'soldier',
+      region: 'south',
+      x: soldier2Pos.x,
+      z: soldier2Pos.z,
+      rotationY: Number((outwardYaw + 0.48).toFixed(4)),
+      width: 1.4,
+      depth: 1.4,
+      isMainBridge: true,
+    },
   ];
-
-  for (const { bridge, northNb, southNb } of meta) {
-    const isMain = bridge.kind === 'main';
-    const halfRoad = bridge.roadwayWidth / 2;
-
-    for (const side of ['north', 'south'] as const) {
-      const nb = side === 'north' ? northNb : southNb;
-      const outwardYaw = side === 'north' ? bridge.rotationY + Math.PI : bridge.rotationY;
-      const sideSign = side === 'south' ? 1 : -1;
-
-      // 1. Fortified Checkpoint Guardhouse + Chicane Barriers + Overhead Boom Gate
-      const postPos = offsetAlongBridge(bridge, side, 21, sideSign * (halfRoad + 3.6));
-      slots.push({
-        slotId: `checkpoint-post-${bridge.id}-${side}`,
-        bridgeId: bridge.id,
-        side,
-        roleKind: 'post',
-        region: side,
-        neighborhood: nb,
-        x: postPos.x,
-        z: postPos.z,
-        rotationY: Number(outwardYaw.toFixed(4)),
-        width: isMain ? 6.2 : 5.2,
-        depth: isMain ? 8.2 : 6.8,
-        isMainBridge: isMain,
-      });
-
-      // 2. Armored Tactical APC on prepared shoulder pad covering bridge lane
-      const vehPos = offsetAlongBridge(bridge, side, 30, -sideSign * (halfRoad + 4.4));
-      slots.push({
-        slotId: `checkpoint-vehicle-${bridge.id}-${side}`,
-        bridgeId: bridge.id,
-        side,
-        roleKind: 'vehicle',
-        region: side,
-        neighborhood: nb,
-        x: vehPos.x,
-        z: vehPos.z,
-        rotationY: Number((outwardYaw + sideSign * 0.26).toFixed(4)),
-        width: 4.0,
-        depth: 7.0,
-        isMainBridge: isMain,
-      });
-
-      // 3. Forward lane inspection soldier (ahead of gatehouse, facing approaching traffic)
-      const soldier1Pos = offsetAlongBridge(bridge, side, 12.5, sideSign * (halfRoad + 1.8));
-      slots.push({
-        slotId: `checkpoint-soldier-${bridge.id}-${side}-1`,
-        bridgeId: bridge.id,
-        side,
-        roleKind: 'soldier',
-        region: side,
-        neighborhood: nb,
-        x: soldier1Pos.x,
-        z: soldier1Pos.z,
-        rotationY: Number((outwardYaw - sideSign * 0.35).toFixed(4)),
-        width: 1.4,
-        depth: 1.4,
-        isMainBridge: isMain,
-      });
-
-      // 4. Overwatch sentry soldier (opposite shoulder near APC & barriers)
-      const soldier2Pos = offsetAlongBridge(bridge, side, 22.0, -sideSign * (halfRoad + 1.85));
-      slots.push({
-        slotId: `checkpoint-soldier-${bridge.id}-${side}-2`,
-        bridgeId: bridge.id,
-        side,
-        roleKind: 'soldier',
-        region: side,
-        neighborhood: nb,
-        x: soldier2Pos.x,
-        z: soldier2Pos.z,
-        rotationY: Number((outwardYaw + sideSign * 0.48).toFixed(4)),
-        width: 1.4,
-        depth: 1.4,
-        isMainBridge: isMain,
-      });
-    }
-  }
-
-  return slots;
 }
 
 export const CHECKPOINT_SLOTS: CheckpointSlotDef[] = buildCheckpointSlots();
@@ -1078,9 +595,6 @@ function smoothstep(edge0: number, edge1: number, x: number): number {
   return t * t * (3 - 2 * t);
 }
 
-/**
- * Computes minimum distance from point (x, z) to a polyline segment.
- */
 function distToSegment(px: number, pz: number, ax: number, az: number, bx: number, bz: number): number {
   const dx = bx - ax;
   const dz = bz - az;
@@ -1091,8 +605,9 @@ function distToSegment(px: number, pz: number, ax: number, az: number, bx: numbe
 }
 
 /**
- * Continuous, deterministic terrain height function for the 2 km² green world.
- * Pure TypeScript (zero Three.js) so Core Geography & 3D Renderer share identical heights.
+ * Continuous, deterministic terrain height function for the 2 km² world.
+ * North bank stays open & smoothly contoured, graded flat along the International Highway;
+ * outer perimeter rises very gently well past city limits without sudden walls or spotlight rings.
  */
 export function getTerrainGroundHeight(x: number, z: number): number {
   const riverZ = getRiverCenterZ(x);
@@ -1109,44 +624,58 @@ export function getTerrainGroundHeight(x: number, z: number): number {
 
   const bankAlpha = smoothstep(riverHalfW, bankHalfW, absDz);
 
-  // 2. Gentle natural rolling elevation across North highlands & South parkland valley
+  // 2. Gentle, open natural valley elevation across North Reserve & South River City
   const isNorth = dz < 0;
   const distPastBank = Math.max(0, absDz - bankHalfW);
 
   let regionalHeight = WORLD_DIMENSIONS.baseBankY;
   if (isNorth) {
-    const northSlope = Math.min(distPastBank / 460, 1) * 1.45;
-    const undulation =
-      Math.sin(x * 0.008 + 0.4) * Math.cos(z * 0.009) * 0.34;
+    const northSlope = Math.min(distPastBank / 620, 1) * 1.1;
+    const undulation = Math.sin(x * 0.0065 + 0.4) * Math.cos(z * 0.0075) * 0.28;
     regionalHeight = WORLD_DIMENSIONS.baseBankY + northSlope + undulation;
   } else {
-    const southSlope = Math.min(distPastBank / 500, 1) * 0.95;
-    const undulation =
-      Math.cos(x * 0.007 - 0.5) * Math.sin(z * 0.008) * 0.28;
+    const southSlope = Math.min(distPastBank / 540, 1) * 0.85;
+    const undulation = Math.cos(x * 0.0065 - 0.5) * Math.sin(z * 0.0075) * 0.25;
     regionalHeight = WORLD_DIMENSIONS.baseBankY + southSlope + undulation;
   }
 
-  // 3. Smoothly level bridge approach & checkpoint corridors at baseBankY (1.4m)
-  for (const b of BRIDGE_ZONES) {
-    for (const side of ['north', 'south'] as const) {
-      const end = side === 'north' ? b.northEnd : b.southEnd;
-      const far = offsetAlongBridge(b, side, 52, 0);
-      const dBridgeCorridor = distToSegment(x, z, end.x, end.z, far.x, far.z);
-      if (dBridgeCorridor < 28) {
-        const flatBlend = 1 - smoothstep(14, 28, dBridgeCorridor);
-        regionalHeight = regionalHeight * (1 - flatBlend) + WORLD_DIMENSIONS.baseBankY * flatBlend;
-      }
-    }
+  // 3. Level the North International Highway & South Bridge Approach at baseBankY (1.4m)
+  const dHighway = distToSegment(
+    x,
+    z,
+    NORTH_HIGHWAY_START.x,
+    NORTH_HIGHWAY_START.z,
+    NORTH_HIGHWAY_END.x,
+    NORTH_HIGHWAY_END.z
+  );
+  if (dHighway < 34) {
+    const hwBlend = 1 - smoothstep(16, 34, dHighway);
+    regionalHeight = regionalHeight * (1 - hwBlend) + WORLD_DIMENSIONS.baseBankY * hwBlend;
   }
 
-  // 4. Outer green foothills beyond 2 km² playable city bounds (smooth elliptical horizon bowl)
-  const ellipticalDist = Math.hypot(x / 840, z / 660);
-  if (ellipticalDist > 0.92) {
-    const hillFactor = smoothstep(0.92, 1.45, ellipticalDist);
+  const southFar = offsetAlongBridge(MAIN_BRIDGE, 'south', 58, 0);
+  const dSouthApproach = distToSegment(
+    x,
+    z,
+    MAIN_BRIDGE.southEnd.x,
+    MAIN_BRIDGE.southEnd.z,
+    southFar.x,
+    southFar.z
+  );
+  if (dSouthApproach < 28) {
+    const approachBlend = 1 - smoothstep(14, 28, dSouthApproach);
+    regionalHeight = regionalHeight * (1 - approachBlend) + WORLD_DIMENSIONS.baseBankY * approachBlend;
+  }
+
+  // 4. Very gentle distant rolling horizon beyond playable bounds (keeps North Highway flat)
+  const ellipticalDist = Math.hypot(x / 940, z / 740);
+  if (ellipticalDist > 1.04) {
+    const highwayCorridorMask = dHighway < 42 ? smoothstep(20, 42, dHighway) : 1;
+    const hillFactor = smoothstep(1.04, 1.5, ellipticalDist) * highwayCorridorMask;
     const ridgeWave =
-      Math.sin(x * 0.0085) * Math.cos(z * 0.0095) * 6.5 +
-      Math.sin(x * 0.019 + 1.2) * 2.8;
-    regionalHeight += hillFactor * (18.0 + ridgeWave);
+      Math.sin(x * 0.007) * Math.cos(z * 0.008) * 2.6 +
+      Math.sin(x * 0.014 + 1.1) * 1.2;
+    regionalHeight += hillFactor * (7.5 + ridgeWave);
   }
 
   return Number((WORLD_DIMENSIONS.waterSurfaceY * (1 - bankAlpha) + regionalHeight * bankAlpha).toFixed(3));

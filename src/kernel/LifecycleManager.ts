@@ -210,7 +210,6 @@ export class LifecycleManager {
           name: manifest.name,
           type: manifest.type,
           region: manifest.region,
-          neighborhood: manifest.neighborhood,
           accepted: true,
           stageReached: 'ACTIVE',
           placement,
@@ -468,7 +467,6 @@ export class LifecycleManager {
           name: manifest.name,
           type: manifest.type,
           region: manifest.region,
-          neighborhood: manifest.neighborhood,
           accepted: true,
           stageReached: 'ACTIVE',
           placement: nextPlacement,
@@ -580,25 +578,15 @@ export class LifecycleManager {
       });
     }
 
-    if (!this.geography.isValidNeighborhood(manifest.neighborhood)) {
+    const role = manifest.role ?? 'urban';
+    if (role === 'urban' && manifest.region !== 'south') {
       return this.errors.record({
         elementId: manifest.id,
         filename,
         module: 'src/kernel/LifecycleManager.ts',
         stage: 'Validation',
         category: 'Validation rejection',
-        reason: `Unknown neighborhood "${String(manifest.neighborhood)}".`,
-      });
-    }
-
-    if (!this.geography.doesNeighborhoodBelongToRegion(manifest.neighborhood, manifest.region)) {
-      return this.errors.record({
-        elementId: manifest.id,
-        filename,
-        module: 'src/kernel/LifecycleManager.ts',
-        stage: 'Validation',
-        category: 'Validation rejection',
-        reason: `Geographic mismatch: neighborhood "${manifest.neighborhood}" does not belong to region "${manifest.region}".`,
+        reason: `North Reserve protection: urban element "${manifest.id}" cannot target region "${manifest.region}". Urban elements must use region "south".`,
       });
     }
 
@@ -732,7 +720,6 @@ export class LifecycleManager {
         name: manifest.name || manifest.id,
         type: manifest.type || 'unknown',
         region: manifest.region,
-        neighborhood: manifest.neighborhood,
         accepted: false,
         stageReached: stage,
         error,

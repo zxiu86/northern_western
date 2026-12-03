@@ -50,7 +50,6 @@ export interface AnimationCatalogEntry {
   name: string;
   type: string;
   region: string;
-  neighborhood: string;
   isCameraDirector: boolean;
   defaultDurationSeconds: number;
   label: string;

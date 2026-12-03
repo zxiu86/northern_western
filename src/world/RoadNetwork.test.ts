@@ -2,7 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { ROAD_POLYLINES, ROAD_ROUNDABOUTS, BRIDGE_ZONES } from '../data/worldConfig';
+import {
+  BRIDGE_ZONES,
+  NORTH_HIGHWAY_END,
+  NORTH_HIGHWAY_START,
+  ROAD_POLYLINES,
+  ROAD_ROUNDABOUTS,
+} from '../data/worldConfig';
 import {
   ROAD_POINT_SPACING_METERS,
   RoadNetwork,
@@ -110,7 +116,7 @@ test('RoadNetwork pre-builds 10m spaced points across all streets, bridges, and 
 });
 
 test('Road points link forward/backward seamlessly and unify intersections into a single node', () => {
-  const sampleRoad = getRoadPoints('north-spine-arterial');
+  const sampleRoad = getRoadPoints('south-civic-spine');
   assert.ok(sampleRoad.length > 5);
 
   // Check interior point forward & backward links
@@ -128,28 +134,31 @@ test('Road points link forward/backward seamlessly and unify intersections into 
     }
   }
 
-  // Verify intersection unification at (-230, -275) where highland-cross meets castle-internal-avenue
-  const castleJunction = getNearestPoint(-230, -275);
-  assert.ok(Math.hypot(castleJunction.x - -230, castleJunction.z - -275) < 1.5);
-  assert.equal(castleJunction.isIntersection, true);
-  assert.ok(castleJunction.roadIds.includes('north-highland-cross'));
-  assert.ok(castleJunction.roadIds.includes('north-castle-internal-avenue'));
-  assert.ok(castleJunction.neighborIds.length >= 4);
+  // Verify intersection unification at (8, 282) where south-civic-spine meets cross-west & cross-east
+  const spineJunction = getNearestPoint(8, 282);
+  assert.ok(Math.hypot(spineJunction.x - 8, spineJunction.z - 282) < 1.5);
+  assert.equal(spineJunction.isIntersection, true);
+  assert.ok(spineJunction.roadIds.includes('south-civic-spine'));
+  assert.ok(spineJunction.roadIds.includes('south-mid-cross-west'));
+  assert.ok(spineJunction.roadIds.includes('south-mid-cross-east'));
+  assert.ok(spineJunction.neighborIds.length >= 4);
 });
 
-test('getNearestPoint, findShortestPointPath (fewest points), and getRoadPoints work end-to-end across bridges', () => {
-  // 1. getNearestPoint
-  const nearNorth = getNearestPoint(22, -305);
+test('getNearestPoint, findShortestPointPath (fewest points), and getRoadPoints work end-to-end from North Highway across Grand Main Bridge', () => {
+  // 1. getNearestPoint on North International Highway
+  const hwMidX = (NORTH_HIGHWAY_START.x + NORTH_HIGHWAY_END.x) * 0.5;
+  const hwMidZ = (NORTH_HIGHWAY_START.z + NORTH_HIGHWAY_END.z) * 0.5;
+  const nearNorth = getNearestPoint(hwMidX, hwMidZ);
   assert.ok(nearNorth);
-  assert.ok(Math.hypot(nearNorth.x - 22, nearNorth.z - -305) < 15);
+  assert.ok(nearNorth.roadIds.includes('north-international-highway'));
 
-  const nearSouth = getNearestPoint(52, 348);
+  const nearSouth = getNearestPoint(24, 385);
   assert.ok(nearSouth);
-  assert.ok(Math.hypot(nearSouth.x - 52, nearSouth.z - 348) < 15);
+  assert.ok(Math.hypot(nearSouth.x - 24, nearSouth.z - 385) < 25);
 
-  // 2. findShortestPointPath across river bridge (North -> South)
+  // 2. findShortestPointPath across river bridge (North Highway -> South Civic Hub)
   const route = findShortestPointPath(nearNorth.id, nearSouth.id);
-  assert.ok(route.length > 10, 'Expected valid North -> South route over bridge');
+  assert.ok(route.length > 10, 'Expected valid North Highway -> South route over bridge');
   assert.equal(route[0].id, nearNorth.id);
   assert.equal(route[route.length - 1].id, nearSouth.id);
 
@@ -161,11 +170,11 @@ test('getNearestPoint, findShortestPointPath (fewest points), and getRoadPoints 
     );
   }
 
-  // Route must cross the central bridge
+  // Route must cross the single central Grand Main Bridge
   assert.equal(
     route.some((p) => p.roadIds.includes('bridge-center')),
     true,
-    'North-center to South-center route should traverse bridge-center'
+    'North Highway to South River City route should traverse bridge-center'
   );
 
   // 3. Unknown road / IDs return empty array safely

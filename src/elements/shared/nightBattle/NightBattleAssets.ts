@@ -469,7 +469,6 @@ function createChildElementContext(
     placement: {
       slotId: parentCtx?.placement.slotId ?? 'night-battle-stage',
       region: faction === 'south' ? 'south' : 'north',
-      neighborhood: parentCtx?.placement.neighborhood ?? 'north-castle',
       position: { x: 0, y: 0, z: 0 },
       rotationY: 0,
       footprint: { width: 4.5, depth: 8.5 },

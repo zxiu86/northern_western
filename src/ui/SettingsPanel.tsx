@@ -81,7 +81,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
           <div>
             <div className="text-sm text-slate-100">Show Protected Bridge Exclusion Zones</div>
             <div className="text-xs text-slate-400">
-              Highlights the 3 non-buildable Core-owned bridge corridors
+              Highlights the non-buildable Core-owned Grand Main Bridge corridor
             </div>
           </div>
           <input

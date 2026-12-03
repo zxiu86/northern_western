@@ -72,7 +72,7 @@ const _yAxis = new THREE.Vector3(0, 1, 0);
 export function computeSunPositionFromAngles(
   azimuthDeg: number,
   elevationDeg: number,
-  distance = 1255
+  distance = 1520
 ): { x: number; y: number; z: number } {
   const az = THREE.MathUtils.degToRad(azimuthDeg);
   const el = THREE.MathUtils.degToRad(elevationDeg);
@@ -86,8 +86,8 @@ export function computeSunPositionFromAngles(
 
 /**
  * Procedural outdoor sky-dome IBL environment map using PMREMGenerator.
- * Replaces indoor studio RoomEnvironment softboxes so river water & rooftops
- * never show artificial circular studio spotlight reflections.
+ * Uses a broad, smooth sky gradient without tight spotlight blobs so water & terrain
+ * reflect an even natural sky hemisphere.
  */
 export function createOutdoorSkyEnvironment(
   renderer: THREE.WebGLRenderer,
@@ -100,7 +100,7 @@ export function createOutdoorSkyEnvironment(
   if (ctx) {
     _colorA.set(envCfg.skyTopColor).lerp(_colorB.set(envCfg.skyHorizonColor), 0.55);
     const midSkyHex = `#${_colorA.getHexString()}`;
-    _colorA.set(envCfg.skyGroundBounceColor).lerp(_colorB.set('#0f1a10'), 0.45);
+    _colorA.set(envCfg.skyGroundBounceColor).lerp(_colorB.set('#142015'), 0.4);
     const nadirHex = `#${_colorA.getHexString()}`;
 
     const grad = ctx.createLinearGradient(0, 0, 0, height);
@@ -113,18 +113,18 @@ export function createOutdoorSkyEnvironment(
     ctx.fillRect(0, 0, width, height);
 
     if (envCfg.sunGlowStrength > 0.005) {
-      const peakAlpha = Math.min(0.85, envCfg.sunGlowStrength);
-      const midAlpha = Math.min(0.4, envCfg.sunGlowStrength * 0.36);
+      const peakAlpha = Math.min(0.45, envCfg.sunGlowStrength * 0.72);
+      const midAlpha = Math.min(0.22, envCfg.sunGlowStrength * 0.3);
       const sunGlow = ctx.createRadialGradient(
         width * 0.72,
-        height * 0.22,
-        16,
+        height * 0.24,
+        24,
         width * 0.72,
-        height * 0.22,
-        165
+        height * 0.24,
+        250
       );
-      sunGlow.addColorStop(0, `rgba(255, 248, 228, ${peakAlpha.toFixed(3)})`);
-      sunGlow.addColorStop(0.55, `rgba(255, 242, 214, ${midAlpha.toFixed(3)})`);
+      sunGlow.addColorStop(0, `rgba(255, 248, 232, ${peakAlpha.toFixed(3)})`);
+      sunGlow.addColorStop(0.6, `rgba(255, 243, 220, ${midAlpha.toFixed(3)})`);
       sunGlow.addColorStop(1, 'rgba(255, 242, 214, 0)');
       ctx.fillStyle = sunGlow;
       ctx.fillRect(0, 0, width, height);
@@ -204,8 +204,12 @@ export class WorldScene {
   private frustumShadowDirty = false;
   private shadowFrameCounter = 0;
   private lastShadowSize = 2048;
-  private lastShadowRange = 980;
+  private lastShadowRange = 1350;
   private lastPixelRatioCap = 2;
+  private lastViewportWidth = 0;
+  private lastViewportHeight = 0;
+  private lastAppliedPixelRatio = 1;
+  private lastRenderDurationMs = 16.7;
 
   private frameId = 0;
   private disposed = false;
@@ -295,8 +299,11 @@ export class WorldScene {
       this.deviceProfile.isMobile ? 24 : 20
     );
 
-    this.renderer.setSize(width, height);
     this.renderer.setPixelRatio(initRatio);
+    this.renderer.setSize(width, height);
+    this.lastViewportWidth = width;
+    this.lastViewportHeight = height;
+    this.lastAppliedPixelRatio = initRatio;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = this.activeConfig.rendering.toneMappingExposure;
@@ -364,8 +371,8 @@ export class WorldScene {
     );
     this.lastShadowSize = initShadowSize;
     this.sunLight.shadow.mapSize.set(initShadowSize, initShadowSize);
-    this.sunLight.shadow.camera.near = 60;
-    this.sunLight.shadow.camera.far = 2800;
+    this.sunLight.shadow.camera.near = 40;
+    this.sunLight.shadow.camera.far = 3600;
     const d = this.activeConfig.lighting.shadowRange;
     this.lastShadowRange = d;
     this.sunLight.shadow.camera.left = -d;
@@ -537,7 +544,7 @@ export class WorldScene {
     const sunPos = computeSunPositionFromAngles(
       clean.lighting.sunAzimuthDeg,
       clean.lighting.sunElevationDeg,
-      1255
+      1520
     );
     this.sunLight.position.set(sunPos.x, sunPos.y, sunPos.z);
 
@@ -550,8 +557,8 @@ export class WorldScene {
     this.fillLight.intensity = clean.lighting.fillIntensity * g * (1 + Math.abs(bal) * 0.25);
     this.fillLight.position.set(
       -sunPos.x * 0.72,
-      Math.max(280, sunPos.y * 0.45),
-      -sunPos.z * 0.72 + bal * 520
+      Math.max(340, sunPos.y * 0.55),
+      -sunPos.z * 0.72 + bal * 420
     );
 
     // 2. Shadows (safely guarded for Software WebGL, Mobile caps & GPU maxTextureSize)
@@ -643,8 +650,11 @@ export class WorldScene {
             this.deviceProfile.minLivePixelRatio,
             Math.max(this.deviceProfile.minLivePixelRatio, Math.min(nativeDpr, effectiveCap))
           );
-      this.renderer.setPixelRatio(nextRatio);
-      this.handleResize();
+      if (Math.abs(this.lastAppliedPixelRatio - nextRatio) > 0.01) {
+        this.lastAppliedPixelRatio = nextRatio;
+        this.renderer.setPixelRatio(nextRatio);
+        this.handleResize();
+      }
     }
   }
 
@@ -1259,23 +1269,31 @@ export class WorldScene {
 
       this.emitAnimationFrameSync();
 
-      const renderDurationMs = this.renderScene();
-
-      // Adaptive Dynamic Resolution Scaling on hardware GPUs (especially Android/mobile)
+      // Adaptive Dynamic Resolution Scaling MUST run BEFORE renderScene() so setSize/setPixelRatio
+      // never clears the freshly rendered WebGL backbuffer after drawing (prevents blackout flicker).
       const isCameraMotion =
         this.userInteracting ||
         this.cameraController.isTransitioning() ||
         Boolean(this.cameraController.getActiveCinematicOwner()) ||
         now - this.lastUserInteractionMs < 850;
       if (!this.isSoftwareGl && !this.offlineRenderBusy) {
-        const adjustedScale = this.drsGovernor.recordFrame(renderDurationMs, now, isCameraMotion);
-        if (adjustedScale !== null && Math.abs(this.renderer.getPixelRatio() - adjustedScale) > 0.02) {
+        const adjustedScale = this.drsGovernor.recordFrame(
+          this.lastRenderDurationMs,
+          now,
+          isCameraMotion
+        );
+        if (adjustedScale !== null && Math.abs(this.lastAppliedPixelRatio - adjustedScale) > 0.02) {
+          this.lastAppliedPixelRatio = adjustedScale;
           this.renderer.setPixelRatio(adjustedScale);
           const cw = Math.max(this.mountContainer.clientWidth, 160);
           const ch = Math.max(this.mountContainer.clientHeight, 160);
+          this.lastViewportWidth = cw;
+          this.lastViewportHeight = ch;
           this.renderer.setSize(cw, ch, false);
         }
       }
+
+      this.lastRenderDurationMs = this.renderScene();
 
       this.fpsFrames += 1;
       this.fpsTimer += rawDelta;
@@ -1340,12 +1358,24 @@ export class WorldScene {
   private handleResize = (): void => {
     const w = Math.max(this.mountContainer.clientWidth, 160);
     const h = Math.max(this.mountContainer.clientHeight, 160);
+    const curRatio = this.renderer.getPixelRatio();
+    const sizeChanged =
+      w !== this.lastViewportWidth ||
+      h !== this.lastViewportHeight ||
+      Math.abs(curRatio - this.lastAppliedPixelRatio) > 0.001;
+
+    if (!sizeChanged) return;
+
+    this.lastViewportWidth = w;
+    this.lastViewportHeight = h;
+    this.lastAppliedPixelRatio = curRatio;
+
     const nextAspect = w / h;
     if (Math.abs(this.camera.aspect - nextAspect) > 1e-4) {
       this.camera.aspect = nextAspect;
       this.camera.updateProjectionMatrix();
     }
-    this.renderer.setSize(w, h);
+    this.renderer.setSize(w, h, false);
     if (this.livePlayer.active && this.livePlayer.targetId) {
       this.userCameraDirty = true;
     }

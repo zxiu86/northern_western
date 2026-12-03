@@ -45,7 +45,7 @@ test('Assist auto-discovers all TS and JS elements from src/elements/ and bootst
   const discovery = processDiscoveredModules(diskModules);
   const receipts = Assist.bootstrapWorld(diskModules);
 
-  assert.ok(receipts.length >= 21);
+  assert.ok(receipts.length >= 5);
   assert.equal(
     receipts.every((r) => r.accepted && r.stageReached === 'ACTIVE'),
     true
@@ -73,7 +73,7 @@ test('Assist auto-discovers all TS and JS elements from src/elements/ and bootst
 
   const activeElements = WorldAPI.listElements();
   const countAfterBootstrap = activeElements.length;
-  assert.ok(countAfterBootstrap >= 21);
+  assert.ok(countAfterBootstrap >= 5);
   assert.equal(
     activeElements.some((e) => disabledTypes.includes(e.type) || e.type === 'courtyard-fountain' || e.type === 'lantern-pavilion'),
     false
@@ -96,7 +96,6 @@ test('ElementDiscovery supports minimal JS/TS direct-build modules, isolates inv
         type: 'js-banner',
         name: 'Simple JS Banner',
         region: 'south',
-        neighborhood: 'south-artists',
         build() {
           const g = new THREE.Group();
           g.add(new THREE.Mesh(fakeGeo, fakeMat));
@@ -109,8 +108,7 @@ test('ElementDiscovery supports minimal JS/TS direct-build modules, isolates inv
         id: 'simple-ts-clock-01',
         type: 'ts-clock',
         name: 'Simple TS Clock',
-        region: 'north',
-        neighborhood: 'north-school',
+        region: 'south',
         build() {
           return new THREE.Group();
         },
@@ -127,8 +125,7 @@ test('ElementDiscovery supports minimal JS/TS direct-build modules, isolates inv
         id: 'dup-banner-02',
         type: 'js-banner', // collides with SimpleJsBanner.js
         name: 'Duplicate Type',
-        region: 'north',
-        neighborhood: 'north-castle',
+        region: 'south',
         build() {
           return new THREE.Group();
         },
@@ -141,8 +138,7 @@ test('ElementDiscovery supports minimal JS/TS direct-build modules, isolates inv
           {
             id: 'simple-ts-clock-01', // collides with SimpleTsClock.ts
             name: 'Colliding Instance',
-            region: 'north',
-            neighborhood: 'north-quiet',
+            region: 'south',
           },
         ],
         build() {
@@ -176,8 +172,7 @@ test('Assist manages submit, disable, enable, replace, remove, and bridge reject
     id: 'assist-test-cafe-99',
     type: 'cafe',
     name: 'Test Terrace Cafe',
-    region: 'north',
-    neighborhood: 'north-castle',
+    region: 'south',
   });
   assert.equal(customReceipt.accepted, true);
   assert.equal(Assist.getElementState('assist-test-cafe-99'), 'ACTIVE');
@@ -195,8 +190,7 @@ test('Assist manages submit, disable, enable, replace, remove, and bridge reject
   const replaced = Assist.replaceElement('assist-test-cafe-99', {
     type: 'shop',
     name: 'Replaced Market Stall',
-    region: 'north',
-    neighborhood: 'north-castle',
+    region: 'south',
   });
   assert.equal(replaced.accepted, true);
   assert.equal(WorldAPI.getElementStatus('assist-test-cafe-99').data?.name, 'Replaced Market Stall');
@@ -206,6 +200,12 @@ test('Assist manages submit, disable, enable, replace, remove, and bridge reject
   assert.equal(bridgeReject.accepted, false);
   assert.equal(bridgeReject.stageReached, 'REJECTED');
   assert.match(bridgeReject.error?.reason ?? '', /Protected infrastructure violation/i);
+
+  // North Reserve rejection
+  const northReject = Assist.testRegionRejection();
+  assert.equal(northReject.accepted, false);
+  assert.equal(northReject.stageReached, 'REJECTED');
+  assert.match(northReject.error?.reason ?? '', /North Reserve protection/i);
 
   // Remove via Assist
   assert.equal(Assist.removeElement('assist-test-cafe-99'), true);
@@ -243,25 +243,24 @@ test('ElementResourceTracker skips shared resources and runs timer/cleanup callb
   assert.equal(customCleanupCalled, true);
 });
 
-test('All 3 bridges and 6 bridge military checkpoints are independently discovered, grounded, and removable', () => {
+test('Grand Main Bridge and its South military checkpoint are independently discovered, grounded, and removable', () => {
   const elements = WorldAPI.listElements();
 
-  // 1. All 3 bridges exist as independent managed elements
+  // 1. Only Grand Main Bridge exists as independent managed element (secondary bridges removed)
   const bridges = elements.filter((e) => e.id.startsWith('bridge-'));
-  assert.equal(bridges.length, 3);
+  assert.equal(bridges.length, 1);
   assert.ok(bridges.some((b) => b.type === 'main-central-bridge' && b.placement.slotId === 'bridge-center'));
-  assert.ok(bridges.some((b) => b.type === 'west-secondary-bridge' && b.placement.slotId === 'bridge-west'));
-  assert.ok(bridges.some((b) => b.type === 'east-secondary-bridge' && b.placement.slotId === 'bridge-east'));
 
-  // 2. All 6 bridge approaches have grounded post, armored vehicle, and 2 non-overlapping soldiers
+  // 2. South-side bridge checkpoint has grounded post, armored vehicle, and 2 non-overlapping soldiers (0 on North)
   const posts = elements.filter((e) => e.type === 'checkpoint-post');
   const vehicles = elements.filter((e) => e.type === 'armored-vehicle');
   const soldiers = elements.filter((e) => e.type === 'guard-soldier');
-  assert.equal(posts.length, 6);
-  assert.equal(vehicles.length, 6);
-  assert.equal(soldiers.length, 12);
+  assert.equal(posts.length, 1);
+  assert.equal(vehicles.length, 1);
+  assert.equal(soldiers.length, 2);
 
   const cpElements = [...posts, ...vehicles, ...soldiers];
+  assert.ok(cpElements.every((el) => el.region === 'south' && el.placement.position.z > 0));
   for (let i = 0; i < cpElements.length; i++) {
     for (let j = i + 1; j < cpElements.length; j++) {
       const a = cpElements[i].placement.position;
@@ -271,22 +270,20 @@ test('All 3 bridges and 6 bridge military checkpoints are independently discover
     }
   }
 
-  // 3. Removing one bridge independently leaves Core and the other 2 bridges active
-  assert.equal(Assist.removeElement('bridge-west-secondary'), true);
-  assert.equal(WorldAPI.getElementStatus('bridge-west-secondary').ok, false);
-  assert.equal(WorldAPI.getElementStatus('bridge-main-central').ok, true);
-  assert.equal(WorldAPI.getElementStatus('bridge-east-secondary').ok, true);
+  // 3. Removing Grand Main Bridge independently leaves checkpoints active
+  assert.equal(Assist.removeElement('bridge-main-central'), true);
+  assert.equal(WorldAPI.getElementStatus('bridge-main-central').ok, false);
+  assert.equal(WorldAPI.getElementStatus(posts[0].id).ok, true);
 
-  // 4. Re-submitting the removed bridge restores it cleanly to bridge-west
+  // 4. Re-submitting Grand Main Bridge restores it cleanly to bridge-center
   const restored = Assist.submitElement({
-    id: 'bridge-west-secondary',
-    type: 'west-secondary-bridge',
-    name: 'West Harbor Steel-Arch Bridge',
+    id: 'bridge-main-central',
+    type: 'main-central-bridge',
+    name: 'Grand River Crossing Bridge',
     region: 'south',
-    neighborhood: 'south-port',
     role: 'bridge',
-    infrastructureSlot: 'bridge-west',
+    infrastructureSlot: 'bridge-center',
   });
   assert.equal(restored.accepted, true);
-  assert.equal(restored.placement?.slotId, 'bridge-west');
+  assert.equal(restored.placement?.slotId, 'bridge-center');
 });

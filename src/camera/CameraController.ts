@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { CameraPose, NeighborhoodId, RegionId, WorldPosition } from '../api/APIContract';
-import { NEIGHBORHOODS, REGIONS } from '../data/worldConfig';
+import { CameraPose, RegionId, WorldPosition } from '../api/APIContract';
+import { REGIONS } from '../data/worldConfig';
 
 const _desiredPos = new THREE.Vector3();
 const _desiredTarget = new THREE.Vector3();
@@ -11,8 +11,8 @@ export type CinematicStateListener = (active: boolean, ownerId: string | null) =
 export class CameraController {
   public readonly controls: OrbitControls;
   private transitionActive = false;
-  private readonly defaultPosition = new THREE.Vector3(0, 390, 580);
-  private readonly defaultTarget = new THREE.Vector3(0, 0, 10);
+  private readonly defaultPosition = new THREE.Vector3(0, 310, 560);
+  private readonly defaultTarget = new THREE.Vector3(10, 2, 165);
   private readonly defaultFov = 46;
 
   private cinematicOwnerId: string | null = null;
@@ -185,16 +185,6 @@ export class CameraController {
     if (!def) return;
     _desiredPos.set(def.cameraPosition.x, def.cameraPosition.y, def.cameraPosition.z);
     _desiredTarget.set(def.cameraFocus.x, def.cameraFocus.y, def.cameraFocus.z);
-    this.flyTo(_desiredPos, _desiredTarget);
-  }
-
-  public focusNeighborhood(neighborhoodId: NeighborhoodId): void {
-    const def = NEIGHBORHOODS.find((n) => n.id === neighborhoodId);
-    if (!def) return;
-    const cx = (def.bounds.minX + def.bounds.maxX) / 2;
-    const cz = (def.bounds.minZ + def.bounds.maxZ) / 2;
-    _desiredPos.set(def.cameraPosition.x, def.cameraPosition.y, def.cameraPosition.z);
-    _desiredTarget.set(cx, def.elevation + 2, cz);
     this.flyTo(_desiredPos, _desiredTarget);
   }
 

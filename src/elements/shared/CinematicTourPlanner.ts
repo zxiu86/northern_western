@@ -1,7 +1,9 @@
 import { ElementSummary, WorldPosition } from '../../api/APIContract';
 import {
   BRIDGE_ZONES,
-  NEIGHBORHOODS,
+  MAIN_BRIDGE,
+  NORTH_HIGHWAY_END,
+  NORTH_HIGHWAY_START,
   ROAD_POLYLINES,
   WORLD_DIMENSIONS,
   getRiverCenterZ,
@@ -44,11 +46,11 @@ export interface ElementObstacle {
 
 export const TOUR_STAGES: TourStageSpec[] = [
   { id: 'opening-aerial', label: 'Aerial City Reveal', normalizedEnd: 0.12, fov: 47, speedMultiplier: 1.05 },
-  { id: 'woodlands', label: 'Northwest Woodlands', normalizedEnd: 0.24, fov: 45, speedMultiplier: 0.95 },
+  { id: 'north-highway', label: 'North Reserve & Highway', normalizedEnd: 0.24, fov: 45, speedMultiplier: 0.96 },
   { id: 'river-follow', label: 'Winding River Corridor', normalizedEnd: 0.37, fov: 44, speedMultiplier: 0.92 },
   { id: 'main-bridge', label: 'Grand Main Bridge Orbit', normalizedEnd: 0.52, fov: 42, speedMultiplier: 0.78 },
-  { id: 'urban-districts', label: 'Districts & Landmarks', normalizedEnd: 0.67, fov: 41, speedMultiplier: 0.82 },
-  { id: 'secondary-bridges', label: 'East & West Crossings', normalizedEnd: 0.8, fov: 44, speedMultiplier: 1.0 },
+  { id: 'south-city-landmarks', label: 'South River City Core', normalizedEnd: 0.67, fov: 41, speedMultiplier: 0.84 },
+  { id: 'south-crescent', label: 'Outer Southern Crescent', normalizedEnd: 0.8, fov: 44, speedMultiplier: 0.96 },
   { id: 'boulevard-pass', label: 'South Corniche Boulevard', normalizedEnd: 0.91, fov: 43, speedMultiplier: 0.9 },
   { id: 'finale-pullback', label: 'Twin-Bank Horizon Finale', normalizedEnd: 1.0, fov: 47, speedMultiplier: 0.95 },
 ];
@@ -110,27 +112,35 @@ function evalClosedCatmullRomVec3(
   out.z = catmullRomCentripetalScalar(p0.z, p1.z, p2.z, p3.z, t0, t1, t2, t3, t);
 }
 
-function pickDistrictLandmark(
+function pickSouthLandmark(
   elements: ElementSummary[],
-  neighborhoodId: string,
-  preferredTypes: string[]
+  preferredTypes: string[],
+  preferQuadrant?: 'west' | 'center' | 'east'
 ): WorldPosition | null {
-  const inDistrict = elements.filter(
+  const southUrban = elements.filter(
     (e) =>
       e.active &&
-      e.neighborhood === neighborhoodId &&
+      e.region === 'south' &&
       !e.interaction?.isCameraDirector &&
-      e.type !== 'main-central-bridge' &&
-      e.type !== 'west-secondary-bridge' &&
-      e.type !== 'east-secondary-bridge'
+      e.type !== 'main-central-bridge'
   );
-  if (inDistrict.length === 0) return null;
+  if (southUrban.length === 0) return null;
 
+  const scoped =
+    preferQuadrant === 'west'
+      ? southUrban.filter((e) => e.placement.position.x < -120)
+      : preferQuadrant === 'east'
+        ? southUrban.filter((e) => e.placement.position.x > 120)
+        : preferQuadrant === 'center'
+          ? southUrban.filter((e) => Math.abs(e.placement.position.x) <= 180)
+          : southUrban;
+
+  const pool = scoped.length > 0 ? scoped : southUrban;
   for (const t of preferredTypes) {
-    const hit = inDistrict.find((e) => e.type === t);
+    const hit = pool.find((e) => e.type === t);
     if (hit) return { ...hit.placement.position };
   }
-  return { ...inDistrict[0].placement.position };
+  return { ...pool[0].placement.position };
 }
 
 function buildObstacleList(elements: ElementSummary[]): ElementObstacle[] {
@@ -138,12 +148,9 @@ function buildObstacleList(elements: ElementSummary[]): ElementObstacle[] {
   for (const el of elements) {
     if (!el.active || el.interaction?.isCameraDirector) continue;
     const isMainBridge = el.type === 'main-central-bridge';
-    const isBridge =
-      isMainBridge || el.type === 'west-secondary-bridge' || el.type === 'east-secondary-bridge';
-    if (isBridge) {
-      // Main bridge pylons rise ~28m above bank
+    if (isMainBridge) {
       const mainSpec = BRIDGE_ZONES.find((b) => b.id === 'bridge-center');
-      if (isMainBridge && mainSpec) {
+      if (mainSpec) {
         for (const sign of [-1, 1]) {
           const offset = mainSpec.deckLength * 0.22 * sign;
           obstacles.push({
@@ -158,7 +165,10 @@ function buildObstacleList(elements: ElementSummary[]): ElementObstacle[] {
       continue;
     }
 
-    const r = Math.max(4.5, Math.hypot(el.placement.footprint.width, el.placement.footprint.depth) * 0.65);
+    const r = Math.max(
+      4.5,
+      Math.hypot(el.placement.footprint.width, el.placement.footprint.depth) * 0.65
+    );
     obstacles.push({
       x: el.placement.position.x,
       y: el.placement.position.y,
@@ -264,95 +274,95 @@ export class CinematicTourSpline {
   }
 
   private buildWaypoints(elements: ElementSummary[]): TourWaypoint[] {
-    const westBridge = BRIDGE_ZONES.find((b) => b.id === 'bridge-west')!;
-    const mainBridge = BRIDGE_ZONES.find((b) => b.id === 'bridge-center')!;
-    const eastBridge = BRIDGE_ZONES.find((b) => b.id === 'bridge-east')!;
+    const mainBridge = MAIN_BRIDGE;
+    const rzWest = getRiverCenterZ(-410);
+    const rzMid = getRiverCenterZ(-165);
+    const rzMain = mainBridge.centerZ;
 
-    const northQuiet = NEIGHBORHOODS.find((n) => n.id === 'north-quiet')!;
-    const northMarket = NEIGHBORHOODS.find((n) => n.id === 'north-market')!;
-    const southCafes = NEIGHBORHOODS.find((n) => n.id === 'south-cafes')!;
-    const southPalms = NEIGHBORHOODS.find((n) => n.id === 'south-palms')!;
-
-    const marketSpot = pickDistrictLandmark(elements, 'north-market', ['cafe', 'shop']) ?? {
-      x: 175,
-      y: northMarket.elevation,
-      z: -210,
+    const westHubSpot = pickSouthLandmark(elements, ['house', 'modern-villa', 'cafe'], 'west') ?? {
+      x: -440,
+      y: getTerrainGroundHeight(-440, 235),
+      z: 235,
     };
-    const cafesSpot = pickDistrictLandmark(elements, 'south-cafes', ['cafe', 'shop']) ?? {
-      x: 520,
-      y: southCafes.elevation,
-      z: 270,
+    const centralCivicSpot = pickSouthLandmark(
+      elements,
+      ['cafe', 'shop', 'modern-villa', 'house'],
+      'center'
+    ) ?? {
+      x: 24,
+      y: getTerrainGroundHeight(24, 385),
+      z: 385,
     };
-    const palmsSpot = pickDistrictLandmark(elements, 'south-palms', [
-      'tree',
-      'house',
-    ]) ?? {
-      x: -165,
-      y: southPalms.elevation,
-      z: 245,
+    const eastGardenSpot = pickSouthLandmark(elements, ['house', 'cafe', 'tree'], 'east') ?? {
+      x: 475,
+      y: getTerrainGroundHeight(475, 265),
+      z: 265,
     };
 
     const corniche = ROAD_POLYLINES.find((r) => r.id === 'south-corniche-boulevard');
-    const cPt1 = corniche?.points[2] ?? { x: -460, z: 165 };
-    const cPt2 = corniche?.points[4] ?? { x: 25, z: 175 };
-    const cPt3 = corniche?.points[6] ?? { x: 475, z: 205 };
+    const cPtWest = corniche?.points[2] ?? { x: -475, z: 92 };
+    const cPtMid = corniche?.points[Math.floor((corniche?.points.length ?? 6) / 2)] ?? {
+      x: -20,
+      z: 175,
+    };
+    const cPtEast = corniche?.points[Math.max(0, (corniche?.points.length ?? 8) - 3)] ?? {
+      x: 505,
+      z: 138,
+    };
 
-    const rzWest = getRiverCenterZ(-390);
-    const rzMid = getRiverCenterZ(-165);
-    const rzMain = mainBridge.centerZ;
-    const rzEast = eastBridge.centerZ;
-    const rzWestBridge = westBridge.centerZ;
+    const hwMidX = lerp(NORTH_HIGHWAY_START.x, NORTH_HIGHWAY_END.x, 0.42);
+    const hwMidZ = lerp(NORTH_HIGHWAY_START.z, NORTH_HIGHWAY_END.z, 0.42);
 
     return [
-      // Stage 1: Wide Aerial Opening Reveal
+      // Stage 1: Wide Aerial Opening Reveal over South City, Bridge & North Expressway
       {
         stageId: 'opening-aerial',
-        position: { x: -240, y: 205, z: 420 },
-        target: { x: 0, y: 6, z: 25 },
+        position: { x: -230, y: 205, z: 430 },
+        target: { x: 10, y: 6, z: 45 },
         fov: 47,
         speedMultiplier: 1.05,
       },
       {
         stageId: 'opening-aerial',
-        position: { x: -410, y: 128, z: 215 },
-        target: { x: -290, y: 5, z: -90 },
+        position: { x: -340, y: 140, z: 120 },
+        target: { x: hwMidX, y: 4, z: hwMidZ },
         fov: 46,
         speedMultiplier: 1.0,
       },
 
-      // Stage 2: Northwest Green Woodlands & Quiet Gardens
+      // Stage 2: Open Green North Reserve & Long Straight International Highway
       {
-        stageId: 'woodlands',
-        position: { x: -515, y: 62, z: -155 },
-        target: { x: -575, y: northQuiet.elevation + 3, z: -315 },
+        stageId: 'north-highway',
+        position: { x: hwMidX - 110, y: 78, z: hwMidZ + 60 },
+        target: { x: NORTH_HIGHWAY_END.x * 0.72, y: 2, z: NORTH_HIGHWAY_END.z * 0.72 },
         fov: 45,
-        speedMultiplier: 0.95,
+        speedMultiplier: 0.96,
       },
       {
-        stageId: 'woodlands',
-        position: { x: -620, y: 46, z: -330 },
-        target: { x: -495, y: northQuiet.elevation + 2, z: -210 },
-        fov: 45,
-        speedMultiplier: 0.92,
+        stageId: 'north-highway',
+        position: { x: hwMidX + 85, y: 54, z: -220 },
+        target: { x: NORTH_HIGHWAY_START.x, y: 4, z: NORTH_HIGHWAY_START.z - 60 },
+        fov: 44,
+        speedMultiplier: 0.94,
       },
 
       // Stage 3: Winding River Low Follow-Cam
       {
         stageId: 'river-follow',
-        position: { x: -390, y: 19, z: rzWest + 14 },
-        target: { x: -230, y: 2.5, z: getRiverCenterZ(-230) },
+        position: { x: -410, y: 20, z: rzWest + 14 },
+        target: { x: -210, y: 2.5, z: getRiverCenterZ(-210) },
         fov: 44,
         speedMultiplier: 0.92,
       },
       {
         stageId: 'river-follow',
-        position: { x: -165, y: 16, z: rzMid + 10 },
+        position: { x: -165, y: 17, z: rzMid + 10 },
         target: { x: mainBridge.centerX, y: 9, z: rzMain },
         fov: 43,
         speedMultiplier: 0.88,
       },
 
-      // Stage 4: Grand Main Central Bridge Hero Orbit (stays outside 28m pylons)
+      // Stage 4: Grand Main Central Bridge & South Border Checkpoint Hero Orbit
       {
         stageId: 'main-bridge',
         position: { x: mainBridge.centerX - 66, y: 34, z: rzMain + 56 },
@@ -369,79 +379,72 @@ export class CinematicTourSpline {
       },
       {
         stageId: 'main-bridge',
-        position: { x: mainBridge.centerX + 74, y: 38, z: rzMain - 58 },
-        target: { x: mainBridge.centerX, y: 9, z: rzMain },
+        position: { x: mainBridge.centerX + 74, y: 38, z: rzMain + 52 },
+        target: { x: mainBridge.southEnd.x, y: 6, z: mainBridge.southEnd.z + 18 },
         fov: 42,
         speedMultiplier: 0.8,
       },
 
-      // Stage 5: Urban Districts & Real Active Landmarks
+      // Stage 5: South River City Civic Core & Waterfront Blocks
       {
-        stageId: 'urban-districts',
-        position: { x: marketSpot.x - 28, y: 26, z: marketSpot.z + 44 },
-        target: { x: marketSpot.x, y: marketSpot.y + 2.5, z: marketSpot.z },
+        stageId: 'south-city-landmarks',
+        position: { x: centralCivicSpot.x + 58, y: 34, z: centralCivicSpot.z + 55 },
+        target: { x: centralCivicSpot.x, y: centralCivicSpot.y + 3, z: centralCivicSpot.z },
         fov: 41,
-        speedMultiplier: 0.82,
+        speedMultiplier: 0.84,
       },
       {
-        stageId: 'urban-districts',
-        position: { x: cafesSpot.x - 42, y: 28, z: cafesSpot.z + 46 },
-        target: { x: cafesSpot.x, y: cafesSpot.y + 2.2, z: cafesSpot.z },
+        stageId: 'south-city-landmarks',
+        position: { x: eastGardenSpot.x - 42, y: 30, z: eastGardenSpot.z + 58 },
+        target: { x: eastGardenSpot.x, y: eastGardenSpot.y + 2.5, z: eastGardenSpot.z },
         fov: 41,
-        speedMultiplier: 0.82,
+        speedMultiplier: 0.84,
       },
 
-      // Stage 6: Contrasting Secondary Bridges (East high diagonal -> West harbor arch)
+      // Stage 6: Outer Southern Crescent Sweep & West Harbor Hub
       {
-        stageId: 'secondary-bridges',
-        position: { x: eastBridge.centerX + 72, y: 48, z: rzEast - 62 },
-        target: { x: eastBridge.centerX, y: 3, z: rzEast },
+        stageId: 'south-crescent',
+        position: { x: 260, y: 44, z: 545 },
+        target: { x: 16, y: 3, z: 465 },
         fov: 44,
-        speedMultiplier: 0.98,
+        speedMultiplier: 0.96,
       },
       {
-        stageId: 'secondary-bridges',
-        position: { x: palmsSpot.x + 36, y: 25, z: palmsSpot.z + 48 },
-        target: { x: palmsSpot.x, y: palmsSpot.y + 2, z: palmsSpot.z },
-        fov: 42,
-        speedMultiplier: 0.88,
-      },
-      {
-        stageId: 'secondary-bridges',
-        position: { x: westBridge.centerX + 58, y: 22, z: rzWestBridge + 64 },
-        target: { x: westBridge.centerX, y: 6, z: rzWestBridge },
+        stageId: 'south-crescent',
+        position: { x: westHubSpot.x - 40, y: 34, z: westHubSpot.z + 95 },
+        target: { x: westHubSpot.x, y: westHubSpot.y + 2.5, z: westHubSpot.z },
         fov: 43,
         speedMultiplier: 0.9,
       },
 
-      // Stage 7: Street-Level Clear Boulevard Pass (along Corniche arterial)
+      // Stage 7: Smooth Pass Along Redesigned South Corniche Boulevard
       {
         stageId: 'boulevard-pass',
-        position: { x: cPt1.x + 65, y: 12.5, z: cPt1.z + 18 },
-        target: { x: cPt2.x, y: 3.8, z: cPt2.z - 25 },
+        position: { x: cPtWest.x + 85, y: 18, z: cPtWest.z + 45 },
+        target: { x: cPtMid.x, y: 4.0, z: cPtMid.z + 20 },
         fov: 43,
         speedMultiplier: 0.9,
       },
       {
         stageId: 'boulevard-pass',
-        position: { x: cPt2.x + 110, y: 13.5, z: cPt2.z + 24 },
-        target: { x: cPt3.x, y: 4.5, z: cPt3.z - 10 },
+        position: { x: cPtMid.x + 95, y: 20, z: cPtMid.z + 40 },
+        target: { x: cPtEast.x, y: 4.5, z: cPtEast.z + 15 },
         fov: 44,
         speedMultiplier: 0.95,
       },
 
-      // Stage 8: Elevated Finale Pull-Back
+      // Stage 8: Elevated Twin-Bank Horizon Finale
       {
         stageId: 'finale-pullback',
-        position: { x: 245, y: 120, z: 390 },
-        target: { x: 15, y: 6, z: 10 },
+        position: { x: 245, y: 128, z: 410 },
+        target: { x: 15, y: 6, z: 25 },
         fov: 46,
         speedMultiplier: 0.96,
       },
       {
         stageId: 'finale-pullback',
-        position: { x: 20, y: 245, z: 540 },
-        target: { x: 0, y: 4, z: 0 },
+        position: { x: 20, y: 245, z: 545 },
+        target: { x: 0, y: 4, z: 10 },
         fov: 47,
         speedMultiplier: 1.0,
       },
@@ -481,7 +484,6 @@ export class CinematicTourSpline {
     );
     totalLen += closingSeg;
 
-    // Resample evenly by arc length into `totalSamples` entries
     const wpCount = waypoints.length;
     let fineCursor = 0;
     for (let i = 0; i < this.totalSamples; i++) {
@@ -502,7 +504,6 @@ export class CinematicTourSpline {
       const tA = fineTarget[fineCursor];
       const tB = fineTarget[(fineCursor + 1) % fineCount];
 
-      // Interpolate metadata smoothly across waypoint span
       const wpPos = ((fineCursor + localAlpha) / fineCount) * wpCount;
       const wi0 = Math.floor(wpPos) % wpCount;
       const wi1 = (wi0 + 1) % wpCount;

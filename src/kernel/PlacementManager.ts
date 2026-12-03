@@ -4,8 +4,8 @@ import {
   CoordinateInspectionResult,
   ElementManifest,
   FootprintSize,
-  NeighborhoodId,
   PlacementAssignment,
+  RegionId,
   SpaceCheckRequest,
   SpaceInspectionReport,
   ValidLocationCandidate,
@@ -19,16 +19,12 @@ export interface PlacementValidationResult {
 }
 
 /**
- * PlacementManager — Slot Resolution, Occupancy & Bridge Protection
+ * PlacementManager — Slot Resolution, Occupancy & Infrastructure Protection
  * ---------------------------------------------------------------------------
- * Resolves exact world coordinates for incoming element manifests using
- * Geography rules, prevents collisions/overlaps, enforces neighborhood
- * capacity, blocks civilian construction on protected bridge/river zones,
- * and supports explicit bridge-crossing & checkpoint infrastructure slots.
- *
- * ARCHITECTURAL INVARIANT:
- * - Zero element-type hardcoding (`cafe`, `tree`, etc.). Footprints and roles
- *   come generically from the manifest.
+ * Resolves exact world coordinates for incoming element manifests across the
+ * South River City territory using Geography rules, prevents collisions and
+ * overlaps, protects the open North Reserve + International Highway from
+ * urban sprawl, and supports bridge-center & South checkpoint infrastructure.
  */
 export class PlacementManager {
   private readonly occupiedSlots = new Map<string, string>(); // slotId -> elementId
@@ -43,14 +39,14 @@ export class PlacementManager {
     const ignoreId = options?.ignoreElementId;
     const role = manifest.role ?? 'urban';
 
-    // Explicit bridge-crossing element resolution (independent removable/replaceable bridge plugins)
+    // Explicit central bridge crossing resolution
     if (role === 'bridge') {
       const slotId = manifest.infrastructureSlot?.trim();
       const bridge = slotId ? this.geography.getBridgeZone(slotId) : undefined;
       if (!bridge) {
         return {
           ok: false,
-          reason: `Bridge element "${manifest.id}" must declare a valid "infrastructureSlot" ("bridge-west", "bridge-center", or "bridge-east").`,
+          reason: `Bridge element "${manifest.id}" must declare a valid "infrastructureSlot" ("bridge-center").`,
         };
       }
       const occupant = this.occupiedSlots.get(bridge.id);
@@ -63,7 +59,6 @@ export class PlacementManager {
       const placement: PlacementAssignment = {
         slotId: bridge.id,
         region: manifest.region,
-        neighborhood: manifest.neighborhood,
         position: {
           x: bridge.centerX,
           y: bridge.deckElevation,
@@ -81,14 +76,14 @@ export class PlacementManager {
       return { ok: true, placement };
     }
 
-    // Explicit bridge-approach military checkpoint element resolution
+    // Explicit South bridge-approach military checkpoint element resolution
     if (role === 'checkpoint') {
       const slotId = manifest.infrastructureSlot?.trim();
       const cp = slotId ? this.geography.getCheckpointSlot(slotId) : undefined;
       if (!cp) {
         return {
           ok: false,
-          reason: `Checkpoint element "${manifest.id}" must declare a valid "infrastructureSlot" checkpoint pad ID.`,
+          reason: `Checkpoint element "${manifest.id}" must declare a valid "infrastructureSlot" South checkpoint pad ID.`,
         };
       }
       const occupant = this.occupiedSlots.get(cp.slotId);
@@ -101,7 +96,6 @@ export class PlacementManager {
       const placement: PlacementAssignment = {
         slotId: cp.slotId,
         region: cp.region,
-        neighborhood: cp.neighborhood,
         position: {
           x: cp.x,
           y: this.geography.getGroundHeightAt(cp.x, cp.z),
@@ -119,8 +113,14 @@ export class PlacementManager {
       return { ok: true, placement };
     }
 
-    // Standard urban element validation:
-    // 1. Explicit bridge zone identifier rejection
+    // Standard urban element validation (South River City only)
+    if (manifest.region !== 'south') {
+      return {
+        ok: false,
+        reason: `North Reserve protection: urban element "${manifest.id}" cannot be built in region "${manifest.region}". Only South River City accepts urban construction.`,
+      };
+    }
+
     if (this.geography.isBridgeIdentifier(manifest.requestedZone)) {
       return {
         ok: false,
@@ -128,7 +128,6 @@ export class PlacementManager {
       };
     }
 
-    // 2. Arbitrary coordinate override rejection if inside river or bridge exclusion zone
     if (manifest.requestedCoordinates) {
       const { x, z } = manifest.requestedCoordinates;
       const bridgeHit = this.geography.isPointInBridgeExclusionZone(x, z, 2.5);
@@ -144,9 +143,14 @@ export class PlacementManager {
           reason: `River channel violation: requested (${x}, ${z}) lies inside the protected waterway.`,
         };
       }
+      if (!this.geography.isPointOnSouthBank(x, z, 4)) {
+        return {
+          ok: false,
+          reason: `North Reserve protection: requested coordinates (${x}, ${z}) lie outside South River City territory.`,
+        };
+      }
     }
 
-    // 3. Footprint validation
     const footprint: FootprintSize = manifest.footprint ?? this.inferGenericFootprint(manifest);
     if (footprint.width <= 0 || footprint.depth <= 0) {
       return {
@@ -155,17 +159,16 @@ export class PlacementManager {
       };
     }
 
-    // 4. If replacing/updating an existing element in the same neighborhood, check if its current slot fits
     if (ignoreId) {
       const current = this.elementToSlot.get(ignoreId);
-      if (current && current.neighborhood === manifest.neighborhood && current.region === manifest.region) {
+      if (current && current.region === manifest.region) {
         const slot = this.geography
-          .getSlotsForNeighborhood(manifest.neighborhood)
+          .getSlotsForRegion(manifest.region)
           .find((s) => s.slotId === current.slotId);
         if (
           slot &&
           !this.overlapsAnyAssigned(slot.x, slot.z, footprint, ignoreId) &&
-          this.geography.isFootprintInsideNeighborhood(manifest.neighborhood, slot.x, slot.z, footprint)
+          this.geography.isFootprintInBuildableTerritory(manifest.region, slot.x, slot.z, footprint)
         ) {
           const updatedPlacement: PlacementAssignment = {
             ...current,
@@ -176,7 +179,6 @@ export class PlacementManager {
       }
     }
 
-    // 4b. Explicit cluster/exact coordinates submitted after Core inspection
     if (
       manifest.requestedCoordinates &&
       (manifest.placementMode === 'cluster' || manifest.placementMode === 'exact')
@@ -204,10 +206,10 @@ export class PlacementManager {
           reason: `Road/infrastructure violation: (${rx}, ${rz}) intersects a road corridor, roundabout, or checkpoint.`,
         };
       }
-      if (!this.geography.isFootprintInsideNeighborhood(manifest.neighborhood, rx, rz, footprint)) {
+      if (!this.geography.isFootprintInBuildableTerritory(manifest.region, rx, rz, footprint)) {
         return {
           ok: false,
-          reason: `Footprint ${footprint.width}x${footprint.depth} at (${rx}, ${rz}) extends outside neighborhood "${manifest.neighborhood}".`,
+          reason: `Footprint ${footprint.width}x${footprint.depth} at (${rx}, ${rz}) extends outside South River City buildable territory.`,
         };
       }
       if (this.overlapsAnyAssigned(rx, rz, footprint, ignoreId)) {
@@ -219,7 +221,7 @@ export class PlacementManager {
 
       const desiredSlotId =
         manifest.infrastructureSlot?.trim() ||
-        `cluster-${manifest.neighborhood}-${Math.round(rx * 10)}_${Math.round(rz * 10)}`;
+        `cluster-${manifest.region}-${Math.round(rx * 10)}_${Math.round(rz * 10)}`;
       const existingOccupant = this.occupiedSlots.get(desiredSlotId);
       if (existingOccupant && existingOccupant !== ignoreId) {
         return {
@@ -228,17 +230,14 @@ export class PlacementManager {
         };
       }
 
-      const def = this.geography.getNeighborhood(manifest.neighborhood);
-      const defaultYaw = def?.region === 'south' ? Math.PI : 0;
       const requestedYaw =
         typeof manifest.settings?.rotationY === 'number'
           ? manifest.settings.rotationY
-          : defaultYaw;
+          : Math.PI;
 
       const exactPlacement: PlacementAssignment = {
         slotId: desiredSlotId,
         region: manifest.region,
-        neighborhood: manifest.neighborhood,
         position: {
           x: rx,
           y: this.geography.getGroundHeightAt(rx, rz),
@@ -255,12 +254,11 @@ export class PlacementManager {
       return { ok: true, placement: exactPlacement };
     }
 
-    // 5. Find available compatible slot in target neighborhood
-    const slots = this.geography.getSlotsForNeighborhood(manifest.neighborhood);
+    const slots = this.geography.getSlotsForRegion(manifest.region);
     if (slots.length === 0) {
       return {
         ok: false,
-        reason: `No buildable slots exist in neighborhood "${manifest.neighborhood}".`,
+        reason: `No buildable slots exist in region "${manifest.region}".`,
       };
     }
 
@@ -268,11 +266,10 @@ export class PlacementManager {
     if (!candidate) {
       return {
         ok: false,
-        reason: `Neighborhood "${manifest.neighborhood}" has no available clear slot for "${manifest.id}" (${footprint.width}x${footprint.depth}).`,
+        reason: `South River City has no available clear slot for "${manifest.id}" (${footprint.width}x${footprint.depth}).`,
       };
     }
 
-    // 6. Final safety invariant check (double-verify bridge & river exclusion)
     const halfMax = Math.max(footprint.width, footprint.depth) / 2;
     const bridgeCollision = this.geography.isPointInBridgeExclusionZone(candidate.x, candidate.z, halfMax);
     if (bridgeCollision) {
@@ -282,17 +279,16 @@ export class PlacementManager {
       };
     }
 
-    if (!this.geography.isFootprintInsideNeighborhood(manifest.neighborhood, candidate.x, candidate.z, footprint)) {
+    if (!this.geography.isFootprintInBuildableTerritory(manifest.region, candidate.x, candidate.z, footprint)) {
       return {
         ok: false,
-        reason: `Footprint ${footprint.width}x${footprint.depth} exceeds boundaries of "${manifest.neighborhood}".`,
+        reason: `Footprint ${footprint.width}x${footprint.depth} exceeds buildable territory boundaries.`,
       };
     }
 
     const placement: PlacementAssignment = {
       slotId: candidate.slotId,
       region: candidate.region,
-      neighborhood: candidate.neighborhood,
       position: {
         x: candidate.x,
         y: this.geography.getGroundHeightAt(candidate.x, candidate.z),
@@ -330,8 +326,8 @@ export class PlacementManager {
     return this.elementToSlot.get(elementId);
   }
 
-  public getOccupancyCounts(): Map<NeighborhoodId, number> {
-    const counts = new Map<NeighborhoodId, number>();
+  public getOccupancyCount(): number {
+    let count = 0;
     for (const assignment of this.elementToSlot.values()) {
       if (
         assignment.slotId.startsWith('bridge-') ||
@@ -339,17 +335,17 @@ export class PlacementManager {
       ) {
         continue;
       }
-      counts.set(assignment.neighborhood, (counts.get(assignment.neighborhood) ?? 0) + 1);
+      count += 1;
     }
-    return counts;
+    return count;
   }
 
   public findValidLocations(
-    neighborhood: NeighborhoodId,
     footprint: FootprintSize = { width: 12, depth: 10 },
-    limit = 24
+    limit = 24,
+    region: RegionId = 'south'
   ): ValidLocationCandidate[] {
-    const slots = this.geography.getSlotsForNeighborhood(neighborhood);
+    const slots = this.geography.getSlotsForRegion(region);
     if (slots.length === 0) return [];
     const safeFootprint: FootprintSize = {
       width: Math.max(1, footprint.width),
@@ -361,7 +357,7 @@ export class PlacementManager {
     for (const slot of slots) {
       if (this.occupiedSlots.has(slot.slotId)) continue;
       if (this.geography.isPointInBridgeExclusionZone(slot.x, slot.z, halfMax)) continue;
-      if (!this.geography.isFootprintInsideNeighborhood(slot.neighborhood, slot.x, slot.z, safeFootprint)) {
+      if (!this.geography.isFootprintInBuildableTerritory(slot.region, slot.x, slot.z, safeFootprint)) {
         continue;
       }
       if (this.overlapsAnyAssigned(slot.x, slot.z, safeFootprint)) continue;
@@ -369,7 +365,6 @@ export class PlacementManager {
       candidates.push({
         slotId: slot.slotId,
         region: slot.region,
-        neighborhood: slot.neighborhood,
         position: {
           x: slot.x,
           y: this.geography.getGroundHeightAt(slot.x, slot.z),
@@ -385,16 +380,17 @@ export class PlacementManager {
   }
 
   public findClusterLocations(request: ClusterSearchRequest): ClusterSearchResult {
+    const region: RegionId = request.region ?? 'south';
     const footprint: FootprintSize = {
       width: Math.max(1, request.footprint?.width ?? 15.4),
       depth: Math.max(1, request.footprint?.depth ?? 11.8),
     };
     const edgeGapMeters = Math.max(0, request.edgeGapMeters ?? 3.0);
     const needed = Math.max(0, Math.floor(request.count));
-    const def = this.geography.getNeighborhood(request.neighborhood);
-    if (!def) {
+
+    if (region !== 'south') {
       return {
-        neighborhood: request.neighborhood,
+        region,
         footprint,
         edgeGapMeters,
         totalCandidateCapacity: 0,
@@ -408,12 +404,12 @@ export class PlacementManager {
     const halfD = footprint.depth * 0.5;
     const halfMax = Math.max(footprint.width, footprint.depth) * 0.5;
     const sideMargin = edgeGapMeters * 0.5;
-    const yaw = def.region === 'south' ? Math.PI : 0;
+    const yaw = Math.PI;
 
-    const minX = def.bounds.minX + halfW + 8;
-    const maxX = def.bounds.maxX - halfW - 8;
-    const minZ = def.bounds.minZ + halfD + 8;
-    const maxZ = def.bounds.maxZ - halfD - 8;
+    const minX = -735 + halfW;
+    const maxX = 735 - halfW;
+    const minZ = 82 + halfD;
+    const maxZ = 578 - halfD;
 
     const numCols = Math.max(0, Math.floor((maxX - minX) / stepX) + 1);
     const numRows = Math.max(0, Math.floor((maxZ - minZ) / stepZ) + 1);
@@ -432,11 +428,11 @@ export class PlacementManager {
       for (let c = 0; c < numCols; c++) {
         const x = Number((minX + c * stepX).toFixed(2));
         if (this.geography.isPointInBridgeExclusionZone(x, z, halfMax)) continue;
-        if (!this.geography.isFootprintInsideNeighborhood(def.id, x, z, footprint)) continue;
+        if (!this.geography.isFootprintInBuildableTerritory('south', x, z, footprint)) continue;
         if (!this.geography.isClearOfRoadsAndInfra(x, z, Math.max(6, halfMax))) continue;
         if (this.overlapsAnyAssigned(x, z, footprint, undefined, sideMargin)) continue;
 
-        const slotId = `cluster-${def.id}-${Math.round(x * 10)}_${Math.round(z * 10)}`;
+        const slotId = `cluster-south-${Math.round(x * 10)}_${Math.round(z * 10)}`;
         if (this.occupiedSlots.has(slotId)) continue;
 
         const key = `${r}:${c}`;
@@ -447,7 +443,7 @@ export class PlacementManager {
     const totalCandidateCapacity = validMap.size;
     if (needed === 0 || totalCandidateCapacity === 0) {
       return {
-        neighborhood: def.id,
+        region,
         footprint,
         edgeGapMeters,
         totalCandidateCapacity,
@@ -455,7 +451,7 @@ export class PlacementManager {
       };
     }
 
-    // Group valid cells into 4-connected contiguous urban blocks
+    // Group valid cells into 4-connected contiguous urban blocks across South River City
     const visited = new Set<string>();
     const components: GridCell[][] = [];
     const dirs = [
@@ -486,8 +482,6 @@ export class PlacementManager {
       components.push(comp);
     }
 
-    // Prefer a contiguous block that fits the entire group side-by-side (smallest block >= needed),
-    // otherwise start with largest contiguous blocks to maximize adjacency.
     const fitting = components
       .filter((c) => c.length >= needed)
       .sort((a, b) => a.length - b.length);
@@ -496,7 +490,6 @@ export class PlacementManager {
         ? [fitting[0], ...components.filter((c) => c !== fitting[0]).sort((a, b) => b.length - a.length)]
         : [...components].sort((a, b) => b.length - a.length);
 
-    // Within each block, expand row-by-row side-by-side so houses line up shoulder-to-shoulder
     const chosen: GridCell[] = [];
     for (const comp of orderedComponents) {
       if (chosen.length >= needed) break;
@@ -507,9 +500,8 @@ export class PlacementManager {
     }
 
     const locations: ValidLocationCandidate[] = chosen.map((cell) => ({
-      slotId: `cluster-${def.id}-${Math.round(cell.x * 10)}_${Math.round(cell.z * 10)}`,
-      region: def.region,
-      neighborhood: def.id,
+      slotId: `cluster-south-${Math.round(cell.x * 10)}_${Math.round(cell.z * 10)}`,
+      region: 'south',
       position: {
         x: cell.x,
         y: this.geography.getGroundHeightAt(cell.x, cell.z),
@@ -519,7 +511,7 @@ export class PlacementManager {
     }));
 
     return {
-      neighborhood: def.id,
+      region,
       footprint,
       edgeGapMeters,
       totalCandidateCapacity,
@@ -528,38 +520,30 @@ export class PlacementManager {
   }
 
   public inspectSpace(request: SpaceCheckRequest): SpaceInspectionReport {
+    const region: RegionId = request.region ?? 'south';
     const footprint: FootprintSize = {
       width: Math.max(1, request.footprint?.width ?? 12),
       depth: Math.max(1, request.footprint?.depth ?? 10),
     };
-    const neighborhood = request.neighborhood ?? null;
-    const allSlots = neighborhood ? this.geography.getSlotsForNeighborhood(neighborhood) : [];
-    const occupiedCount = neighborhood
-      ? this.getOccupancyCounts().get(neighborhood) ?? 0
-      : 0;
-    const validLocations = neighborhood
-      ? this.findValidLocations(neighborhood, footprint, request.limit ?? 24)
-      : [];
+    const allSlots = this.geography.getSlotsForRegion(region);
+    const occupiedCount = region === 'south' ? this.getOccupancyCount() : 0;
+    const validLocations = this.findValidLocations(footprint, request.limit ?? 24, region);
 
     let coordinateCheck: CoordinateInspectionResult | undefined;
     if (request.coordinates) {
       const { x, z } = request.coordinates;
-      const pointRules = this.geography.inspectPointRules(
-        x,
-        z,
-        footprint,
-        neighborhood ?? undefined
-      );
+      const pointRules = this.geography.inspectPointRules(x, z, footprint, region);
       const overlapsExistingElement = this.overlapsAnyAssigned(x, z, footprint);
       const valid =
         !pointRules.inRiver &&
         pointRules.inBridgeZone === null &&
         !pointRules.nearRoadOrInfra &&
-        pointRules.insideRequestedNeighborhood &&
+        pointRules.insideBuildTerritory &&
         !overlapsExistingElement;
-      const reason = overlapsExistingElement && valid === false
-        ? 'Blocked: overlaps an already occupied element footprint.'
-        : pointRules.reason;
+      const reason =
+        overlapsExistingElement && !valid
+          ? 'Blocked: overlaps an already occupied element footprint.'
+          : pointRules.reason;
 
       coordinateCheck = {
         x,
@@ -569,14 +553,14 @@ export class PlacementManager {
         inRiver: pointRules.inRiver,
         inBridgeZone: pointRules.inBridgeZone,
         nearRoadOrInfra: pointRules.nearRoadOrInfra,
-        insideRequestedNeighborhood: pointRules.insideRequestedNeighborhood,
+        insideBuildTerritory: pointRules.insideBuildTerritory,
         overlapsExistingElement,
         reason,
       };
     }
 
     return {
-      neighborhood,
+      region,
       footprint,
       totalSlots: allSlots.length,
       occupiedSlots: occupiedCount,
@@ -606,7 +590,7 @@ export class PlacementManager {
       const occupant = this.occupiedSlots.get(slot.slotId);
       if (occupant && occupant !== ignoreElementId) continue;
       if (this.geography.isPointInBridgeExclusionZone(slot.x, slot.z, halfMax)) continue;
-      if (!this.geography.isFootprintInsideNeighborhood(slot.neighborhood, slot.x, slot.z, footprint)) {
+      if (!this.geography.isFootprintInBuildableTerritory(slot.region, slot.x, slot.z, footprint)) {
         continue;
       }
       if (this.overlapsAnyAssigned(slot.x, slot.z, footprint, ignoreElementId)) {

@@ -235,7 +235,6 @@ const STANDARD_MANIFEST_KEYS = new Set([
   'type',
   'name',
   'region',
-  'neighborhood',
   'role',
   'infrastructureSlot',
   'variant',
@@ -1627,7 +1626,7 @@ export async function renderAnimationJob(
     const sunPos = computeSunPositionFromAngles(
       offlineCfg.lighting.sunAzimuthDeg,
       offlineCfg.lighting.sunElevationDeg,
-      1255
+      1520
     );
     sunLight = new THREE.DirectionalLight(
       offlineCfg.lighting.sunColor,
@@ -1640,8 +1639,8 @@ export async function renderAnimationJob(
       const safeShadowSize = Math.min(profile.shadowMapSize, sysCaps.maxTextureSize);
       sunLight.shadow.mapSize.set(safeShadowSize, safeShadowSize);
     }
-    sunLight.shadow.camera.near = 60;
-    sunLight.shadow.camera.far = 2800;
+    sunLight.shadow.camera.near = 40;
+    sunLight.shadow.camera.far = 3600;
     const d = offlineCfg.lighting.shadowRange;
     sunLight.shadow.camera.left = -d;
     sunLight.shadow.camera.right = d;
@@ -1658,8 +1657,8 @@ export async function renderAnimationJob(
     );
     fillLight.position.set(
       -sunPos.x * 0.72,
-      Math.max(280, sunPos.y * 0.45),
-      -sunPos.z * 0.72 + bal * 520
+      Math.max(340, sunPos.y * 0.55),
+      -sunPos.z * 0.72 + bal * 420
     );
     offlineScene.add(fillLight);
 

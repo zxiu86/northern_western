@@ -10,7 +10,6 @@ import {
   ErrorStage,
   FootprintSize,
   LifecycleStage,
-  NeighborhoodId,
   RegionId,
 } from '../api/APIContract';
 
@@ -394,7 +393,7 @@ export function processDiscoveredModules(
             },
           });
         }
-      } else if (def.region && def.neighborhood && def.autoSpawn !== false) {
+      } else if (def.region && def.autoSpawn !== false) {
         const seedId = (def.id || `${rawType}-01`).trim();
         const prevFile = seenSeedIds.get(seedId);
         if (prevFile) {
@@ -426,7 +425,6 @@ export function processDiscoveredModules(
             type: rawType,
             name: def.name || label,
             region: def.region as RegionId,
-            neighborhood: def.neighborhood as NeighborhoodId,
             role: def.role,
             infrastructureSlot: def.infrastructureSlot,
             variant: def.variant || defaultVariant,

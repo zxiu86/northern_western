@@ -14,17 +14,7 @@ export const WORLD_API_VERSION = '2.0.0';
 
 export type RegionId = 'north' | 'south';
 
-export type NeighborhoodId =
-  | 'north-castle'
-  | 'north-market'
-  | 'north-school'
-  | 'north-quiet'
-  | 'south-port'
-  | 'south-palms'
-  | 'south-artists'
-  | 'south-cafes';
-
-export type BridgeId = 'bridge-west' | 'bridge-center' | 'bridge-east';
+export type BridgeId = 'bridge-center';
 
 export type LifecycleStage =
   | 'DISCOVERED'
@@ -99,7 +89,6 @@ export interface FootprintSize {
 export interface PlacementAssignment {
   slotId: string;
   region: RegionId;
-  neighborhood: NeighborhoodId;
   position: WorldPosition;
   rotationY: number;
   footprint: FootprintSize;
@@ -244,7 +233,6 @@ export interface ElementSeedBlueprint {
   id?: string;
   name: string;
   region: RegionId;
-  neighborhood: NeighborhoodId;
   role?: ElementRole;
   infrastructureSlot?: string;
   variant?: string;
@@ -269,7 +257,6 @@ export interface ElementModuleDefinition {
   role?: ElementRole;
   infrastructureSlot?: string;
   region?: RegionId;
-  neighborhood?: NeighborhoodId;
   variant?: string;
   defaultVariant?: string;
   variants?: string[];
@@ -305,7 +292,6 @@ export interface ElementManifest {
   type: string;
   name: string;
   region: RegionId;
-  neighborhood: NeighborhoodId;
   groupId?: string;
   groupName?: string;
   role?: ElementRole;
@@ -338,7 +324,6 @@ export interface ElementSummary {
   groupId?: string;
   groupName?: string;
   region: RegionId;
-  neighborhood: NeighborhoodId;
   stage: LifecycleStage;
   active: boolean;
   placement: PlacementAssignment;
@@ -351,19 +336,6 @@ export interface ElementSummary {
   createdAt: string;
 }
 
-export interface NeighborhoodInfo {
-  id: NeighborhoodId;
-  region: RegionId;
-  nameEn: string;
-  nameAr: string;
-  description: string;
-  center: WorldPosition;
-  bounds: { minX: number; maxX: number; minZ: number; maxZ: number };
-  capacity: number;
-  occupiedCount: number;
-  accentColor: string;
-}
-
 export interface BridgeZoneInfo {
   id: BridgeId;
   name: string;
@@ -374,7 +346,8 @@ export interface BridgeZoneInfo {
 
 export interface GeographySnapshot {
   regions: Array<{ id: RegionId; nameEn: string; nameAr: string }>;
-  neighborhoods: NeighborhoodInfo[];
+  totalUrbanCapacity: number;
+  occupiedUrbanCount: number;
   bridges: BridgeZoneInfo[];
 }
 
@@ -383,7 +356,6 @@ export interface SubmissionReceipt {
   name: string;
   type: string;
   region: RegionId;
-  neighborhood: NeighborhoodId;
   accepted: boolean;
   stageReached: LifecycleStage;
   placement?: PlacementAssignment;
@@ -416,7 +388,7 @@ export interface WorldSnapshot {
 export type WorldChangeListener = (snapshot: WorldSnapshot) => void;
 
 export interface SpaceCheckRequest {
-  neighborhood?: NeighborhoodId;
+  region?: RegionId;
   footprint?: FootprintSize;
   coordinates?: { x: number; z: number };
   limit?: number;
@@ -425,20 +397,19 @@ export interface SpaceCheckRequest {
 export interface ValidLocationCandidate {
   slotId: string;
   region: RegionId;
-  neighborhood: NeighborhoodId;
   position: WorldPosition;
   rotationY: number;
 }
 
 export interface ClusterSearchRequest {
-  neighborhood: NeighborhoodId;
+  region?: RegionId;
   footprint?: FootprintSize;
   count: number;
   edgeGapMeters?: number;
 }
 
 export interface ClusterSearchResult {
-  neighborhood: NeighborhoodId;
+  region: RegionId;
   footprint: FootprintSize;
   edgeGapMeters: number;
   totalCandidateCapacity: number;
@@ -453,13 +424,13 @@ export interface CoordinateInspectionResult {
   inRiver: boolean;
   inBridgeZone: BridgeId | null;
   nearRoadOrInfra: boolean;
-  insideRequestedNeighborhood: boolean;
+  insideBuildTerritory: boolean;
   overlapsExistingElement: boolean;
   reason: string;
 }
 
 export interface SpaceInspectionReport {
-  neighborhood: NeighborhoodId | null;
+  region: RegionId;
   footprint: FootprintSize;
   totalSlots: number;
   occupiedSlots: number;
@@ -475,7 +446,6 @@ export interface ElementGroupSummary {
   activeCount: number;
   animatedCount: number;
   regions: RegionId[];
-  neighborhoods: NeighborhoodId[];
   centroid: WorldPosition;
   boundingRadius: number;
   durationSeconds: number;
@@ -499,9 +469,9 @@ export interface CoreReceiver {
   getGeography: () => GeographySnapshot;
   inspectSpace: (request: SpaceCheckRequest) => SpaceInspectionReport;
   findValidLocations: (
-    neighborhood: NeighborhoodId,
     footprint?: FootprintSize,
-    limit?: number
+    limit?: number,
+    region?: RegionId
   ) => ValidLocationCandidate[];
   findClusterLocations: (request: ClusterSearchRequest) => ClusterSearchResult;
   listGroups: () => ElementGroupSummary[];

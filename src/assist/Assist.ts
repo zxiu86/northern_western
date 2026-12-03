@@ -3,11 +3,11 @@ import {
   ElementRole,
   FootprintSize,
   LifecycleStage,
-  NeighborhoodId,
   RegionId,
   SubmissionReceipt,
 } from '../api/APIContract';
 import { WorldAPI } from '../api/WorldAPI';
+import { WORLD_PALETTE } from '../config/WorldPalette';
 import followersData from '../data/followers.json';
 import {
   DiscoveredModuleRecord,
@@ -22,8 +22,7 @@ export type { DiscoveredPluginDescriptor, DiscoveredModuleRecord, DiscoveryIssue
 
 export interface FollowerRecord {
   name: string;
-  region: RegionId;
-  neighborhood: NeighborhoodId;
+  region?: RegionId;
   color?: string;
   size?: 'small' | 'medium' | 'large';
 }
@@ -32,8 +31,7 @@ export interface CustomElementSubmissionInput {
   id?: string;
   type: string;
   name: string;
-  region: RegionId;
-  neighborhood: NeighborhoodId;
+  region?: RegionId;
   role?: ElementRole;
   infrastructureSlot?: string;
   groupId?: string;
@@ -56,7 +54,6 @@ export interface AssistManagedElement {
   filename?: string;
   modulePath?: string;
   region: RegionId;
-  neighborhood: NeighborhoodId;
   state: LifecycleStage;
   receipt?: SubmissionReceipt;
   updatedAt: string;
@@ -88,10 +85,6 @@ class AssistHub {
   private discovered = false;
   private bootstrapped = false;
 
-  /**
-   * Discovers element modules from `src/elements/` (or a provided module map in tests).
-   * Prevents duplicate loading unless `force = true`.
-   */
   public discoverElements(
     moduleMap?: Record<string, unknown>,
     force = false
@@ -169,10 +162,6 @@ class AssistHub {
     return () => this.listeners.delete(listener);
   }
 
-  /**
-   * Hydrates the world on startup using auto-discovered seed instances + followers.json.
-   * Safe against repeated calls.
-   */
   public bootstrapWorld(moduleMap?: Record<string, unknown>): SubmissionReceipt[] {
     if (moduleMap) {
       this.discoverElements(moduleMap, true);
@@ -228,8 +217,7 @@ class AssistHub {
         elementId: input.id || 'unprepared',
         name: input.name || 'Unnamed',
         type: input.type || 'unknown',
-        region: input.region,
-        neighborhood: input.neighborhood,
+        region: input.region ?? 'south',
         accepted: false,
         stageReached: 'FAILED',
         error: errRecord,
@@ -257,7 +245,6 @@ class AssistHub {
         filename: res.data.metadata?.filename,
         modulePath: existing?.modulePath,
         region: res.data.region,
-        neighborhood: res.data.neighborhood,
         state: 'DISABLED',
         receipt: existing?.receipt,
         updatedAt: new Date().toISOString(),
@@ -279,7 +266,6 @@ class AssistHub {
         filename: res.data.metadata?.filename,
         modulePath: existing?.modulePath,
         region: res.data.region,
-        neighborhood: res.data.neighborhood,
         state: 'ACTIVE',
         receipt: existing?.receipt,
         updatedAt: new Date().toISOString(),
@@ -336,8 +322,7 @@ class AssistHub {
         elementId,
         name: input.name || elementId,
         type: input.type || 'unknown',
-        region: input.region,
-        neighborhood: input.neighborhood,
+        region: input.region ?? 'south',
         accepted: false,
         stageReached: 'FAILED',
         error: errRecord,
@@ -354,7 +339,6 @@ class AssistHub {
       name: manifest.name,
       type: manifest.type,
       region: manifest.region,
-      neighborhood: manifest.neighborhood,
       accepted: false,
       stageReached: 'FAILED',
       error: response.error,
@@ -369,9 +353,6 @@ class AssistHub {
     return receipt;
   }
 
-  /**
-   * Synchronizes follower data into automated house instances without duplicates.
-   */
   public syncFollowers(notifyNow = true): SubmissionReceipt[] {
     if (!this.discovered) {
       this.discoverElements();
@@ -395,8 +376,7 @@ class AssistHub {
           elementId: `follower-house-${follower.name.toLowerCase()}`,
           name: `${follower.name}'s House`,
           type: 'house',
-          region: follower.region,
-          neighborhood: follower.neighborhood,
+          region: 'south',
           accepted: false,
           stageReached: 'FAILED',
           error: err,
@@ -428,8 +408,13 @@ class AssistHub {
     const exists = this.followers.some(
       (f) => f.name.trim().toLowerCase() === cleanName.toLowerCase()
     );
+    const normalizedFollower: FollowerRecord = {
+      ...follower,
+      name: cleanName,
+      region: follower.region ?? 'south',
+    };
     if (!exists && cleanName) {
-      this.followers.push({ ...follower, name: cleanName });
+      this.followers.push(normalizedFollower);
     }
     const descriptor = this.catalog['house'];
     if (!descriptor) {
@@ -445,8 +430,7 @@ class AssistHub {
         elementId: `follower-house-${cleanName.toLowerCase() || 'resident'}`,
         name: `${cleanName}'s House`,
         type: 'house',
-        region: follower.region,
-        neighborhood: follower.neighborhood,
+        region: normalizedFollower.region ?? 'south',
         accepted: false,
         stageReached: 'FAILED',
         error: err,
@@ -457,7 +441,7 @@ class AssistHub {
       return failed;
     }
 
-    const manifest = this.buildFollowerHouseManifest({ ...follower, name: cleanName }, descriptor);
+    const manifest = this.buildFollowerHouseManifest(normalizedFollower, descriptor);
     const receipt = this.deliverManifest(manifest, descriptor);
     this.notify();
     return receipt;
@@ -470,22 +454,20 @@ class AssistHub {
       type: fallbackType,
       name: 'Unauthorized Bridge Cafe',
       region: 'south',
-      neighborhood: 'south-cafes',
       requestedZone: bridgeZone,
-      requestedCoordinates: { x: 0, z: 0 },
+      requestedCoordinates: { x: 20, z: 0 },
       source: 'Diagnostic test verifying Core rejects bridge construction',
     });
   }
 
-  public testRegionMismatchRejection(): SubmissionReceipt {
+  public testRegionRejection(): SubmissionReceipt {
     const fallbackType = this.catalog['house'] ? 'house' : Object.keys(this.catalog)[0] || 'house';
     return this.submitElement({
-      id: `mismatch-test-${Date.now().toString(36).slice(-4)}`,
+      id: `north-reserve-test-${Date.now().toString(36).slice(-4)}`,
       type: fallbackType,
-      name: 'Cross-Region Invalid House',
+      name: 'Unauthorized North Reserve House',
       region: 'north',
-      neighborhood: 'south-cafes' as NeighborhoodId,
-      source: 'Diagnostic test verifying Core rejects North/South region mismatch',
+      source: 'Diagnostic test verifying Core protects North Reserve & International Highway',
     });
   }
 
@@ -509,13 +491,13 @@ class AssistHub {
         .replace(/^-|-$/g, '') || input.type;
 
     const id = input.id?.trim() || `${input.type}-${safeSlug}-${Date.now().toString(36).slice(-4)}`;
+    const targetRegion: RegionId = input.region ?? 'south';
 
     return {
       id,
       type: descriptor.type,
       name: input.name.trim(),
-      region: input.region,
-      neighborhood: input.neighborhood,
+      region: targetRegion,
       groupId: input.groupId,
       groupName: input.groupName,
       role: input.role ?? descriptor.role,
@@ -534,7 +516,7 @@ class AssistHub {
       metadata: {
         createdBy: 'assist-user',
         username: input.username,
-        source: input.source || `Submitted via Assist Hub to ${input.neighborhood}`,
+        source: input.source || `Submitted via Assist Hub to ${targetRegion === 'south' ? 'River City' : 'North Reserve'}`,
         filename: descriptor.filename,
         language: descriptor.language,
         version: '2.0.0',
@@ -565,20 +547,20 @@ class AssistHub {
       .replace(/^-|-$/g, '');
 
     const deterministicId = `follower-house-${slug || 'resident'}`;
+    const targetRegion: RegionId = follower.region ?? 'south';
 
     return {
       id: deterministicId,
       type: descriptor.type,
       name: `${follower.name}'s House`,
-      region: follower.region,
-      neighborhood: follower.neighborhood,
-      variant: follower.region === 'north' ? 'gabled-stone' : 'terracotta-courtyard',
+      region: targetRegion,
+      variant: 'terracotta-courtyard',
       footprint: { ...descriptor.defaultFootprint },
       implementation: descriptor.factory,
       settings: {
         size: follower.size || 'medium',
         color: follower.color || descriptor.defaultColor,
-        accentColor: follower.region === 'north' ? '#475569' : '#b4533c',
+        accentColor: WORLD_PALETTE.architecture.terracottaRoof,
       },
       metadata: {
         createdBy: 'follower-automation',
@@ -608,7 +590,6 @@ class AssistHub {
       type: descriptor.type,
       name: blueprint.name,
       region: blueprint.region,
-      neighborhood: blueprint.neighborhood,
       role: blueprint.role ?? descriptor.role,
       infrastructureSlot: blueprint.infrastructureSlot ?? descriptor.infrastructureSlot,
       variant: blueprint.variant || descriptor.defaultVariant,
@@ -656,7 +637,6 @@ class AssistHub {
       name: manifest.name,
       type: manifest.type,
       region: manifest.region,
-      neighborhood: manifest.neighborhood,
       accepted: false,
       stageReached: 'FAILED',
       error: response.error,
@@ -680,7 +660,6 @@ class AssistHub {
       filename: descriptor?.filename ?? manifest?.metadata?.filename,
       modulePath: descriptor?.modulePath,
       region: receipt.region,
-      neighborhood: receipt.neighborhood,
       state: receipt.stageReached,
       receipt,
       updatedAt: receipt.timestamp,

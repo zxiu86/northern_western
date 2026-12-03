@@ -81,7 +81,6 @@ export class KernelElementRegistry {
       groupId: record.manifest.groupId,
       groupName: record.manifest.groupName,
       region: record.placement.region,
-      neighborhood: record.placement.neighborhood,
       stage: record.stage,
       active: record.active,
       placement: { ...record.placement, position: { ...record.placement.position } },

@@ -448,8 +448,7 @@ const nightBattleDefinition: ElementModuleDefinition = {
   label: 'Night Battle Film (90s)',
   description:
     'Realistic night-battle cinematic across North & South City: aerial opening, smooth right-side tank approach & thermal missile launch, smooth rise & very-low-angle M777 Howitzer blast, Main Bridge clashes, Stryker heavy barrage target hits, reload pause & resumed fire, 200m over-river finale, 20 soldiers exchanging fire, and thermal glowing rounds.',
-  region: 'north',
-  neighborhood: 'north-castle',
+  region: 'south',
   autoSpawn: false,
   defaultVariant: 'full-film',
   variants: ['full-film'],

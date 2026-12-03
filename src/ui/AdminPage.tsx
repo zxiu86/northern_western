@@ -21,7 +21,6 @@ import {
 import {
   ElementGroupSummary,
   ElementSummary,
-  NeighborhoodId,
   RegionId,
   SpaceInspectionReport,
   WorldSnapshot,
@@ -166,30 +165,25 @@ export const AdminPage: React.FC<AdminPageProps> = ({
   // Population Group Builder state
   const [groupIdInput, setGroupIdInput] = useState('grp-alpha');
   const [groupNameInput, setGroupNameInput] = useState('Alpha Residents');
-  const [groupRegion, setGroupRegion] = useState<RegionId | 'both'>('both');
-  const [preferredNeighborhood, setPreferredNeighborhood] = useState<NeighborhoodId | 'auto'>(
-    'auto'
-  );
   const [distributionStrategy, setDistributionStrategy] =
     useState<DistributionStrategy>('cluster');
-  const [maxPerNeighborhoodInput, setMaxPerNeighborhoodInput] = useState<string>('');
+  const [maxHousesPerBatchInput, setMaxHousesPerBatchInput] = useState<string>('');
   const [houseType, setHouseType] = useState<PopulationHouseType>('house');
   const [groupDurationSec, setGroupDurationSec] = useState<number>(3);
   const [usernamesText, setUsernamesText] = useState('layla\nomar\nsara\ntariq');
   const [lastBuildResult, setLastBuildResult] = useState<GroupBuildResult | null>(null);
 
   // Core Spatial Inspector state
-  const [inspectNeighborhood, setInspectNeighborhood] =
-    useState<NeighborhoodId>('north-quiet');
-  const [inspectX, setInspectX] = useState<number>(0);
-  const [inspectZ, setInspectZ] = useState<number>(0);
+  const [inspectRegion, setInspectRegion] = useState<RegionId>('south');
+  const [inspectX, setInspectX] = useState<number>(20);
+  const [inspectZ, setInspectZ] = useState<number>(260);
   const [inspectWidth, setInspectWidth] = useState<number>(15.4);
   const [inspectDepth, setInspectDepth] = useState<number>(11.8);
   const [spatialReport, setSpatialReport] = useState<SpaceInspectionReport>(() =>
     WorldAPI.inspectSpace({
-      neighborhood: 'north-quiet',
+      region: 'south',
       footprint: { width: 15.4, depth: 11.8 },
-      coordinates: { x: 0, z: 0 },
+      coordinates: { x: 20, z: 260 },
       limit: 12,
     })
   );
@@ -211,21 +205,13 @@ export const AdminPage: React.FC<AdminPageProps> = ({
     [usernamesText]
   );
 
-  const eligibleNeighborhoods = useMemo(
-    () =>
-      snapshot.geography.neighborhoods.filter(
-        (n) => groupRegion === 'both' || n.region === groupRegion
-      ),
-    [snapshot.geography.neighborhoods, groupRegion]
-  );
-
   const handleBuildPopulationGroup = (e: React.FormEvent) => {
     e.preventDefault();
     if (parsedUsernames.length === 0) return;
 
-    const parsedLimit = Number(maxPerNeighborhoodInput.trim());
-    const maxHousesPerNeighborhood =
-      maxPerNeighborhoodInput.trim() && Number.isFinite(parsedLimit) && parsedLimit >= 1
+    const parsedLimit = Number(maxHousesPerBatchInput.trim());
+    const maxHousesPerBatch =
+      maxHousesPerBatchInput.trim() && Number.isFinite(parsedLimit) && parsedLimit >= 1
         ? Math.floor(parsedLimit)
         : undefined;
 
@@ -233,13 +219,11 @@ export const AdminPage: React.FC<AdminPageProps> = ({
       {
         groupId: groupIdInput.trim() || undefined,
         groupName: groupNameInput.trim() || 'Resident Group',
-        region: groupRegion,
-        preferredNeighborhood:
-          preferredNeighborhood !== 'auto' ? preferredNeighborhood : undefined,
+        region: 'south',
         distributionStrategy,
         houseType,
         animationDurationSeconds: Math.max(0.5, groupDurationSec || 2.5),
-        maxHousesPerNeighborhood,
+        maxHousesPerBatch,
       },
       parsedUsernames
     );
@@ -266,27 +250,27 @@ export const AdminPage: React.FC<AdminPageProps> = ({
 
   const runSpatialCheck = (
     override?: Partial<{
-      neighborhood: NeighborhoodId;
+      region: RegionId;
       x: number;
       z: number;
       width: number;
       depth: number;
     }>
   ) => {
-    const nh = override?.neighborhood ?? inspectNeighborhood;
+    const reg = override?.region ?? inspectRegion;
     const x = override?.x ?? inspectX;
     const z = override?.z ?? inspectZ;
     const width = override?.width ?? inspectWidth;
     const depth = override?.depth ?? inspectDepth;
 
-    if (override?.neighborhood !== undefined) setInspectNeighborhood(override.neighborhood);
+    if (override?.region !== undefined) setInspectRegion(override.region);
     if (override?.x !== undefined) setInspectX(override.x);
     if (override?.z !== undefined) setInspectZ(override.z);
     if (override?.width !== undefined) setInspectWidth(override.width);
     if (override?.depth !== undefined) setInspectDepth(override.depth);
 
     const report = WorldAPI.inspectSpace({
-      neighborhood: nh,
+      region: reg,
       footprint: { width: Math.max(2, width), depth: Math.max(2, depth) },
       coordinates: { x, z },
       limit: 12,
@@ -299,14 +283,8 @@ export const AdminPage: React.FC<AdminPageProps> = ({
     setActiveTab('render');
   };
 
-  const totalCapacity = useMemo(
-    () => snapshot.geography.neighborhoods.reduce((sum, n) => sum + n.capacity, 0),
-    [snapshot.geography.neighborhoods]
-  );
-  const totalOccupied = useMemo(
-    () => snapshot.geography.neighborhoods.reduce((sum, n) => sum + n.occupiedCount, 0),
-    [snapshot.geography.neighborhoods]
-  );
+  const totalCapacity = snapshot.geography.totalUrbanCapacity;
+  const totalOccupied = snapshot.geography.occupiedUrbanCount;
 
   return (
     <div
@@ -508,43 +486,9 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 </label>
               </div>
 
-              <div className="grid grid-cols-2 gap-2.5">
-                <label className="flex flex-col gap-1">
-                  <span className="text-xs text-slate-300">المنطقة · Region</span>
-                  <select
-                    data-testid="pop-region-select"
-                    value={groupRegion}
-                    onChange={(e) => {
-                      const nextReg = e.target.value as RegionId | 'both';
-                      setGroupRegion(nextReg);
-                      setPreferredNeighborhood('auto');
-                    }}
-                    className="h-9 px-2.5 rounded-lg bg-slate-950 border border-slate-700 text-xs text-slate-100 focus:outline-none focus:border-amber-500"
-                  >
-                    <option value="both">Both Cities (North + South)</option>
-                    <option value="north">North City Only</option>
-                    <option value="south">South City Only</option>
-                  </select>
-                </label>
-
-                <label className="flex flex-col gap-1">
-                  <span className="text-xs text-slate-300">الحي المختار · Neighborhood</span>
-                  <select
-                    data-testid="pop-neighborhood-select"
-                    value={preferredNeighborhood}
-                    onChange={(e) =>
-                      setPreferredNeighborhood(e.target.value as NeighborhoodId | 'auto')
-                    }
-                    className="h-9 px-2.5 rounded-lg bg-slate-950 border border-slate-700 text-xs text-slate-100 focus:outline-none focus:border-amber-500"
-                  >
-                    <option value="auto">تلقائي · Auto Best Neighborhood (3m Cluster)</option>
-                    {eligibleNeighborhoods.map((n) => (
-                      <option key={n.id} value={n.id}>
-                        {n.nameAr} · {n.nameEn}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+              <div className="px-2.5 py-2 rounded-lg bg-slate-950/90 border border-slate-800 text-[11px] text-slate-300 flex items-center justify-between gap-2">
+                <span>النطاق الحضري · Territory</span>
+                <span className="font-mono-tabular text-amber-300">South River City (Unified)</span>
               </div>
 
               <div className="grid grid-cols-2 gap-2.5">
@@ -597,15 +541,15 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 </label>
 
                 <label className="flex flex-col gap-1">
-                  <span className="text-xs text-slate-300">حد الحي (اختياري) · Split Limit</span>
+                  <span className="text-xs text-slate-300">حد الدفعة (اختياري) · Batch Split</span>
                   <input
-                    data-testid="pop-max-per-neighborhood-input"
+                    data-testid="pop-max-per-batch-input"
                     type="number"
                     min={1}
                     max={200}
-                    value={maxPerNeighborhoodInput}
-                    onChange={(e) => setMaxPerNeighborhoodInput(e.target.value)}
-                    placeholder="Auto (Full Neighborhood)"
+                    value={maxHousesPerBatchInput}
+                    onChange={(e) => setMaxHousesPerBatchInput(e.target.value)}
+                    placeholder="Auto (Single Group)"
                     className="h-9 px-2.5 rounded-lg bg-slate-950 border border-slate-700 text-xs font-mono-tabular text-slate-100 focus:outline-none focus:border-amber-500"
                   />
                 </label>
@@ -699,7 +643,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                           </span>
                         </span>
                         <span className="font-mono-tabular text-slate-400 truncate">
-                          {res.assignedNeighborhood ?? 'rejected'} ·{' '}
+                          {res.assignedRegion ?? 'rejected'} ·{' '}
                           {res.position
                             ? `(${res.position.x.toFixed(1)}, ${res.position.z.toFixed(1)})`
                             : res.errorReason}
@@ -757,7 +701,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                               <span>{g.activeCount} active elements</span>
                               <span>{g.durationSeconds}s cycle</span>
                               <span>
-                                Neighborhoods: {g.neighborhoods.join(', ') || 'none'}
+                                Regions: {g.regions.join(', ') || 'none'}
                               </span>
                               {popMeta && <span>Strategy: {popMeta.distributionStrategy}</span>}
                             </div>
@@ -838,18 +782,15 @@ export const AdminPage: React.FC<AdminPageProps> = ({
 
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
                 <label className="flex flex-col gap-1 col-span-2 sm:col-span-1">
-                  <span className="text-xs text-slate-300">الحي · Neighborhood</span>
+                  <span className="text-xs text-slate-300">المنطقة · Region</span>
                   <select
-                    data-testid="spatial-neighborhood-select"
-                    value={inspectNeighborhood}
-                    onChange={(e) => setInspectNeighborhood(e.target.value as NeighborhoodId)}
+                    data-testid="spatial-region-select"
+                    value={inspectRegion}
+                    onChange={(e) => setInspectRegion(e.target.value as RegionId)}
                     className="h-9 px-2 rounded-lg bg-slate-950 border border-slate-700 text-xs text-slate-100"
                   >
-                    {snapshot.geography.neighborhoods.map((n) => (
-                      <option key={n.id} value={n.id}>
-                        {n.nameEn} ({n.occupiedCount}/{n.capacity})
-                      </option>
-                    ))}
+                    <option value="south">South River City (Buildable)</option>
+                    <option value="north">North Reserve (Protected)</option>
                   </select>
                 </label>
 
@@ -980,8 +921,8 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                       nearRoad: {String(spatialReport.coordinateCheck.nearRoadOrInfra)}
                     </span>
                     <span>
-                      inNeighborhood:{' '}
-                      {String(spatialReport.coordinateCheck.insideRequestedNeighborhood)}
+                      inBuildTerritory:{' '}
+                      {String(spatialReport.coordinateCheck.insideBuildTerritory)}
                     </span>
                     <span>
                       overlaps: {String(spatialReport.coordinateCheck.overlapsExistingElement)}
@@ -1002,7 +943,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
               <div className="max-h-64 overflow-y-auto world-scroll flex flex-col gap-1.5">
                 {spatialReport.validLocations.length === 0 ? (
                   <div className="p-4 rounded-lg bg-slate-950 border border-slate-800 text-xs text-slate-400">
-                    No free candidate slots fit this footprint in {inspectNeighborhood}.
+                    No free candidate slots fit this footprint in {inspectRegion}.
                   </div>
                 ) : (
                   spatialReport.validLocations.map((loc) => (
@@ -1011,7 +952,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                       className="px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 flex items-center justify-between gap-2 text-xs"
                     >
                       <span className="font-mono-tabular text-amber-300">{loc.slotId}</span>
-                      <span className="text-slate-300">{loc.neighborhood}</span>
+                      <span className="text-slate-300">{loc.region}</span>
                       <span className="font-mono-tabular text-slate-400">
                         ({loc.position.x.toFixed(1)}, {loc.position.y.toFixed(2)},{' '}
                         {loc.position.z.toFixed(1)})
@@ -1023,9 +964,9 @@ export const AdminPage: React.FC<AdminPageProps> = ({
 
               <div className="pt-2 border-t border-slate-800">
                 <h3 className="text-xs font-semibold text-slate-300 mb-2">
-                  Protected Infrastructure Zones (Non-Buildable)
+                  Protected Infrastructure Zone (Non-Buildable)
                 </h3>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <div className="grid grid-cols-1 gap-2">
                   {snapshot.geography.bridges.map((b) => (
                     <div
                       key={b.id}
@@ -1071,7 +1012,6 @@ export const AdminPage: React.FC<AdminPageProps> = ({
           <div className="p-4 rounded-xl bg-slate-900 border border-slate-800">
             <ElementPanel
               elements={snapshot.elements}
-              neighborhoods={snapshot.geography.neighborhoods}
               selectedElementId={selectedElementId}
               onSelectElement={(el) => onSelectElement(el.id)}
               onFocusElement={onFocusElementInWorld}

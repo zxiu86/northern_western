@@ -29,5 +29,6 @@ test('firebase-blueprint.json maxLength and pattern match firestore.rules guards
   assert.match(rulesText, /data\.groupName\.size\(\) <= 120/);
   assert.match(rulesText, /data\.username\.size\(\) <= 80/);
   assert.match(rulesText, /data\.displayName\.size\(\) <= 100/);
-  assert.match(rulesText, /data\.neighborhoods\.size\(\) <= 16/);
+  assert.match(rulesText, /data\.slotId\.size\(\) <= 128/);
+  assert.equal(/neighborhood/.test(rulesText), false);
 });

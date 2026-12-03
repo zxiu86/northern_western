@@ -129,8 +129,6 @@ export interface TwinPoleFrameState {
 }
 
 const MAIN_BRIDGE = BRIDGE_ZONES.find((b) => b.id === 'bridge-center')!;
-const EAST_BRIDGE = BRIDGE_ZONES.find((b) => b.id === 'bridge-east')!;
-const WEST_BRIDGE = BRIDGE_ZONES.find((b) => b.id === 'bridge-west')!;
 const BRIDGE_DECK_TOP_Y = MAIN_BRIDGE.deckElevation + 0.24; // 1.4 + 0.24 = 1.64m
 
 export function bridgeLocalToWorld(
@@ -145,29 +143,17 @@ export function bridgeLocalToWorld(
   };
 }
 
-function eastBridgeLocalToWorld(
-  along: number,
-  lateral: number,
-  y: number
-): TwinPoleVec3 {
-  return {
-    x: EAST_BRIDGE.centerX + along * EAST_BRIDGE.axisX + lateral * EAST_BRIDGE.axisZ,
-    y,
-    z: EAST_BRIDGE.centerZ + along * EAST_BRIDGE.axisZ - lateral * EAST_BRIDGE.axisX,
-  };
-}
-
 const POLICE_WORLD_X = -105;
-const POLICE_WORLD_Z = -177;
+const POLICE_WORLD_Z = 256;
 const POLICE_GROUND_Y = getTerrainGroundHeight(POLICE_WORLD_X, POLICE_WORLD_Z);
 const POLICE_RISE_DEPTH = 10.5;
 
 const HOUSE_WORLD_X = -84;
-const HOUSE_WORLD_Z = -177;
+const HOUSE_WORLD_Z = 256;
 const HOUSE_GROUND_Y = getTerrainGroundHeight(HOUSE_WORLD_X, HOUSE_WORLD_Z);
 const HOUSE_RISE_DEPTH = 7.5;
 
-// Semi-human elevated overlook angle: ~22.1m horizontal front-left, +5.2m height (not too low, not aerial)
+// Semi-human elevated overlook angle: ~22.1m horizontal front-left, +5.2m height
 export const POLICE_HOUSE_CAMERA_OFFSET = {
   dx: -13.5,
   dy: 5.2,
@@ -179,15 +165,10 @@ export const POLICE_HOUSE_CAMERA_OFFSET = {
 export const TWIN_POLE_LANDMARKS = {
   bridgeCenter: { x: MAIN_BRIDGE.centerX, y: BRIDGE_DECK_TOP_Y, z: MAIN_BRIDGE.centerZ },
   bridgeRotationY: MAIN_BRIDGE.rotationY,
-  eastBridgeCenter: { x: EAST_BRIDGE.centerX, y: EAST_BRIDGE.deckElevation, z: EAST_BRIDGE.centerZ },
-  westBridgeCenter: { x: WEST_BRIDGE.centerX, y: WEST_BRIDGE.deckElevation, z: WEST_BRIDGE.centerZ },
   policeStation: { x: POLICE_WORLD_X, y: POLICE_GROUND_Y, z: POLICE_WORLD_Z, yaw: 0 },
   house: { x: HOUSE_WORLD_X, y: HOUSE_GROUND_Y, z: HOUSE_WORLD_Z, yaw: 0 },
   openingSkyCenter: { x: 0, y: 1560, z: 0.5 },
-  // Safe clear bays beneath all 3 bridges (East passes at z_local=+12.74 away from center pier at 0)
-  eastUnderBay: eastBridgeLocalToWorld(EAST_BRIDGE.deckLength * 0.13, 0, 0.48),
   mainUnderCenter: { x: MAIN_BRIDGE.centerX, y: -0.24, z: MAIN_BRIDGE.centerZ },
-  westUnderCenter: { x: WEST_BRIDGE.centerX, y: 0.95, z: WEST_BRIDGE.centerZ },
 } as const;
 
 export const TWIN_POLE_SCENES: readonly TwinPoleSceneBeat[] = [
@@ -244,7 +225,7 @@ export const TWIN_POLE_SCENES: readonly TwinPoleSceneBeat[] = [
     id: 'fly-to-police',
     startSeconds: 46.2,
     endSeconds: 48.4,
-    titleEn: 'Flight to North Civic District',
+    titleEn: 'Flight to South Civic District',
     titleAr: 'الانتقال إلى موقع مركز الشرطة',
   },
   {
@@ -265,15 +246,15 @@ export const TWIN_POLE_SCENES: readonly TwinPoleSceneBeat[] = [
     id: 'east-checkpoint-car',
     startSeconds: 62.2,
     endSeconds: 79.6,
-    titleEn: 'Sedan Spawns on Their Street & Cruises to East Bridge',
-    titleAr: 'انطلاق السيارة من نفس الشارع نحو الجسر الشرقي',
+    titleEn: 'Sedan Spawns on Their Street & Cruises to Bridge Checkpoint',
+    titleAr: 'انطلاق السيارة من نفس الشارع نحو نقطة التفتيش',
   },
   {
     id: 'river-under-bridges',
     startSeconds: 79.6,
     endSeconds: TWIN_POLE_DURATION_SECONDS,
-    titleEn: 'Continuous Glide Under East, Main & West Bridges',
-    titleAr: 'انفصال الكاميرا والمرور المستمر تحت الجسور الثلاثة',
+    titleEn: 'Continuous Glide Under Grand Main Bridge',
+    titleAr: 'انفصال الكاميرا والمرور المستمر تحت الجسر الرئيسي',
   },
 ] as const;
 
@@ -362,28 +343,20 @@ interface ArcSample2D {
 }
 
 const CAR_ROAD_CONTROL_POINTS: readonly { x: number; z: number }[] = [
-  // Starts on north-west-collector right-hand lane directly in front of House (-84, -177)
-  { x: -84.0, z: -156.4 },
-  { x: -24.0, z: -153.4 },
-  { x: 24.0, z: -151.1 },
-  // Counterclockwise south arc around north-citadel-roundabout
-  { x: 31.6, z: -144.6 },
-  { x: 42.2, z: -128.9 },
-  { x: 58.7, z: -123.6 },
-  { x: 75.2, z: -128.9 },
-  { x: 85.8, z: -144.6 },
-  // Straight East along north-east-collector (right-hand eastbound lane)
-  { x: 105.0, z: -150.3 },
-  { x: 180.0, z: -151.7 },
-  { x: 255.0, z: -152.8 },
-  { x: 345.0, z: -138.3 },
-  { x: 422.0, z: -125.9 },
-  // Smooth curve around north-east-hub onto north-east-bridge-throat
-  { x: 433.2, z: -114.5 },
-  { x: 443.5, z: -105.1 },
-  offsetAlongBridge(EAST_BRIDGE, 'north', 78, -2.2),
-  offsetAlongBridge(EAST_BRIDGE, 'north', 52, -2.2),
-  offsetAlongBridge(EAST_BRIDGE, 'north', 27, -2.2),
+  // Starts on south-mid-cross-west directly in front of House (-84, 256)
+  { x: -84.0, z: 288.2 },
+  { x: -38.0, z: 286.0 },
+  { x: 8.0, z: 282.0 },
+  // Turns North onto south-civic-spine toward Grand Main Bridge Gateway
+  { x: 3.5, z: 266.0 },
+  { x: 1.0, z: 256.0 },
+  { x: -4.5, z: 238.0 },
+  { x: -8.0, z: 226.0 },
+  { x: -13.0, z: 204.0 },
+  offsetAlongBridge(MAIN_BRIDGE, 'south', 112, 2.2),
+  offsetAlongBridge(MAIN_BRIDGE, 'south', 72, 2.2),
+  offsetAlongBridge(MAIN_BRIDGE, 'south', 48, 2.2),
+  offsetAlongBridge(MAIN_BRIDGE, 'south', 28, 2.2),
 ];
 
 function buildRoadArcTable(): { samples: ArcSample2D[]; totalLength: number } {
@@ -564,26 +537,19 @@ interface RiverArcSample {
 }
 
 const RIVER_SPLINE_KNOTS: readonly TwinPoleVec3[] = [
-  // 0: Starts seamlessly right at the stopped car chase camera at East Bridge North Checkpoint
+  // 0: Starts seamlessly right at the stopped car chase camera at Main Bridge South Checkpoint
   { ...CHASE_END_POSE.pos },
-  // 1: Sweeps cleanly East off checkpoint over east bank above terrain toward river curve
-  { x: 506.0, y: 8.6, z: -22.0 },
-  // 2: Smooth dive down onto eastern river approach
-  { x: 530.0, y: 1.95, z: getRiverCenterZ(530) + 12.0 },
-  // 3: Clear bay UNDER Bridge 1 (bridge-east)
-  { ...TWIN_POLE_LANDMARKS.eastUnderBay },
-  // 4-6: Continuous upriver->downriver S-curve between East & Main Central Bridge
-  { x: 385.0, y: 1.45, z: getRiverCenterZ(385) + 5.5 },
-  { x: 255.0, y: 1.4, z: getRiverCenterZ(255) + 3.0 },
-  { x: 135.0, y: 0.95, z: getRiverCenterZ(135) + 1.5 },
-  // 7: Clear central bay UNDER Bridge 2 (bridge-center)
+  // 1: Sweeps cleanly Northeast off checkpoint over south bank toward eastern river curve
+  { x: 145.0, y: 12.0, z: 68.0 },
+  // 2: Smooth dive down onto eastern river channel approach
+  { x: 265.0, y: 2.2, z: getRiverCenterZ(265) + 4.0 },
+  // 3: Upriver approach toward Grand Main Bridge
+  { x: 140.0, y: 1.2, z: getRiverCenterZ(140) + 1.5 },
+  // 4: Clear central bay UNDER Grand Main Bridge (bridge-center)
   { ...TWIN_POLE_LANDMARKS.mainUnderCenter },
-  // 8-9: Continuous glide downriver between Main Central & West Bridges
+  // 5-7: Continuous glide downriver westward (no final stop)
   { x: -125.0, y: 1.4, z: getRiverCenterZ(-125) },
   { x: -295.0, y: 1.55, z: getRiverCenterZ(-295) },
-  // 10: Clear bay UNDER Bridge 3 (bridge-west)
-  { ...TWIN_POLE_LANDMARKS.westUnderCenter },
-  // 11: Smooth continuous glide out past West Bridge over western river channel (no final stop)
   { x: -560.0, y: 2.35, z: getRiverCenterZ(-560) - 5.0 },
 ];
 
@@ -855,7 +821,7 @@ const INVESTORS_SHOWCASE_KEYS: readonly CameraKeyframe[] = [
   },
   {
     t: 47.3,
-    pos: { x: -58, y: 28, z: -88 },
+    pos: { x: -52, y: 34, z: 125 },
     target: { x: POLICE_WORLD_X, y: POLICE_GROUND_Y + 2.8, z: POLICE_WORLD_Z },
     fov: 45,
   },

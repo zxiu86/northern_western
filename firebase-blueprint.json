@@ -2,7 +2,7 @@
   "entities": {
     "PopulationGroup": {
       "title": "PopulationGroup",
-      "description": "A named resident group distributed contiguously inside a neighborhood.",
+      "description": "A named resident group distributed contiguously across River City (south bank).",
       "type": "object",
       "properties": {
         "groupId": {
@@ -18,11 +18,7 @@
         },
         "region": {
           "type": "string",
-          "enum": ["north", "south", "both"]
-        },
-        "neighborhoods": {
-          "type": "array",
-          "description": "Ordered neighborhood IDs assigned to this group (bounded <= 16)."
+          "enum": ["south", "north"]
         },
         "houseType": {
           "type": "string",
@@ -58,7 +54,6 @@
         "groupId",
         "groupName",
         "region",
-        "neighborhoods",
         "houseType",
         "animationDurationSeconds",
         "splitIndex",
@@ -69,7 +64,7 @@
     },
     "ResidentHouse": {
       "title": "ResidentHouse",
-      "description": "A unique resident house persisted with its exact Core placement, neighborhood, and group.",
+      "description": "A unique resident house persisted with its exact Core placement in South River City and group.",
       "type": "object",
       "properties": {
         "houseId": {
@@ -116,12 +111,7 @@
         },
         "region": {
           "type": "string",
-          "enum": ["north", "south"]
-        },
-        "neighborhood": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 40
+          "enum": ["south", "north"]
         },
         "slotId": {
           "type": "string",
@@ -157,7 +147,6 @@
         "groupName",
         "houseType",
         "region",
-        "neighborhood",
         "slotId",
         "positionX",
         "positionY",

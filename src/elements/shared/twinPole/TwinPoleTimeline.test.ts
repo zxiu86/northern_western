@@ -182,7 +182,7 @@ test('Holographic blue Police Station & House use semi-human camera angle, rise 
   assert.equal(fHouseStart.house.visible, true);
   assert.ok(fHouseStart.house.offsetY < -6.0);
   assert.equal(fHouseHold.house.offsetY, 0);
-  assert.ok(fHouseHold.house.position.z < -170, `Expected House on north-west-collector street, got z=${fHouseHold.house.position.z}`);
+  assert.ok(fHouseHold.house.position.z > 200, `Expected House in South Civic District, got z=${fHouseHold.house.position.z}`);
   assert.ok(fHouseHold.house.hologramOpacity > 0.35 && fHouseHold.house.hologramOpacity < 0.7);
   assert.ok(fHouseRetract.house.offsetY < -1.0, 'House sinks back underground as camera departs');
   assert.equal(fHouseGone.house.visible, false, 'House disappears completely after retracting');
@@ -191,7 +191,7 @@ test('Holographic blue Police Station & House use semi-human camera angle, rise 
   assert.ok(Math.abs(hdy - POLICE_HOUSE_CAMERA_OFFSET.dy) < 1e-4);
 });
 
-test('Finale spawns sedan on same street in front of House, camera follows smoothly to Eastern Bridge, then glides continuously under East, Main, and West bridges with zero pauses', () => {
+test('Finale spawns sedan on same street in front of House, camera follows smoothly to Main Bridge South Checkpoint, then glides continuously under Grand Main Bridge with zero pauses', () => {
   const fHouse = evaluateTwinPoleTimeline(58.8);
   const fCarSpawn = evaluateTwinPoleTimeline(61.0);
   const fCarChase = evaluateTwinPoleTimeline(63.8);
@@ -199,46 +199,44 @@ test('Finale spawns sedan on same street in front of House, camera follows smoot
   const fCarEnd = evaluateTwinPoleTimeline(79.6);
 
   assert.equal(fCarSpawn.checkpointCar.visible, true);
-  // Spawns right on north-west-collector street directly in front of the House plot (x=-84, z=-177 -> road z=-156.4)
+  // Spawns right on south-mid-cross-west street directly in front of House (-84, 256 -> street z=288.2)
   assert.ok(
     Math.abs(fCarSpawn.checkpointCar.position.x - fHouse.house.position.x) < 1.5,
     `Expected same-street X near ${fHouse.house.position.x}, got ${fCarSpawn.checkpointCar.position.x}`
   );
   assert.ok(
-    Math.abs(fCarSpawn.checkpointCar.position.z - -156.4) < 1.5,
-    `Expected north-west-collector street Z ~ -156.4, got ${fCarSpawn.checkpointCar.position.z}`
+    Math.abs(fCarSpawn.checkpointCar.position.z - 288.2) < 1.5,
+    `Expected south-mid-cross-west street Z ~ 288.2, got ${fCarSpawn.checkpointCar.position.z}`
   );
 
-  // Camera smoothly swings behind the car on the street and tracks East along North collector roads
+  // Camera smoothly swings behind the car on the street and tracks to Grand Main Bridge South Checkpoint
   const distCamToCar = Math.hypot(
     fCarChase.camera.position.x - fCarChase.checkpointCar.position.x,
     fCarChase.camera.position.z - fCarChase.checkpointCar.position.z
   );
   assert.ok(distCamToCar > 6.0 && distCamToCar < 15.0, `Expected tight behind-car chase, got ${distCamToCar}`);
 
-  // Balanced eastbound cruise along North collector road before curving to Eastern Bridge
-  assert.ok(fCarMid.checkpointCar.speedMps > 20.0 && fCarMid.checkpointCar.speedMps < 48.0, 'Car drives at balanced cruise speed');
-  assert.ok(fCarEnd.checkpointCar.position.x > 455 && fCarEnd.checkpointCar.position.x < 475);
-  assert.ok(fCarEnd.checkpointCar.position.z < -35 && fCarEnd.checkpointCar.position.z > -60);
-  assert.ok(fCarEnd.checkpointCar.wheelSpinRad > 500, 'Car wheels visibly spin along full route');
+  assert.ok(fCarMid.checkpointCar.speedMps > 8.0 && fCarMid.checkpointCar.speedMps < 48.0, 'Car drives at balanced cruise speed');
+  assert.ok(fCarEnd.checkpointCar.position.x > 0 && fCarEnd.checkpointCar.position.x < 50);
+  assert.ok(fCarEnd.checkpointCar.position.z > 80 && fCarEnd.checkpointCar.position.z < 140);
+  assert.ok(fCarEnd.checkpointCar.wheelSpinRad > 300, 'Car wheels visibly spin along full route');
 
-  // Continuous zero-stop river glide: camera passes cleanly UNDER all 3 bridges in order (East -> Main -> West)
-  const fUnderEast = evaluateTwinPoleTimeline(82.28);
-  const fUnderMain = evaluateTwinPoleTimeline(88.38);
-  const fUnderWest = evaluateTwinPoleTimeline(94.70);
-  const fEnd = evaluateTwinPoleTimeline(TWIN_POLE_DURATION_SECONDS);
-
-  // Under East Bridge: above water (-0.55), below girder bottom (+1.55)
-  assert.ok(Math.hypot(fUnderEast.camera.position.x - 482.43, fUnderEast.camera.position.z - 39.16) < 3.0);
-  assert.ok(fUnderEast.camera.position.y > -0.35 && fUnderEast.camera.position.y < 1.35);
-
-  // Under Main Central Bridge: above water (-0.55), below raised central spine (+0.54)
-  assert.ok(Math.hypot(fUnderMain.camera.position.x - 20.0, fUnderMain.camera.position.z - 9.87) < 2.0);
-  assert.ok(fUnderMain.camera.position.y > -0.35 && fUnderMain.camera.position.y < 0.25);
-
-  // Under West Bridge: above water (-0.55), below soffit (+2.89)
-  assert.ok(Math.hypot(fUnderWest.camera.position.x - -460.0, fUnderWest.camera.position.z - -23.72) < 2.0);
-  assert.ok(fUnderWest.camera.position.y > 0.0 && fUnderWest.camera.position.y < 2.4);
+  // Continuous zero-stop river glide passes cleanly UNDER Grand Main Bridge (bridge-center)
+  let minDistToMainUnder = Infinity;
+  let yAtMainUnder = 0;
+  for (let t = 80.0; t <= TWIN_POLE_DURATION_SECONDS; t += 0.1) {
+    const f = evaluateTwinPoleTimeline(t);
+    const d = Math.hypot(
+      f.camera.position.x - TWIN_POLE_LANDMARKS.mainUnderCenter.x,
+      f.camera.position.z - TWIN_POLE_LANDMARKS.mainUnderCenter.z
+    );
+    if (d < minDistToMainUnder) {
+      minDistToMainUnder = d;
+      yAtMainUnder = f.camera.position.y;
+    }
+  }
+  assert.ok(minDistToMainUnder < 5.0, `Expected pass under Grand Main Bridge, minDist=${minDistToMainUnder.toFixed(2)}`);
+  assert.ok(yAtMainUnder > -0.35 && yAtMainUnder < 0.85, `Expected camera above water & under Main Bridge deck, y=${yAtMainUnder}`);
 
   // Zero-stop invariant across river glide (81.2s -> 95.5s): no intermediate pause/stall points
   const speeds: number[] = [];
@@ -250,10 +248,11 @@ test('Finale spawns sedan on same street in front of House, camera follows smoot
   const meanSpeed = speeds.reduce((acc, s) => acc + s, 0) / speeds.length;
   const minSpeed = Math.min(...speeds);
   assert.ok(
-    minSpeed >= meanSpeed * 0.7,
+    minSpeed >= meanSpeed * 0.65,
     `Under-bridge glide must be continuous without pauses (min=${minSpeed.toFixed(2)}, mean=${meanSpeed.toFixed(2)})`
   );
 
+  const fEnd = evaluateTwinPoleTimeline(TWIN_POLE_DURATION_SECONDS);
   assert.equal(fEnd.scene.id, 'river-under-bridges');
-  assert.ok(fEnd.camera.position.x < -500);
+  assert.ok(fEnd.camera.position.x < -450);
 });

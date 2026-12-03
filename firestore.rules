@@ -41,12 +41,8 @@ service cloud.firestore {
       );
     }
 
-    function isValidRegionOrBoth(val) {
-      return val is string && (val == 'north' || val == 'south' || val == 'both');
-    }
-
     function isValidCityRegion(val) {
-      return val is string && (val == 'north' || val == 'south');
+      return val is string && (val == 'south' || val == 'north');
     }
 
     function isValidHouseType(val) {
@@ -65,7 +61,6 @@ service cloud.firestore {
           'groupId',
           'groupName',
           'region',
-          'neighborhoods',
           'houseType',
           'animationDurationSeconds',
           'splitIndex',
@@ -77,7 +72,6 @@ service cloud.firestore {
           'groupId',
           'groupName',
           'region',
-          'neighborhoods',
           'houseType',
           'animationDurationSeconds',
           'parentGroupId',
@@ -89,13 +83,7 @@ service cloud.firestore {
         isValidId(data.groupId) &&
         data.groupId == groupId &&
         data.groupName is string && data.groupName.size() >= 1 && data.groupName.size() <= 120 &&
-        isValidRegionOrBoth(data.region) &&
-        data.neighborhoods is list &&
-        data.neighborhoods.size() >= 1 &&
-        data.neighborhoods.size() <= 16 &&
-        data.neighborhoods[0] is string &&
-        data.neighborhoods[0].size() >= 1 &&
-        data.neighborhoods[0].size() <= 40 &&
+        isValidCityRegion(data.region) &&
         isValidHouseType(data.houseType) &&
         data.animationDurationSeconds is number &&
         data.animationDurationSeconds >= 0.5 &&
@@ -127,7 +115,6 @@ service cloud.firestore {
           'groupName',
           'houseType',
           'region',
-          'neighborhood',
           'slotId',
           'positionX',
           'positionY',
@@ -153,7 +140,6 @@ service cloud.firestore {
           'groupName',
           'houseType',
           'region',
-          'neighborhood',
           'slotId',
           'positionX',
           'positionY',
@@ -179,7 +165,6 @@ service cloud.firestore {
         data.groupName is string && data.groupName.size() >= 1 && data.groupName.size() <= 120 &&
         isValidHouseType(data.houseType) &&
         isValidCityRegion(data.region) &&
-        data.neighborhood is string && data.neighborhood.size() >= 1 && data.neighborhood.size() <= 40 &&
         data.slotId is string && data.slotId.size() >= 1 && data.slotId.size() <= 128 &&
         data.positionX is number &&
         data.positionY is number &&
@@ -235,7 +220,6 @@ service cloud.firestore {
         (existing().ownerUid == request.auth.uid || isAdmin()) &&
         incoming().diff(existing()).affectedKeys().hasOnly([
           'groupName',
-          'neighborhoods',
           'animationDurationSeconds',
           'updatedAt'
         ]);
@@ -277,7 +261,6 @@ service cloud.firestore {
         incoming().diff(existing()).affectedKeys().hasOnly([
           'displayName',
           'groupName',
-          'neighborhood',
           'slotId',
           'positionX',
           'positionY',

@@ -120,13 +120,13 @@ test('Terrain, Roads, and Districts build cleanly in headless worker mode with r
   assert.ok(terrainStats.triangleEstimate < 30000, `Expected terrain tris < 30k, got ${terrainStats.triangleEstimate}`);
   assert.ok(roadStats.meshCount <= 25, `Expected merged road meshCount <= 25, got ${roadStats.meshCount}`);
 
-  let instancedRoadLampMeshes = 0;
+  let instancedRoadMeshes = 0;
   roads.group.traverse((obj) => {
     if (obj instanceof THREE.InstancedMesh) {
-      instancedRoadLampMeshes += 1;
+      instancedRoadMeshes += 1;
     }
   });
-  assert.equal(instancedRoadLampMeshes, 3, 'Streetlamps should use 3 InstancedMesh batches (poles, arms, luminaires)');
+  assert.equal(instancedRoadMeshes, 0, 'All streetlights must be removed from roads');
 
   let instancedTreeMeshes = 0;
   districts.group.traverse((obj) => {

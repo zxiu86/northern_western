@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ElementSummary,
-  NeighborhoodId,
   RegionId,
   SubmissionReceipt,
   WorldSnapshot,
@@ -572,10 +571,6 @@ export default function App() {
     sceneRef.current?.cameraController.focusRegion(region);
   }, []);
 
-  const handleFocusNeighborhood = useCallback((id: NeighborhoodId) => {
-    sceneRef.current?.cameraController.focusNeighborhood(id);
-  }, []);
-
   const handleSelectElement = useCallback((id: string | null) => {
     setSelectedElementId(id);
     sceneRef.current?.highlightElement(id);
@@ -908,7 +903,6 @@ export default function App() {
             onToggleBridgeZones={handleToggleBridgeZones}
             onResetCamera={handleResetCamera}
             onFocusRegion={handleFocusRegion}
-            onFocusNeighborhood={handleFocusNeighborhood}
             onSelectElement={handleSelectElement}
             onFocusElement={handleFocusElement}
             onRemoveElement={handleRemoveElement}
@@ -918,7 +912,7 @@ export default function App() {
             onAddFollower={(follower) => Assist.addFollowerAndSync(follower)}
             onSyncFollowers={() => Assist.syncFollowers()}
             onTestBridgeRejection={() => Assist.testBridgePlacementRejection()}
-            onTestMismatchRejection={() => Assist.testRegionMismatchRejection()}
+            onTestRegionRejection={() => Assist.testRegionRejection()}
             onClearErrors={() => Core.clearErrors()}
             onEnqueueRender={handleEnqueueRender}
             onPauseRender={handlePauseRender}

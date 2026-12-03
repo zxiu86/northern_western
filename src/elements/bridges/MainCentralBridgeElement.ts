@@ -120,7 +120,6 @@ export function createMainCentralBridgeElement(manifest: ElementManifest): Eleme
   const root = new THREE.Group();
   root.name = `element-${manifest.id}`;
 
-  let lampMat: THREE.MeshStandardMaterial | null = null;
   let beaconMat: THREE.MeshStandardMaterial | null = null;
   let ledMat: THREE.MeshStandardMaterial | null = null;
   let meshCount = 0;
@@ -185,14 +184,6 @@ export function createMainCentralBridgeElement(manifest: ElementManifest): Eleme
       );
       const cableMat = tracker.trackMat(
         new THREE.MeshStandardMaterial({ color: '#cbd5e1', roughness: 0.28, metalness: 0.85 })
-      );
-      lampMat = tracker.trackMat(
-        new THREE.MeshStandardMaterial({
-          color: '#fef08a',
-          emissive: '#f59e0b',
-          emissiveIntensity: 0.45,
-          roughness: 0.2,
-        })
       );
       beaconMat = tracker.trackMat(
         new THREE.MeshStandardMaterial({
@@ -512,35 +503,6 @@ export function createMainCentralBridgeElement(manifest: ElementManifest): Eleme
         }
       }
 
-      // 3. Modern Boulevard Lamps - curved arm + LED head
-      const poleGeo = tracker.trackGeo(new THREE.CylinderGeometry(0.07, 0.13, 4.6, 8));
-      const headGeo = tracker.trackGeo(new THREE.BoxGeometry(0.95, 0.14, 0.26));
-      const headGlowGeo = tracker.trackGeo(new THREE.BoxGeometry(0.85, 0.05, 0.18));
-      for (const lz of [-len * 0.38, -len * 0.14, 0, len * 0.14, len * 0.38]) {
-        const by = deckYAt(lz) + 0.25;
-        for (const side of [-1, 1]) {
-          const lx = side * (w / 2 - 0.55);
-          const pole = new THREE.Mesh(poleGeo, steelMat);
-          pole.position.set(lx, by + 2.3, lz);
-          pole.castShadow = true;
-
-          const armStart = new THREE.Vector3(lx, by + 4.55, lz);
-          const armEnd = new THREE.Vector3(lx - side * 0.95, by + 4.25, lz);
-          const armDir = armEnd.clone().sub(armStart);
-          const arm = new THREE.Mesh(cableGeo, steelMat);
-          arm.position.copy(armStart).add(armEnd).multiplyScalar(0.5);
-          arm.scale.set(1, armDir.length(), 1);
-          arm.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), armDir.normalize());
-
-          const head = new THREE.Mesh(headGeo, steelMat);
-          head.position.copy(armEnd);
-          const glow = new THREE.Mesh(headGlowGeo, lampMat!);
-          glow.position.set(armEnd.x, armEnd.y - 0.09, armEnd.z);
-
-          bridgeGroup.add(pole, arm, head, glow);
-        }
-      }
-
       mergeStaticMeshesByMaterial(bridgeGroup, { tracker });
       root.add(bridgeGroup);
 
@@ -560,9 +522,6 @@ export function createMainCentralBridgeElement(manifest: ElementManifest): Eleme
       if (tracker.isDisposed()) return;
       const t = Math.max(0, timeSeconds);
       animTime = t;
-      if (lampMat) {
-        lampMat.emissiveIntensity = 0.3 + env.nightFactor * 2.2;
-      }
       if (ledMat) {
         ledMat.emissiveIntensity = 0.15 + env.nightFactor * 2.6;
       }
@@ -573,7 +532,6 @@ export function createMainCentralBridgeElement(manifest: ElementManifest): Eleme
     },
 
     dispose(): void {
-      lampMat = null;
       beaconMat = null;
       ledMat = null;
       tracker.disposeAll();
@@ -590,11 +548,10 @@ const mainCentralBridgeDefinition: ElementModuleDefinition = {
   id: 'bridge-main-central',
   type: 'main-central-bridge',
   label: 'Main Central Cable Bridge',
-  description: '4-lane cable-stayed arterial crossing linking North and South main boulevards.',
+  description: '4-lane cable-stayed arterial crossing linking South River City to the North International Expressway.',
   role: 'bridge',
   infrastructureSlot: 'bridge-center',
-  region: 'north',
-  neighborhood: 'north-castle',
+  region: 'south',
   defaultVariant: 'cable-stayed',
   variants: ['cable-stayed'],
   defaultFootprint: {

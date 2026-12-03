@@ -1635,8 +1635,7 @@ const m1a2AbramsDefinition = {
     {
       id: 'm1a2-abrams-01',
       name: 'M1A2 Abrams',
-      region: 'north',
-      neighborhood: 'north-castle',
+      region: 'south',
       settings: {
         turretDeg: 0,
         elevDeg: 0,

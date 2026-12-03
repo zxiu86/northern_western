@@ -2,13 +2,13 @@ import {
   ClusterSearchResult,
   ElementManifest,
   FootprintSize,
-  NeighborhoodId,
   RegionId,
   SubmissionReceipt,
   ValidLocationCandidate,
 } from '../api/APIContract';
 import { WorldAPI } from '../api/WorldAPI';
 import { Assist, DiscoveredPluginDescriptor } from '../assist/Assist';
+import { WORLD_PALETTE } from '../config/WorldPalette';
 
 export type DistributionStrategy = 'cluster' | 'balanced' | 'sequential' | 'spread';
 export type PopulationHouseType = 'house' | 'modern-villa';
@@ -16,13 +16,11 @@ export type PopulationHouseType = 'house' | 'modern-villa';
 export interface PopulationGroupConfig {
   groupId?: string;
   groupName: string;
-  region: RegionId | 'both';
-  neighborhoods?: NeighborhoodId[];
-  preferredNeighborhood?: NeighborhoodId;
+  region?: RegionId;
   distributionStrategy?: DistributionStrategy;
   houseType?: PopulationHouseType;
   animationDurationSeconds?: number;
-  maxHousesPerNeighborhood?: number;
+  maxHousesPerBatch?: number;
   parentGroupId?: string;
   splitIndex?: number;
 }
@@ -30,8 +28,7 @@ export interface PopulationGroupConfig {
 export interface PopulationGroup {
   groupId: string;
   groupName: string;
-  region: RegionId | 'both';
-  neighborhoods: NeighborhoodId[];
+  region: RegionId;
   distributionStrategy: DistributionStrategy;
   houseType: PopulationHouseType;
   animationDurationSeconds: number;
@@ -47,7 +44,6 @@ export interface ResidentInput {
   color?: string;
   accentColor?: string;
   size?: 'small' | 'medium' | 'large';
-  preferredNeighborhood?: NeighborhoodId;
   houseType?: PopulationHouseType;
 }
 
@@ -59,7 +55,6 @@ export interface ResidentRecord {
   groupId: string;
   houseType: PopulationHouseType;
   assignedRegion?: RegionId;
-  assignedNeighborhood?: NeighborhoodId;
   assignedSlotId?: string;
   position?: { x: number; y: number; z: number };
   rotationY?: number;
@@ -82,8 +77,7 @@ export interface DuplicateResidentSkip {
 export interface PersistedGroupHydrationInput {
   groupId: string;
   groupName: string;
-  region: RegionId | 'both';
-  neighborhoods: NeighborhoodId[];
+  region: RegionId;
   houseType: PopulationHouseType;
   animationDurationSeconds: number;
   parentGroupId?: string;
@@ -101,7 +95,6 @@ export interface PersistedHouseHydrationInput {
   groupName: string;
   houseType: PopulationHouseType;
   region: RegionId;
-  neighborhood: NeighborhoodId;
   slotId: string;
   positionX: number;
   positionY: number;
@@ -132,16 +125,8 @@ export type PopulationChangeListener = (snapshot: {
   residents: ResidentRecord[];
 }) => void;
 
-const PALETTE_COLORS = [
-  '#dcc3a6',
-  '#e7d6c0',
-  '#d2b494',
-  '#cbd5e1',
-  '#e2d4b7',
-  '#d8c2a8',
-];
-
-const ACCENT_COLORS = ['#9b948e', '#764523', '#64748b', '#9a3412', '#475569'];
+const PALETTE_COLORS = [...WORLD_PALETTE.architecture.residentialStucco];
+const ACCENT_COLORS = [...WORLD_PALETTE.architecture.residentialAccents];
 
 export function normalizeResidentUsername(username: string): string {
   return username.trim().replace(/^@+/, '').toLocaleLowerCase();
@@ -163,8 +148,7 @@ export function encodeUsernameDocId(normalizedUsername: string): string {
  * ARCHITECTURAL INVARIANT:
  * - Zero Three.js or DOM imports.
  * - Never computes terrain elevations, road buffers, or bridge exclusion coordinates.
- * - Queries Core exclusively via WorldAPI.getGeography(), WorldAPI.inspectSpace(),
- *   and WorldAPI.findClusterLocations() and submits houses via WorldAPI.submit().
+ * - Queries Core exclusively via WorldAPI.findClusterLocations() and submits houses via WorldAPI.submit().
  */
 class PopulationSystemService {
   private readonly groups = new Map<string, PopulationGroup>();
@@ -182,7 +166,6 @@ class PopulationSystemService {
   public listGroups(): PopulationGroup[] {
     return Array.from(this.groups.values()).map((g) => ({
       ...g,
-      neighborhoods: [...g.neighborhoods],
       residentIds: [...g.residentIds],
     }));
   }
@@ -192,7 +175,6 @@ class PopulationSystemService {
     if (!g) return undefined;
     return {
       ...g,
-      neighborhoods: [...g.neighborhoods],
       residentIds: [...g.residentIds],
     };
   }
@@ -210,24 +192,6 @@ class PopulationSystemService {
   }
 
   public createGroup(config: PopulationGroupConfig): PopulationGroup {
-    const geo = WorldAPI.getGeography();
-    const eligibleFromGeo = geo.neighborhoods
-      .filter((n) => config.region === 'both' || n.region === config.region)
-      .map((n) => n.id);
-
-    const requestedNeighborhoods = (config.neighborhoods ?? []).filter((id) =>
-      eligibleFromGeo.includes(id)
-    );
-    let neighborhoods =
-      requestedNeighborhoods.length > 0 ? requestedNeighborhoods : eligibleFromGeo;
-
-    if (config.preferredNeighborhood && neighborhoods.includes(config.preferredNeighborhood)) {
-      neighborhoods = [
-        config.preferredNeighborhood,
-        ...neighborhoods.filter((id) => id !== config.preferredNeighborhood),
-      ];
-    }
-
     const cleanName = config.groupName.trim() || `Group ${this.groups.size + 1}`;
     const rawId = config.groupId?.trim();
     const slug =
@@ -251,8 +215,7 @@ class PopulationSystemService {
     const group: PopulationGroup = {
       groupId,
       groupName: cleanName,
-      region: config.region,
-      neighborhoods,
+      region: 'south',
       distributionStrategy: config.distributionStrategy ?? 'cluster',
       houseType: config.houseType ?? 'house',
       animationDurationSeconds: Math.max(0.5, config.animationDurationSeconds ?? 2.5),
@@ -270,7 +233,7 @@ class PopulationSystemService {
   public addResidentsToGroup(
     groupId: string,
     inputs: Array<ResidentInput | string>,
-    options?: { maxHousesPerNeighborhood?: number }
+    options?: { maxHousesPerBatch?: number }
   ): GroupBuildResult {
     const primaryGroup = this.groups.get(groupId);
     if (!primaryGroup) {
@@ -311,19 +274,12 @@ class PopulationSystemService {
       };
     }
 
-    const geo = WorldAPI.getGeography();
-    const regionLookup = new Map<NeighborhoodId, RegionId>();
-    for (const n of geo.neighborhoods) {
-      regionLookup.set(n.id, n.region);
-    }
-
     const createdResidents: ResidentRecord[] = [];
     const receipts: SubmissionReceipt[] = [];
     const touchedGroups: PopulationGroup[] = [primaryGroup];
     let acceptedCount = 0;
     let rejectedCount = 0;
 
-    // Group inputs by houseType footprint if mixed, typically uniform for the group
     const primaryDescriptor = this.resolveHouseDescriptor(primaryGroup.houseType);
     const defaultFootprint: FootprintSize = primaryDescriptor
       ? { ...primaryDescriptor.defaultFootprint }
@@ -331,72 +287,39 @@ class PopulationSystemService {
         ? { width: 21, depth: 12.6 }
         : { width: 15.4, depth: 11.8 };
 
-    // Build ordered candidate neighborhoods (all eligible in selected region, starting with primaryGroup.neighborhoods)
-    const allGeoNeighborhoods = geo.neighborhoods.map((n) => n.id);
-    const sameRegionFallback = geo.neighborhoods
-      .filter((n) => primaryGroup.region === 'both' || n.region === primaryGroup.region)
-      .map((n) => n.id);
-    const candidateNeighborhoods = Array.from(
-      new Set<NeighborhoodId>([
-        ...primaryGroup.neighborhoods,
-        ...sameRegionFallback,
-        ...(primaryGroup.region === 'both' ? allGeoNeighborhoods : []),
-      ])
-    );
-
-    // Choose primary neighborhood:
-    // If user explicitly picked first neighborhood (length === 1 or preferred), respect its order;
-    // otherwise inspect Core cluster capacities and pick the ONE neighborhood that fits the whole batch side-by-side (or has the largest contiguous capacity).
-    const orderedNeighborhoods = this.orderNeighborhoodsByCapacity(
-      candidateNeighborhoods,
-      defaultFootprint,
-      dedupedInputs.length,
-      primaryGroup.neighborhoods.length === 1
-    );
+    const batchLimit =
+      typeof options?.maxHousesPerBatch === 'number' && options.maxHousesPerBatch > 0
+        ? Math.floor(options.maxHousesPerBatch)
+        : dedupedInputs.length;
 
     let cursor = 0;
-    let neighborhoodIdx = 0;
     let activeTargetGroup = primaryGroup;
     let splitIndex = 1;
     let spilloverSplitCount = 0;
-    const perNeighborhoodLimit = options?.maxHousesPerNeighborhood;
 
-    while (cursor < dedupedInputs.length && neighborhoodIdx < orderedNeighborhoods.length) {
-      const targetNeighborhood = orderedNeighborhoods[neighborhoodIdx];
-      neighborhoodIdx += 1;
-
+    while (cursor < dedupedInputs.length) {
       const remainingCount = dedupedInputs.length - cursor;
-      const requestCount =
-        typeof perNeighborhoodLimit === 'number' && perNeighborhoodLimit > 0
-          ? Math.min(remainingCount, perNeighborhoodLimit)
-          : remainingCount;
+      const chunkCount = Math.min(remainingCount, batchLimit);
 
       const clusterResult: ClusterSearchResult = WorldAPI.findClusterLocations({
-        neighborhood: targetNeighborhood,
+        region: 'south',
         footprint: defaultFootprint,
-        count: requestCount,
+        count: chunkCount,
         edgeGapMeters: 3.0,
       });
 
       if (clusterResult.locations.length === 0) {
-        continue;
+        break;
       }
 
-      // If primary group already placed houses in an earlier neighborhood (or already occupies a different neighborhood)
-      // and we had to spill into another neighborhood, create a distinct spillover group with a unique new Group ID!
-      const alreadyOccupiedOtherNeighborhood =
-        activeTargetGroup.residentIds.length > 0 &&
-        this.groupHasNeighborhoodOtherThan(activeTargetGroup.groupId, targetNeighborhood);
-
-      if (alreadyOccupiedOtherNeighborhood) {
+      if (activeTargetGroup.residentIds.length >= batchLimit) {
         splitIndex += 1;
         spilloverSplitCount += 1;
         const newGroupId = this.generateUniqueGroupId(`${primaryGroup.groupId}-p${splitIndex}`);
         const splitGroup: PopulationGroup = {
           groupId: newGroupId,
           groupName: `${primaryGroup.groupName} (${splitIndex})`,
-          region: regionLookup.get(targetNeighborhood) ?? primaryGroup.region,
-          neighborhoods: [targetNeighborhood],
+          region: 'south',
           distributionStrategy: primaryGroup.distributionStrategy,
           houseType: primaryGroup.houseType,
           animationDurationSeconds: primaryGroup.animationDurationSeconds,
@@ -408,8 +331,6 @@ class PopulationSystemService {
         this.groups.set(newGroupId, splitGroup);
         activeTargetGroup = splitGroup;
         touchedGroups.push(splitGroup);
-      } else if (activeTargetGroup.residentIds.length === 0) {
-        activeTargetGroup.neighborhoods = [targetNeighborhood];
       }
 
       const batchLocations: ValidLocationCandidate[] = clusterResult.locations;
@@ -418,12 +339,7 @@ class PopulationSystemService {
         const loc = batchLocations[i];
         cursor += 1;
 
-        const built = this.submitResidentAtLocation(
-          activeTargetGroup,
-          input,
-          loc,
-          regionLookup
-        );
+        const built = this.submitResidentAtLocation(activeTargetGroup, input, loc);
         receipts.push(built.receipt);
         createdResidents.push({ ...built.resident });
         if (built.resident.status === 'ACTIVE') {
@@ -434,12 +350,10 @@ class PopulationSystemService {
       }
     }
 
-    // Any leftovers that could not fit anywhere in the entire world
+    // Any leftovers that could not fit in South River City
     while (cursor < dedupedInputs.length) {
       const input = dedupedInputs[cursor];
       cursor += 1;
-      const fallbackNeighborhood = orderedNeighborhoods[0] || 'north-quiet';
-      const fallbackRegion = regionLookup.get(fallbackNeighborhood) ?? 'north';
       this.sequenceCounter += 1;
       const username = input.username.trim();
       const displayName = input.displayName?.trim() || username;
@@ -448,7 +362,7 @@ class PopulationSystemService {
       const err = WorldAPI.reportError(
         'src/population/PopulationSystem.ts',
         'Placement',
-        `No valid buildable location remaining in any eligible neighborhood for "@${username}".`,
+        `No valid buildable location remaining in South River City for "@${username}".`,
         elementId,
         undefined,
         { category: 'Placement error' }
@@ -457,8 +371,7 @@ class PopulationSystemService {
         elementId,
         name: `${displayName} (${username})`,
         type: activeTargetGroup.houseType,
-        region: fallbackRegion,
-        neighborhood: fallbackNeighborhood,
+        region: 'south',
         accepted: false,
         stageReached: 'FAILED',
         error: err,
@@ -500,14 +413,9 @@ class PopulationSystemService {
     config: PopulationGroupConfig,
     inputs: Array<ResidentInput | string>
   ): GroupBuildResult {
-    const group = this.createGroup({
-      ...config,
-      neighborhoods: config.preferredNeighborhood
-        ? [config.preferredNeighborhood]
-        : config.neighborhoods,
-    });
+    const group = this.createGroup(config);
     return this.addResidentsToGroup(group.groupId, inputs, {
-      maxHousesPerNeighborhood: config.maxHousesPerNeighborhood,
+      maxHousesPerBatch: config.maxHousesPerBatch,
     });
   }
 
@@ -524,8 +432,7 @@ class PopulationSystemService {
         this.groups.set(g.groupId, {
           groupId: g.groupId,
           groupName: g.groupName,
-          region: g.region,
-          neighborhoods: [...g.neighborhoods],
+          region: 'south',
           distributionStrategy: 'cluster',
           houseType: g.houseType,
           animationDurationSeconds: Math.max(0.5, g.animationDurationSeconds || 2.5),
@@ -549,8 +456,7 @@ class PopulationSystemService {
         this.groups.set(h.groupId, {
           groupId: h.groupId,
           groupName: h.groupName || h.groupId,
-          region: h.region,
-          neighborhoods: [h.neighborhood],
+          region: 'south',
           distributionStrategy: 'cluster',
           houseType: h.houseType,
           animationDurationSeconds: Math.max(0.5, h.animationDurationSeconds || 2.5),
@@ -572,8 +478,7 @@ class PopulationSystemService {
 
       const alreadyInCore = existingElementIds.has(h.elementId);
       let assignedSlotId = h.slotId;
-      let assignedRegion = h.region;
-      let assignedNeighborhood = h.neighborhood;
+      let assignedRegion: RegionId = 'south';
       let assignedPos = { x: h.positionX, y: h.positionY, z: h.positionZ };
       let assignedYaw = h.rotationY;
       let accepted = true;
@@ -584,8 +489,7 @@ class PopulationSystemService {
           id: h.elementId,
           type: descriptor.type,
           name: `${h.displayName || h.username} (${h.username})`,
-          region: h.region,
-          neighborhood: h.neighborhood,
+          region: 'south',
           groupId: h.groupId,
           groupName: h.groupName || group.groupName,
           variant: descriptor.defaultVariant,
@@ -630,7 +534,6 @@ class PopulationSystemService {
         if (res.data?.placement) {
           assignedSlotId = res.data.placement.slotId;
           assignedRegion = res.data.placement.region;
-          assignedNeighborhood = res.data.placement.neighborhood;
           assignedPos = { ...res.data.placement.position };
           assignedYaw = res.data.placement.rotationY;
         } else if (!accepted) {
@@ -647,7 +550,6 @@ class PopulationSystemService {
         groupId: h.groupId,
         houseType: h.houseType,
         assignedRegion,
-        assignedNeighborhood,
         assignedSlotId,
         position: assignedPos,
         rotationY: assignedYaw,
@@ -725,8 +627,7 @@ class PopulationSystemService {
   private submitResidentAtLocation(
     group: PopulationGroup,
     input: ResidentInput,
-    loc: ValidLocationCandidate,
-    regionLookup: Map<NeighborhoodId, RegionId>
+    loc: ValidLocationCandidate
   ): { resident: ResidentRecord; receipt: SubmissionReceipt } {
     this.sequenceCounter += 1;
     const username = input.username.trim();
@@ -740,8 +641,7 @@ class PopulationSystemService {
         ? { width: 21, depth: 12.6 }
         : { width: 15.4, depth: 11.8 };
 
-    const targetNeighborhood = loc.neighborhood;
-    const targetRegion: RegionId = regionLookup.get(targetNeighborhood) ?? loc.region;
+    const targetRegion: RegionId = loc.region;
     const residentId = encodeUsernameDocId(norm);
     const elementId = `pop-${group.groupId}-${residentId}`.slice(0, 128);
 
@@ -764,7 +664,6 @@ class PopulationSystemService {
         name: `${displayName} (${username})`,
         type: houseType,
         region: targetRegion,
-        neighborhood: targetNeighborhood,
         accepted: false,
         stageReached: 'FAILED',
         error: err,
@@ -794,7 +693,6 @@ class PopulationSystemService {
       type: descriptor.type,
       name: `${displayName} (${username})`,
       region: targetRegion,
-      neighborhood: targetNeighborhood,
       groupId: group.groupId,
       groupName: group.groupName,
       variant: descriptor.defaultVariant,
@@ -840,7 +738,6 @@ class PopulationSystemService {
       name: manifest.name,
       type: manifest.type,
       region: manifest.region,
-      neighborhood: manifest.neighborhood,
       accepted: false,
       stageReached: 'FAILED',
       error: response.error,
@@ -855,7 +752,6 @@ class PopulationSystemService {
       groupId: group.groupId,
       houseType,
       assignedRegion: receipt.placement?.region,
-      assignedNeighborhood: receipt.placement?.neighborhood,
       assignedSlotId: receipt.placement?.slotId,
       position: receipt.placement ? { ...receipt.placement.position } : undefined,
       rotationY: receipt.placement?.rotationY,
@@ -912,67 +808,6 @@ class PopulationSystemService {
       suffix += 1;
     }
     return `${cleanBase}-${suffix}`;
-  }
-
-  private groupHasNeighborhoodOtherThan(
-    groupId: string,
-    targetNeighborhood: NeighborhoodId
-  ): boolean {
-    for (const rec of this.residents.values()) {
-      if (
-        rec.groupId === groupId &&
-        rec.status === 'ACTIVE' &&
-        rec.assignedNeighborhood &&
-        rec.assignedNeighborhood !== targetNeighborhood
-      ) {
-        return true;
-      }
-    }
-    for (const el of WorldAPI.getGroupElements(groupId)) {
-      if (el.active && el.neighborhood !== targetNeighborhood) {
-        return true;
-      }
-    }
-    return false;
-  }
-
-  private orderNeighborhoodsByCapacity(
-    candidates: NeighborhoodId[],
-    footprint: FootprintSize,
-    neededCount: number,
-    preservePrimaryOrder: boolean
-  ): NeighborhoodId[] {
-    if (candidates.length <= 1) return candidates;
-    const capacities = candidates.map((id, idx) => ({
-      id,
-      idx,
-      capacity: WorldAPI.findClusterLocations({
-        neighborhood: id,
-        footprint,
-        count: Math.max(neededCount, 1),
-        edgeGapMeters: 3.0,
-      }).totalCandidateCapacity,
-    }));
-
-    if (preservePrimaryOrder) {
-      const [first, ...rest] = capacities;
-      rest.sort((a, b) => b.capacity - a.capacity);
-      return [first.id, ...rest.map((r) => r.id)];
-    }
-
-    // Prefer neighborhoods that can fit the entire group contiguously (fewest excess or lowest index),
-    // otherwise sort descending by capacity so the main batch stays together.
-    const canFitAll = capacities.filter((c) => c.capacity >= neededCount);
-    if (canFitAll.length > 0) {
-      const primary = canFitAll[0];
-      const others = capacities
-        .filter((c) => c.id !== primary.id)
-        .sort((a, b) => b.capacity - a.capacity);
-      return [primary.id, ...others.map((o) => o.id)];
-    }
-
-    capacities.sort((a, b) => b.capacity - a.capacity);
-    return capacities.map((c) => c.id);
   }
 
   private resolveHouseDescriptor(

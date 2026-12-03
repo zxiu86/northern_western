@@ -3,8 +3,6 @@ import {
   BridgeZoneInfo,
   FootprintSize,
   GeographySnapshot,
-  NeighborhoodId,
-  NeighborhoodInfo,
   RegionId,
 } from '../api/APIContract';
 import {
@@ -12,21 +10,17 @@ import {
   BridgeZoneDefinition,
   CHECKPOINT_SLOTS,
   CheckpointSlotDef,
-  NEIGHBORHOODS,
-  NeighborhoodDefinition,
   REGIONS,
   ROAD_POLYLINES,
   ROAD_ROUNDABOUTS,
   getRiverBankHalfWidth,
   getRiverCenterZ,
   getTerrainGroundHeight,
-  isPointInNeighborhoodPolygon,
 } from '../data/worldConfig';
 
 export interface PlacementSlot {
   slotId: string;
   region: RegionId;
-  neighborhood: NeighborhoodId;
   x: number;
   y: number;
   z: number;
@@ -36,39 +30,28 @@ export interface PlacementSlot {
 /**
  * Geography — Pure Authoritative Spatial Rules & Map Definitions
  * ---------------------------------------------------------------------------
- * Enforces North/South separation, winding river channel bounds, protected
- * bridge crossing corridors, checkpoint approach pads, neighborhood
- * boundaries, ground elevation, and slot grids.
+ * Enforces the open green North Reserve + International Highway boundary,
+ * South River City buildable territory, winding river channel bounds,
+ * single central Grand Crossing bridge exclusion corridor, South-side border
+ * checkpoint pads, ground elevation, and unified South City slot grid.
  */
 export class Geography {
-  private readonly neighborhoodMap = new Map<NeighborhoodId, NeighborhoodDefinition>();
   private readonly bridgeMap = new Map<BridgeId, BridgeZoneDefinition>();
   private readonly checkpointMap = new Map<string, CheckpointSlotDef>();
-  private readonly slotsByNeighborhood = new Map<NeighborhoodId, PlacementSlot[]>();
+  private readonly southBuildableSlots: PlacementSlot[];
 
   constructor() {
-    for (const n of NEIGHBORHOODS) {
-      this.neighborhoodMap.set(n.id, n);
-      this.slotsByNeighborhood.set(n.id, this.buildSlotsForNeighborhood(n));
-    }
     for (const b of BRIDGE_ZONES) {
       this.bridgeMap.set(b.id, b);
     }
     for (const cp of CHECKPOINT_SLOTS) {
       this.checkpointMap.set(cp.slotId, cp);
     }
+    this.southBuildableSlots = this.buildSouthCitySlots();
   }
 
   public isValidRegion(region: string): region is RegionId {
     return region === 'north' || region === 'south';
-  }
-
-  public isValidNeighborhood(neighborhood: string): neighborhood is NeighborhoodId {
-    return this.neighborhoodMap.has(neighborhood as NeighborhoodId);
-  }
-
-  public getNeighborhood(id: NeighborhoodId): NeighborhoodDefinition | undefined {
-    return this.neighborhoodMap.get(id);
   }
 
   public getBridgeZone(id: string): BridgeZoneDefinition | undefined {
@@ -81,11 +64,6 @@ export class Geography {
 
   public getAllCheckpointSlots(): CheckpointSlotDef[] {
     return CHECKPOINT_SLOTS;
-  }
-
-  public doesNeighborhoodBelongToRegion(neighborhood: NeighborhoodId, region: RegionId): boolean {
-    const def = this.neighborhoodMap.get(neighborhood);
-    return !!def && def.region === region;
   }
 
   public isBridgeIdentifier(zoneOrIdentifier: string | undefined): boolean {
@@ -106,7 +84,6 @@ export class Geography {
     for (const bridge of BRIDGE_ZONES) {
       const dx = x - bridge.centerX;
       const dz = z - bridge.centerZ;
-      // Project onto bridge longitudinal axis (axisX, axisZ) and lateral axis (axisZ, -axisX)
       const alongSpan = Math.abs(dx * bridge.axisX + dz * bridge.axisZ);
       const acrossSpan = Math.abs(dx * bridge.axisZ - dz * bridge.axisX);
       if (
@@ -119,14 +96,20 @@ export class Geography {
     return null;
   }
 
-  public isFootprintInsideNeighborhood(
-    neighborhood: NeighborhoodId,
+  public isPointOnSouthBank(x: number, z: number, bankBuffer = 5): boolean {
+    const rz = getRiverCenterZ(x);
+    return z - rz > getRiverBankHalfWidth(x) + bankBuffer;
+  }
+
+  public isFootprintInBuildableTerritory(
+    region: RegionId,
     x: number,
     z: number,
     footprint: FootprintSize
   ): boolean {
-    const def = this.neighborhoodMap.get(neighborhood);
-    if (!def) return false;
+    // North bank is strictly protected open green reserve + single International Highway.
+    if (region !== 'south') return false;
+
     const hw = footprint.width / 2;
     const hd = footprint.depth / 2;
     const corners: Array<[number, number]> = [
@@ -137,7 +120,8 @@ export class Geography {
       [x + hw, z + hd],
     ];
     for (const [cx, cz] of corners) {
-      if (!isPointInNeighborhoodPolygon(neighborhood, cx, cz)) return false;
+      if (cx < -765 || cx > 765 || cz > 595) return false;
+      if (!this.isPointOnSouthBank(cx, cz, 4)) return false;
       if (this.isPointInRiver(cx, cz)) return false;
       if (this.isPointInBridgeExclusionZone(cx, cz, 2)) return false;
     }
@@ -148,8 +132,12 @@ export class Geography {
     return getTerrainGroundHeight(x, z);
   }
 
-  public getSlotsForNeighborhood(id: NeighborhoodId): PlacementSlot[] {
-    return this.slotsByNeighborhood.get(id) ?? [];
+  public getAllBuildableSlots(): PlacementSlot[] {
+    return this.southBuildableSlots;
+  }
+
+  public getSlotsForRegion(region: RegionId): PlacementSlot[] {
+    return region === 'south' ? this.southBuildableSlots : [];
   }
 
   public getAllBridges(): BridgeZoneInfo[] {
@@ -162,30 +150,11 @@ export class Geography {
     }));
   }
 
-  public getSnapshot(occupancyByNeighborhood: Map<NeighborhoodId, number>): GeographySnapshot {
-    const neighborhoods: NeighborhoodInfo[] = NEIGHBORHOODS.map((n) => {
-      const slots = this.slotsByNeighborhood.get(n.id) ?? [];
-      return {
-        id: n.id,
-        region: n.region,
-        nameEn: n.nameEn,
-        nameAr: n.nameAr,
-        description: n.description,
-        center: {
-          x: (n.bounds.minX + n.bounds.maxX) / 2,
-          y: n.elevation,
-          z: (n.bounds.minZ + n.bounds.maxZ) / 2,
-        },
-        bounds: { ...n.bounds },
-        capacity: slots.length,
-        occupiedCount: occupancyByNeighborhood.get(n.id) ?? 0,
-        accentColor: n.accentColor,
-      };
-    });
-
+  public getSnapshot(occupiedUrbanCount: number): GeographySnapshot {
     return {
       regions: REGIONS.map((r) => ({ id: r.id, nameEn: r.nameEn, nameAr: r.nameAr })),
-      neighborhoods,
+      totalUrbanCapacity: this.southBuildableSlots.length,
+      occupiedUrbanCount,
       bridges: this.getAllBridges(),
     };
   }
@@ -223,13 +192,13 @@ export class Geography {
     x: number,
     z: number,
     footprint: FootprintSize = { width: 8, depth: 8 },
-    neighborhood?: NeighborhoodId
+    region: RegionId = 'south'
   ): {
     groundHeight: number;
     inRiver: boolean;
     inBridgeZone: BridgeId | null;
     nearRoadOrInfra: boolean;
-    insideRequestedNeighborhood: boolean;
+    insideBuildTerritory: boolean;
     reason: string;
   } {
     const pad = Math.max(footprint.width, footprint.depth) * 0.5;
@@ -241,19 +210,19 @@ export class Geography {
     const inBridgeZone = bridgeHit ? bridgeHit.id : null;
     const clearOfRoads = this.isClearOfRoadsAndInfra(x, z, Math.max(6, pad));
     const nearRoadOrInfra = !clearOfRoads && !inRiver && !inBridgeZone;
-    const insideRequestedNeighborhood = neighborhood
-      ? this.isFootprintInsideNeighborhood(neighborhood, x, z, footprint)
-      : true;
+    const insideBuildTerritory = this.isFootprintInBuildableTerritory(region, x, z, footprint);
 
-    let reason = 'Valid ground point clear of river, bridges, roads, and checkpoints.';
+    let reason = 'Valid South River City ground point clear of river, bridge, roads, and checkpoint.';
     if (inRiver) {
       reason = 'Blocked: point or footprint falls inside the river channel exclusion corridor.';
     } else if (bridgeHit) {
       reason = `Blocked: protected bridge zone "${bridgeHit.name}" (${bridgeHit.id}).`;
     } else if (nearRoadOrInfra) {
-      reason = 'Blocked: intersects road corridor, roundabout, or military checkpoint pad.';
-    } else if (neighborhood && !insideRequestedNeighborhood) {
-      reason = `Blocked: footprint (${footprint.width}x${footprint.depth}) extends outside neighborhood "${neighborhood}".`;
+      reason = 'Blocked: intersects road corridor, roundabout, or checkpoint pad.';
+    } else if (region !== 'south' || !this.isPointOnSouthBank(x, z, 4)) {
+      reason = 'Blocked: North bank is an open green reserve reserved exclusively for the International Highway.';
+    } else if (!insideBuildTerritory) {
+      reason = `Blocked: footprint (${footprint.width}x${footprint.depth}) extends outside South River City buildable bounds.`;
     }
 
     return {
@@ -261,41 +230,35 @@ export class Geography {
       inRiver,
       inBridgeZone,
       nearRoadOrInfra,
-      insideRequestedNeighborhood,
+      insideBuildTerritory,
       reason,
     };
   }
 
-  private buildSlotsForNeighborhood(def: NeighborhoodDefinition): PlacementSlot[] {
+  private buildSouthCitySlots(): PlacementSlot[] {
     const slots: PlacementSlot[] = [];
-    const { minX, maxX, minZ, maxZ } = def.bounds;
-    const targetCount = Math.max(16, def.slotColumns * def.slotRows);
-    const blockRot = def.blockRotation ?? 0;
+    const minX = -730;
+    const maxX = 730;
+    const minZ = 82;
+    const maxZ = 576;
+    const stepX = 32;
+    const stepZ = 28;
 
-    // Sample candidate urban block coordinates across the entire polygon territory
-    const cols = 10;
-    const rows = 9;
-    const padX = 24;
-    const padZ = 22;
-    const usableW = Math.max(40, maxX - minX - padX * 2);
-    const usableD = Math.max(40, maxZ - minZ - padZ * 2);
-
+    let row = 0;
     let index = 0;
-    for (let r = 0; r < rows && slots.length < targetCount; r++) {
-      for (let c = 0; c < cols && slots.length < targetCount; c++) {
-        const tx = cols > 1 ? c / (cols - 1) : 0.5;
-        const tz = rows > 1 ? r / (rows - 1) : 0.5;
-        const staggerX = r % 2 === 1 ? 11 : -11;
-        const x = Number((minX + padX + tx * usableW + staggerX).toFixed(2));
-        const z = Number((minZ + padZ + tz * usableD).toFixed(2));
-
-        if (!isPointInNeighborhoodPolygon(def.id, x, z)) continue;
-        if (!this.isFootprintInsideNeighborhood(def.id, x, z, { width: 8, depth: 8 })) continue;
-        if (!this.isClearOfRoadsAndInfra(x, z, 10)) continue;
+    for (let z = minZ; z <= maxZ; z += stepZ, row++) {
+      const staggerX = row % 2 === 1 ? 14 : 0;
+      for (let x = minX + staggerX; x <= maxX; x += stepX) {
+        const px = Number(x.toFixed(2));
+        const pz = Number(z.toFixed(2));
+        if (!this.isFootprintInBuildableTerritory('south', px, pz, { width: 8, depth: 8 })) {
+          continue;
+        }
+        if (!this.isClearOfRoadsAndInfra(px, pz, 10)) continue;
 
         let tooClose = false;
         for (const prev of slots) {
-          if (Math.hypot(x - prev.x, z - prev.z) < 28) {
+          if (Math.hypot(px - prev.x, pz - prev.z) < 26) {
             tooClose = true;
             break;
           }
@@ -303,16 +266,14 @@ export class Geography {
         if (tooClose) continue;
 
         index += 1;
-        const baseYaw = def.region === 'north' ? 0 : Math.PI;
-        const rotationY = Number((baseYaw + blockRot + ((r + c) % 3 - 1) * 0.08).toFixed(4));
+        const yawOffset = (((row * 7 + index) % 5) - 2) * 0.06;
         slots.push({
-          slotId: `${def.id}-slot-${index}`,
-          region: def.region,
-          neighborhood: def.id,
-          x,
-          y: this.getGroundHeightAt(x, z),
-          z,
-          rotationY,
+          slotId: `south-slot-${index}`,
+          region: 'south',
+          x: px,
+          y: this.getGroundHeightAt(px, pz),
+          z: pz,
+          rotationY: Number((Math.PI + yawOffset).toFixed(4)),
         });
       }
     }

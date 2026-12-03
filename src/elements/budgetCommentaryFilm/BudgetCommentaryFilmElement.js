@@ -2823,8 +2823,7 @@ const budgetCommentaryFilmDefinition = {
   label: 'المشهد المالي التفاعلي — الشمال والجنوب (23ث)',
   description:
     'Continuous 23s 3D financial montage synchronized with voiceover for both widescreen (16:9) and vertical short-form (9:16): North $150,000 kinetic reveal, cross-river South comparison, floating beveled glass investor comment tablet triggering +$25,000 boost, and high-detail city construction with animated profit telemetry.',
-  region: 'north',
-  neighborhood: 'north-market',
+  region: 'south',
   defaultVariant: 'financial-montage',
   variants: ['financial-montage'],
   defaultFootprint: { width: 2.4, depth: 2.4 },

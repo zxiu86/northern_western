@@ -7,6 +7,7 @@ import {
   EnvironmentUpdateState,
 } from '../../api/APIContract';
 import { CHECKPOINT_SLOTS } from '../../data/worldConfig';
+import { WORLD_PALETTE } from '../../config/WorldPalette';
 import {
   ElementResourceTracker,
   countObjectMeshAndTriangleStats,
@@ -36,25 +37,27 @@ export function createCheckpointPostElement(manifest: ElementManifest): ElementI
       const slotInfo = CHECKPOINT_SLOTS.find((s) => s.slotId === manifest.id);
       const isMain = Boolean(slotInfo?.isMainBridge || manifest.id.includes('bridge-center'));
       const halfRoadOffset = isMain ? 11.6 : 9.35; // Distance from post center (+X shoulder) to road centerline (-X)
-      const boothColor = ctx.settings.color || '#495443';
-      const accentColor = ctx.settings.accentColor || '#b91c1c';
+      const boothColor = ctx.settings.color || WORLD_PALETTE.security.soldierUniform;
+      const accentColor = ctx.settings.accentColor || WORLD_PALETTE.security.checkpointBarrierRed;
 
       const concreteMat = tracker.trackMat(
-        new THREE.MeshStandardMaterial({ color: '#838b83', roughness: 0.9, metalness: 0.04 })
+        new THREE.MeshStandardMaterial({ color: WORLD_PALETTE.security.checkpointConcrete, roughness: 0.9, metalness: 0.04 })
       );
       const boothMat = tracker.trackMat(
         new THREE.MeshStandardMaterial({ color: boothColor, roughness: 0.78, metalness: 0.14 })
       );
       const steelMat = tracker.trackMat(
-        new THREE.MeshStandardMaterial({ color: '#27313d', roughness: 0.42, metalness: 0.72 })
+        new THREE.MeshStandardMaterial({ color: WORLD_PALETTE.security.gateSteel, roughness: 0.42, metalness: 0.72 })
       );
       const hescoMat = tracker.trackMat(
         new THREE.MeshStandardMaterial({ color: '#6b705c', roughness: 0.92 })
       );
       const coneMat = tracker.trackMat(
-        new THREE.MeshStandardMaterial({ color: '#ea580c', roughness: 0.6 })
+        new THREE.MeshStandardMaterial({ color: '#d96226', roughness: 0.6 })
       );
-      const stripeTex = tracker.trackTex(createStripedAwningTexture(accentColor, '#f8fafc'));
+      const stripeTex = tracker.trackTex(
+        createStripedAwningTexture(accentColor, WORLD_PALETTE.security.checkpointBarrierWhite)
+      );
       const boomMat = tracker.trackMat(
         new THREE.MeshStandardMaterial({ color: '#ffffff', map: stripeTex, roughness: 0.55 })
       );
@@ -295,17 +298,16 @@ const checkpointPostDefinition: ElementModuleDefinition = {
   defaultVariant: 'standard',
   variants: ['standard'],
   defaultFootprint: { width: 5.6, depth: 7.8 },
-  defaultColor: '#495443',
-  defaultAccentColor: '#b91c1c',
+  defaultColor: WORLD_PALETTE.security.soldierUniform,
+  defaultAccentColor: WORLD_PALETTE.security.checkpointBarrierRed,
   instances: postSlots.map((slot) => ({
     id: slot.slotId,
     name: `${slot.bridgeId.replace('bridge-', '').toUpperCase()} ${slot.side.toUpperCase()} Checkpoint Post`,
     region: slot.region,
-    neighborhood: slot.neighborhood,
     role: 'checkpoint',
     infrastructureSlot: slot.slotId,
-    color: '#495443',
-    accentColor: '#b91c1c',
+    color: WORLD_PALETTE.security.soldierUniform,
+    accentColor: WORLD_PALETTE.security.checkpointBarrierRed,
     footprint: { width: slot.width, depth: slot.depth },
     source: `Bridge security post at ${slot.bridgeId} (${slot.side} approach)`,
   })),

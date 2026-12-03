@@ -430,9 +430,8 @@ const cinematicCameraDefinition: ElementModuleDefinition = {
   name: 'Cinematic World Tour',
   label: 'Cinematic Camera Director',
   description:
-    'Autonomous 8-stage cinematic world tour flying over North/South neighborhoods, winding river, 3 bridges, and live elements while yielding gracefully to manual user input.',
-  region: 'north',
-  neighborhood: 'north-castle',
+    'Autonomous 8-stage cinematic world tour flying over South River City, the winding river, Grand Main Bridge, and the North Reserve International Highway while yielding gracefully to manual user input.',
+  region: 'south',
   autoSpawn: false,
   defaultVariant: 'world-tour',
   variants: ['world-tour'],

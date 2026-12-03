@@ -248,7 +248,6 @@ export function buildGroupAnimationCatalog(
     name: g.groupName,
     type: 'population-group',
     region: g.regions.join('/'),
-    neighborhood: g.neighborhoods.join(', '),
     isCameraDirector: false,
     defaultDurationSeconds: g.durationSeconds,
     label: `[Group: ${g.groupId}] ${g.groupName} (${g.activeCount} elements · ${g.durationSeconds}s)`,
@@ -288,12 +287,11 @@ export function buildAnimationCatalog(
       name: el.name,
       type: el.type,
       region: el.region,
-      neighborhood: el.neighborhood,
       isCameraDirector: isDir,
       defaultDurationSeconds,
       label: isDir
         ? `${el.name} (Full World Cinematic Tour · ${defaultDurationSeconds}s)`
-        : `${el.name} (${el.type} · ${el.neighborhood} · ${defaultDurationSeconds}s)`,
+        : `${el.name} (${el.type} · ${el.region} · ${defaultDurationSeconds}s)`,
     };
   });
 

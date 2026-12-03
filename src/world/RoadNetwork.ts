@@ -33,10 +33,13 @@ export interface RoadPoint {
 
 interface RawPolyChain {
   roadId: string;
+  subIndex: number;
   tier: RoadTier | 'roundabout' | 'bridge';
   closed: boolean;
   points: Point2D[];
   bridge?: BridgeZoneDefinition;
+  exitRoundaboutId?: string;
+  enterRoundaboutId?: string;
 }
 
 interface MutableNode {
@@ -65,6 +68,7 @@ function dist2D(ax: number, az: number, bx: number, bz: number): number {
 
 function getTierYOffset(tier: RoadTier | 'roundabout' | 'bridge'): number {
   if (tier === 'roundabout') return 0.27;
+  if (tier === 'highway') return 0.26;
   if (tier === 'arterial') return 0.24;
   if (tier === 'secondary') return 0.21;
   if (tier === 'local') return 0.17;
@@ -78,24 +82,8 @@ function getSurfaceElevationAt(
   bridge?: BridgeZoneDefinition
 ): number {
   if (bridge) {
-    // Project (x, z) onto bridge North->South local span coordinate [-len/2, +len/2]
-    const dx = x - bridge.centerX;
-    const dz = z - bridge.centerZ;
-    const localS = dx * bridge.axisX + dz * bridge.axisZ;
-    const halfLen = bridge.deckLength / 2;
-    const apronLen = bridge.id === 'bridge-center' ? 6.5 : 5.5;
-    const baseOffset = bridge.id === 'bridge-center' ? 0.24 : 0.21;
-    const archRise =
-      bridge.id === 'bridge-center' ? 3.2 : bridge.id === 'bridge-west' ? 1.9 : 1.75;
-
-    if (Math.abs(localS) >= halfLen - apronLen) {
-      return Number((bridge.deckElevation + baseOffset).toFixed(3));
-    }
-    const spanStart = -halfLen + apronLen;
-    const spanLen = bridge.deckLength - apronLen * 2;
-    const u = (localS - spanStart) / Math.max(spanLen, 1);
-    const crown = 0.5 * (1 - Math.cos(u * Math.PI * 2)) * archRise;
-    return Number((bridge.deckElevation + baseOffset + crown).toFixed(3));
+    // Level horizontal bridge deck matches MainCentralBridgeElement (y = deckElevation + 0.24)
+    return Number((bridge.deckElevation + 0.24).toFixed(3));
   }
 
   return Number((getTerrainGroundHeight(x, z) + getTierYOffset(tier)).toFixed(3));
@@ -113,6 +101,15 @@ function trimEndpointToRoundaboutRing(
     x: roundCoord(rb.center.x + (dx / len) * rb.radius),
     z: roundCoord(rb.center.z + (dz / len) * rb.radius),
   };
+}
+
+function findRoundaboutAtPoint(pt: Point2D): RoundaboutDef | undefined {
+  for (const rb of ROAD_ROUNDABOUTS) {
+    if (dist2D(pt.x, pt.z, rb.center.x, rb.center.z) < 1.0) {
+      return rb;
+    }
+  }
+  return undefined;
 }
 
 function segmentIntersection2D(
@@ -211,6 +208,33 @@ function sampleSegmentDistances(segLen: number): number[] {
   return out;
 }
 
+function getShortestRingArc(
+  ringOrder: string[],
+  fromNodeId: string,
+  toNodeId: string
+): string[] {
+  const n = ringOrder.length;
+  if (n === 0 || fromNodeId === toNodeId) return [];
+  const startIdx = ringOrder.indexOf(fromNodeId);
+  const endIdx = ringOrder.indexOf(toNodeId);
+  if (startIdx < 0 || endIdx < 0) return [];
+
+  const fwdSteps = (endIdx - startIdx + n) % n;
+  const bwdSteps = (startIdx - endIdx + n) % n;
+  const arc: string[] = [];
+
+  if (fwdSteps <= bwdSteps) {
+    for (let s = 1; s < fwdSteps; s++) {
+      arc.push(ringOrder[(startIdx + s) % n]);
+    }
+  } else {
+    for (let s = 1; s < bwdSteps; s++) {
+      arc.push(ringOrder[(startIdx - s + n) % n]);
+    }
+  }
+  return arc;
+}
+
 interface RoadGraphData {
   points: readonly RoadPoint[];
   pointById: ReadonlyMap<string, RoadPoint>;
@@ -221,7 +245,7 @@ interface RoadGraphData {
 }
 
 function buildWorldRoadGraph(): RoadGraphData {
-  // 1. Collect road chains (polylines trimmed cleanly onto roundabout perimeters + bridge spans)
+  // 1. Collect road chains, trimming & splitting cleanly around roundabout perimeters
   const rawChains: RawPolyChain[] = [];
   const roundaboutEntryPoints = new Map<string, Point2D[]>();
   for (const rb of ROAD_ROUNDABOUTS) {
@@ -230,26 +254,72 @@ function buildWorldRoadGraph(): RoadGraphData {
 
   for (const def of ROAD_POLYLINES) {
     const pts = def.points.map((p) => ({ x: p.x, z: p.z }));
-    // Trim start/end if touching a roundabout hub so roads connect on the roundabout circle
-    if (pts.length >= 2) {
-      for (const rb of ROAD_ROUNDABOUTS) {
-        if (dist2D(pts[0].x, pts[0].z, rb.center.x, rb.center.z) < 1.0) {
-          pts[0] = trimEndpointToRoundaboutRing(pts[0], pts[1], rb);
-          roundaboutEntryPoints.get(rb.id)!.push(pts[0]);
-        }
-        const lastIdx = pts.length - 1;
-        if (dist2D(pts[lastIdx].x, pts[lastIdx].z, rb.center.x, rb.center.z) < 1.0) {
-          pts[lastIdx] = trimEndpointToRoundaboutRing(pts[lastIdx], pts[lastIdx - 1], rb);
-          roundaboutEntryPoints.get(rb.id)!.push(pts[lastIdx]);
-        }
+    if (pts.length < 2) continue;
+
+    let currentPts: Point2D[] = [];
+    let currentEnterRbId: string | undefined;
+    let subIndex = 0;
+
+    for (let k = 0; k < pts.length; k++) {
+      const pt = pts[k];
+      const rb = findRoundaboutAtPoint(pt);
+
+      if (!rb) {
+        currentPts.push(pt);
+        continue;
+      }
+
+      if (k === 0) {
+        const rimStart = trimEndpointToRoundaboutRing(pt, pts[1], rb);
+        roundaboutEntryPoints.get(rb.id)!.push(rimStart);
+        currentPts.push(rimStart);
+      } else if (k === pts.length - 1) {
+        const rimEnd = trimEndpointToRoundaboutRing(pt, pts[k - 1], rb);
+        roundaboutEntryPoints.get(rb.id)!.push(rimEnd);
+        currentPts.push(rimEnd);
+        rawChains.push({
+          roadId: def.id,
+          subIndex: subIndex++,
+          tier: def.tier,
+          closed: false,
+          points: currentPts,
+          enterRoundaboutId: currentEnterRbId,
+          exitRoundaboutId: rb.id,
+        });
+        currentPts = [];
+        currentEnterRbId = undefined;
+      } else {
+        // Interior vertex passes through a roundabout center: split cleanly at incoming & outgoing rim points
+        const rimIn = trimEndpointToRoundaboutRing(pt, pts[k - 1], rb);
+        const rimOut = trimEndpointToRoundaboutRing(pt, pts[k + 1], rb);
+        roundaboutEntryPoints.get(rb.id)!.push(rimIn, rimOut);
+
+        currentPts.push(rimIn);
+        rawChains.push({
+          roadId: def.id,
+          subIndex: subIndex++,
+          tier: def.tier,
+          closed: false,
+          points: currentPts,
+          enterRoundaboutId: currentEnterRbId,
+          exitRoundaboutId: rb.id,
+        });
+
+        currentPts = [rimOut];
+        currentEnterRbId = rb.id;
       }
     }
-    rawChains.push({
-      roadId: def.id,
-      tier: def.tier,
-      closed: Boolean(def.closed),
-      points: pts,
-    });
+
+    if (currentPts.length >= 2) {
+      rawChains.push({
+        roadId: def.id,
+        subIndex: subIndex++,
+        tier: def.tier,
+        closed: Boolean(def.closed),
+        points: currentPts,
+        enterRoundaboutId: currentEnterRbId,
+      });
+    }
   }
 
   // Split any remaining crossing polyline segments at exact intersection points
@@ -259,6 +329,7 @@ function buildWorldRoadGraph(): RoadGraphData {
   for (const bridge of BRIDGE_ZONES) {
     chains.push({
       roadId: bridge.id,
+      subIndex: 0,
       tier: 'bridge',
       closed: false,
       points: [
@@ -273,6 +344,7 @@ function buildWorldRoadGraph(): RoadGraphData {
   const nodes: MutableNode[] = [];
   const nodeById = new Map<string, MutableNode>();
   const roadOrderIds = new Map<string, string[]>();
+  const chainSamples: Array<{ chain: RawPolyChain; ids: string[] }> = [];
   let nextPointNum = 1;
 
   const createNode = (
@@ -375,14 +447,13 @@ function buildWorldRoadGraph(): RoadGraphData {
       linkSequential(prevNode, first);
     }
 
-    roadOrderIds.set(chain.roadId, ordered);
+    chainSamples.push({ chain, ids: ordered });
   }
 
   // 3. Build Roundabout Ring Points every ~10m around each roundabout circle,
   //    passing seamlessly through all entering road anchor points on the ring!
   for (const rb of ROAD_ROUNDABOUTS) {
     const entries = roundaboutEntryPoints.get(rb.id) ?? [];
-    // Sort entry points counterclockwise around circle center
     const sortedEntries = entries
       .map((pt) => {
         let angle = Math.atan2(pt.z - rb.center.z, pt.x - rb.center.x);
@@ -391,7 +462,6 @@ function buildWorldRoadGraph(): RoadGraphData {
       })
       .sort((a, b) => a.angle - b.angle);
 
-    // Deduplicate near-identical angles
     const uniqueEntries: Array<{ node: MutableNode; angle: number }> = [];
     for (const item of sortedEntries) {
       const node = getOrCreateAnchorNode(item.pt, rb.id, 'roundabout');
@@ -436,6 +506,38 @@ function buildWorldRoadGraph(): RoadGraphData {
     }
 
     roadOrderIds.set(rb.id, ordered);
+  }
+
+  // Assemble continuous ordered point sequences per roadId (bridging split chains across roundabout ring arcs)
+  const chainsByRoadId = new Map<string, Array<{ chain: RawPolyChain; ids: string[] }>>();
+  for (const item of chainSamples) {
+    let list = chainsByRoadId.get(item.chain.roadId);
+    if (!list) {
+      list = [];
+      chainsByRoadId.set(item.chain.roadId, list);
+    }
+    list.push(item);
+  }
+
+  for (const [roadId, subChains] of chainsByRoadId.entries()) {
+    subChains.sort((a, b) => a.chain.subIndex - b.chain.subIndex);
+    const combined: string[] = [];
+    for (let i = 0; i < subChains.length; i++) {
+      const part = subChains[i];
+      if (i > 0 && part.chain.enterRoundaboutId) {
+        const ringOrder = roadOrderIds.get(part.chain.enterRoundaboutId) ?? [];
+        const prevEndId = combined[combined.length - 1];
+        const nextStartId = part.ids[0];
+        const arcIds = getShortestRingArc(ringOrder, prevEndId, nextStartId);
+        combined.push(...arcIds);
+      }
+      for (const id of part.ids) {
+        if (combined[combined.length - 1] !== id) {
+          combined.push(id);
+        }
+      }
+    }
+    roadOrderIds.set(roadId, combined);
   }
 
   // 4. Freeze final immutable RoadPoint objects

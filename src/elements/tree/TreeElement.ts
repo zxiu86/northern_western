@@ -5,6 +5,7 @@ import {
   ElementManifest,
   ElementModuleDefinition,
 } from '../../api/APIContract';
+import { WORLD_PALETTE } from '../../config/WorldPalette';
 import {
   ElementResourceTracker,
   countObjectMeshAndTriangleStats,
@@ -42,14 +43,25 @@ export function createTreeElement(manifest: ElementManifest): ElementInstance {
             : 'cypress';
 
       const barkMat = tracker.trackMat(
-        new THREE.MeshStandardMaterial({ color: variant === 'palm' ? '#7c5c42' : '#5b402c', roughness: 0.92, metalness: 0.02 })
+        new THREE.MeshStandardMaterial({
+          color: variant === 'palm' ? WORLD_PALETTE.foliage.barkWarm : WORLD_PALETTE.foliage.barkDark,
+          roughness: 0.92,
+          metalness: 0.02,
+        })
       );
       const foliageColor =
-        ctx.settings.color || (variant === 'palm' ? '#4a8f4d' : variant === 'cypress' ? '#365f44' : '#4b7f48');
+        ctx.settings.color ||
+        (variant === 'palm'
+          ? WORLD_PALETTE.foliage.palmFrond
+          : variant === 'cypress'
+            ? WORLD_PALETTE.foliage.cypressNeedle
+            : WORLD_PALETTE.foliage.oakLeaf);
       const leafMat = tracker.trackMat(
-        new THREE.MeshStandardMaterial({ color: foliageColor, roughness: 0.78, metalness: 0.03 })
+        new THREE.MeshStandardMaterial({ color: foliageColor, roughness: 0.8, metalness: 0.02 })
       );
-      const stoneMat = tracker.trackMat(new THREE.MeshStandardMaterial({ color: '#8a857b', roughness: 0.9 }));
+      const stoneMat = tracker.trackMat(
+        new THREE.MeshStandardMaterial({ color: WORLD_PALETTE.architecture.plinthStone, roughness: 0.9 })
+      );
 
       const group = new THREE.Group();
 
@@ -173,8 +185,8 @@ const treeDefinition: ElementModuleDefinition = {
   defaultVariant: 'standard',
   variants: ['standard', 'palm', 'cypress', 'oak'],
   defaultFootprint: { width: 2.8, depth: 2.8 },
-  defaultColor: '#4a8f4d',
-  defaultAccentColor: '#5b402c',
+  defaultColor: WORLD_PALETTE.foliage.palmFrond,
+  defaultAccentColor: WORLD_PALETTE.foliage.barkDark,
   instances: [],
   animation: {
     riseOnMount: true,

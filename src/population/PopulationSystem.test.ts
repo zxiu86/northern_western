@@ -70,7 +70,7 @@ test('PopulationSystem, Persistence, and AdminPage maintain strict Three.js/DOM 
   );
 });
 
-test('PopulationSystem clusters an entire group together in ONE neighborhood with exact 3m edge-to-edge spacing', async () => {
+test('PopulationSystem clusters an entire group together in South River City with exact 3m edge-to-edge spacing', async () => {
   const diskModules = await loadDiskElementsForNodeTest();
   Assist.bootstrapWorld(diskModules);
   PopulationSystem.clearAllGroups();
@@ -80,8 +80,7 @@ test('PopulationSystem clusters an entire group together in ONE neighborhood wit
     {
       groupId,
       groupName: 'Cluster Alpha',
-      region: 'north',
-      preferredNeighborhood: 'north-quiet',
+      region: 'south',
       distributionStrategy: 'cluster',
       houseType: 'house',
       animationDurationSeconds: 3.0,
@@ -94,9 +93,9 @@ test('PopulationSystem clusters an entire group together in ONE neighborhood wit
   assert.equal(res.groups.length, 1);
   assert.equal(res.spilloverSplitCount, 0);
 
-  // All 4 houses must sit in the single chosen neighborhood
-  const neighborhoods = new Set(res.residents.map((r) => r.assignedNeighborhood));
-  assert.deepEqual([...neighborhoods], ['north-quiet']);
+  // All 4 houses must sit in South River City
+  const regions = new Set(res.residents.map((r) => r.assignedRegion));
+  assert.deepEqual([...regions], ['south']);
 
   const groupElements = WorldAPI.getGroupElements(groupId);
   assert.equal(groupElements.length, 4);
@@ -136,7 +135,7 @@ test('PopulationSystem clusters an entire group together in ONE neighborhood wit
   PopulationSystem.removeGroup(groupId);
 });
 
-test('PopulationSystem splits overflow houses into another neighborhood with a new unique Group ID', async () => {
+test('PopulationSystem splits overflow houses across batches with a new unique Group ID', async () => {
   const diskModules = await loadDiskElementsForNodeTest();
   Assist.bootstrapWorld(diskModules);
   PopulationSystem.clearAllGroups();
@@ -146,9 +145,8 @@ test('PopulationSystem splits overflow houses into another neighborhood with a n
     {
       groupId,
       groupName: 'Spillover Group',
-      region: 'both',
-      preferredNeighborhood: 'north-quiet',
-      maxHousesPerNeighborhood: 2,
+      region: 'south',
+      maxHousesPerBatch: 2,
       houseType: 'house',
       animationDurationSeconds: 2.5,
     },
@@ -157,7 +155,7 @@ test('PopulationSystem splits overflow houses into another neighborhood with a n
 
   assert.equal(res.acceptedCount, 5);
   assert.equal(res.rejectedCount, 0);
-  assert.equal(res.groups.length, 3, '5 houses at 2/neighborhood must split into 3 unique groups');
+  assert.equal(res.groups.length, 3, '5 houses at 2/batch must split into 3 unique groups');
   assert.equal(res.spilloverSplitCount, 2);
 
   const uniqueGroupIds = new Set(res.groups.map((g) => g.groupId));
@@ -166,12 +164,11 @@ test('PopulationSystem splits overflow houses into another neighborhood with a n
   assert.equal(res.groups[1].parentGroupId, groupId);
   assert.equal(res.groups[2].parentGroupId, groupId);
 
-  // Each split group occupies strictly 1 neighborhood
+  // Each split group sits in South River City
   for (const g of res.groups) {
     const members = WorldAPI.getGroupElements(g.groupId);
     assert.ok(members.length >= 1 && members.length <= 2);
-    const nhSet = new Set(members.map((m) => m.neighborhood));
-    assert.equal(nhSet.size, 1);
+    assert.ok(members.every((m) => m.region === 'south'));
   }
 
   for (const g of res.groups) {
@@ -188,7 +185,7 @@ test('PopulationSystem strictly forbids duplicate usernames within a batch and a
     {
       groupId: 'test-dedup-1',
       groupName: 'Dedup Batch 1',
-      region: 'north',
+      region: 'south',
     },
     ['Layla', 'layla', '@LAYLA', 'Omar', 'omar']
   );
@@ -204,7 +201,7 @@ test('PopulationSystem strictly forbids duplicate usernames within a batch and a
     {
       groupId: 'test-dedup-2',
       groupName: 'Dedup Batch 2',
-      region: 'north',
+      region: 'south',
     },
     ['@layla', 'OMAR', 'Noor']
   );
@@ -220,7 +217,7 @@ test('PopulationSystem strictly forbids duplicate usernames within a batch and a
   PopulationSystem.removeGroup('test-dedup-2');
 });
 
-test('PopulationSystem.hydratePersistedWorld restores saved coordinates, slots, neighborhoods, and groups', async () => {
+test('PopulationSystem.hydratePersistedWorld restores saved coordinates, slots, and groups', async () => {
   const diskModules = await loadDiskElementsForNodeTest();
   Assist.bootstrapWorld(diskModules);
   PopulationSystem.clearAllGroups();
@@ -230,7 +227,6 @@ test('PopulationSystem.hydratePersistedWorld restores saved coordinates, slots, 
       groupId: 'test-hydrate-grp',
       groupName: 'Hydrated Residents',
       region: 'south',
-      preferredNeighborhood: 'south-palms',
       animationDurationSeconds: 4.0,
     },
     ['khaled', 'mona']
@@ -241,7 +237,6 @@ test('PopulationSystem.hydratePersistedWorld restores saved coordinates, slots, 
     groupId: g.groupId,
     groupName: g.groupName,
     region: g.region,
-    neighborhoods: g.neighborhoods,
     houseType: g.houseType,
     animationDurationSeconds: g.animationDurationSeconds,
     ...(g.parentGroupId ? { parentGroupId: g.parentGroupId } : {}),
@@ -259,7 +254,6 @@ test('PopulationSystem.hydratePersistedWorld restores saved coordinates, slots, 
     groupName: buildRes.group.groupName,
     houseType: r.houseType,
     region: r.assignedRegion!,
-    neighborhood: r.assignedNeighborhood!,
     slotId: r.assignedSlotId!,
     positionX: r.position!.x,
     positionY: r.position!.y,
@@ -267,8 +261,8 @@ test('PopulationSystem.hydratePersistedWorld restores saved coordinates, slots, 
     rotationY: r.rotationY ?? 0,
     footprintWidth: r.footprint!.width,
     footprintDepth: r.footprint!.depth,
-    color: r.color || '#dcc3a6',
-    accentColor: r.accentColor || '#764523',
+    color: r.color || '#ddd6ca',
+    accentColor: r.accentColor || '#5c3d28',
     size: r.size,
     animationDurationSeconds: 4.0,
     createdAt: r.createdAt,
@@ -287,7 +281,7 @@ test('PopulationSystem.hydratePersistedWorld restores saved coordinates, slots, 
   for (const saved of savedHouses) {
     const el = restoredElements.find((e) => e.id === saved.elementId);
     assert.ok(el, `Restored element ${saved.elementId} missing`);
-    assert.equal(el!.neighborhood, saved.neighborhood);
+    assert.equal(el!.region, saved.region);
     assert.equal(el!.placement.slotId, saved.slotId);
     assert.ok(Math.abs(el!.placement.position.x - saved.positionX) < 0.01);
     assert.ok(Math.abs(el!.placement.position.z - saved.positionZ) < 0.01);

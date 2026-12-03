@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import {
-  NEIGHBORHOODS,
   ROAD_POLYLINES,
   ROAD_ROUNDABOUTS,
   WORLD_DIMENSIONS,
@@ -8,6 +7,7 @@ import {
   getRiverCenterZ,
 } from '../data/worldConfig';
 import { TerrainConfig } from '../config/WorldConfigTypes';
+import { WORLD_PALETTE } from '../config/WorldPalette';
 import { Core } from '../kernel/Core';
 
 export type DistrictsNatureConfig = Pick<
@@ -30,7 +30,8 @@ function isNearRoadWaterOrInfra(
   allSlots: Array<{ x: number; z: number }>
 ): boolean {
   const rz = getRiverCenterZ(x);
-  if (Math.abs(z - rz) < getRiverBankHalfWidth(x) + 15) return true;
+  // Keep North bank strictly empty green meadow + International Highway (zero trees/foliage north of river)
+  if (z < rz + getRiverBankHalfWidth(x) + 15) return true;
   if (Core.geography.isPointInBridgeExclusionZone(x, z, 28)) return true;
 
   for (const cp of Core.geography.getAllCheckpointSlots()) {
@@ -63,8 +64,8 @@ function isNearRoadWaterOrInfra(
 }
 
 /**
- * Renders dense multi-tier instanced groves across open terrain without overlapping
- * roads, river, bridges, checkpoints, or Core placement slots.
+ * Renders multi-tier instanced groves across South River City parkland & riverfront
+ * while keeping the North bank completely open green terrain and avoiding roads/lots.
  */
 export function createDistricts(
   _maxAnisotropy = 4,
@@ -77,23 +78,31 @@ export function createDistricts(
   const geos: THREE.BufferGeometry[] = [];
   const mats: THREE.Material[] = [];
 
-  const allSlots = NEIGHBORHOODS.flatMap((n) => Core.geography.getSlotsForNeighborhood(n.id));
+  const allSlots = Core.geography.getAllBuildableSlots();
 
-  // Multi-Tier Natural Groves across green neighborhoods, parks, riverbanks & outer hills
   const trunkGeo = new THREE.CylinderGeometry(0.36, 0.58, 4.2, 6);
   const lowerCanopyGeo = new THREE.DodecahedronGeometry(2.6, 0);
   const upperCanopyGeo = new THREE.ConeGeometry(2.15, 5.4, 7);
-  const trunkMat = new THREE.MeshStandardMaterial({ color: '#583f28', roughness: 0.92, envMapIntensity: 0.18 });
-  const canopyMat = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.86, envMapIntensity: 0.22 });
+  const trunkMat = new THREE.MeshStandardMaterial({
+    color: WORLD_PALETTE.foliage.barkDark,
+    roughness: 0.92,
+    envMapIntensity: 0.2,
+  });
+  const canopyMat = new THREE.MeshStandardMaterial({
+    color: '#ffffff',
+    roughness: 0.85,
+    envMapIntensity: 0.24,
+  });
   geos.push(trunkGeo, lowerCanopyGeo, upperCanopyGeo);
   mats.push(trunkMat, canopyMat);
 
   const treeSpots: Array<[number, number]> = [];
-  for (let i = 0; i < 1500 && treeSpots.length < 360; i++) {
+  for (let i = 0; i < 1600 && treeSpots.length < 220; i++) {
     const hx = ((Math.sin(i * 12.9898) * 43758.5453) % 1 + 1) % 1;
     const hz = ((Math.sin(i * 78.233 + 1.7) * 28411.123) % 1 + 1) % 1;
-    const tx = (hx * 2 - 1) * (WORLD_DIMENSIONS.playableHalfWidth + 110);
-    const tz = (hz * 2 - 1) * (WORLD_DIMENSIONS.playableHalfDepth + 95);
+    const tx = (hx * 2 - 1) * (WORLD_DIMENSIONS.playableHalfWidth + 80);
+    // Bias sampling purely onto the South bank (z >= 40)
+    const tz = 45 + hz * (WORLD_DIMENSIONS.playableHalfDepth + 55);
 
     if (isNearRoadWaterOrInfra(tx, tz, 8.5, 10.5, allSlots)) continue;
 
@@ -101,13 +110,13 @@ export function createDistricts(
   }
 
   for (const rb of ROAD_ROUNDABOUTS) {
-    if (rb.hasIslandPlaza) {
+    if (rb.hasIslandPlaza && rb.region === 'south') {
       treeSpots.push([rb.center.x, rb.center.z]);
     }
   }
 
   interface QuadrantChunk {
-    spots: Array<{ tx: number; tz: number; gy: number; baseScale: number; isNorth: boolean; yaw: number; idx: number }>;
+    spots: Array<{ tx: number; tz: number; gy: number; baseScale: number; yaw: number; idx: number }>;
     trunks: THREE.InstancedMesh;
     lowerCanopies: THREE.InstancedMesh;
     upperCanopies: THREE.InstancedMesh;
@@ -118,9 +127,8 @@ export function createDistricts(
     const [tx, tz] = treeSpots[i];
     const gy = Core.geography.getGroundHeightAt(tx, tz);
     const baseScale = 0.82 + (i % 5) * 0.14;
-    const isNorth = tz < getRiverCenterZ(tx);
-    const q = (tx >= 0 ? 1 : 0) | (tz >= 0 ? 2 : 0);
-    quadrantBins[q].push({ tx, tz, gy, baseScale, isNorth, yaw: i * 0.9, idx: i });
+    const q = (tx >= 0 ? 1 : 0) | (tz >= 320 ? 2 : 0);
+    quadrantBins[q].push({ tx, tz, gy, baseScale, yaw: i * 0.9, idx: i });
   }
 
   const chunks: QuadrantChunk[] = [];
@@ -145,7 +153,6 @@ export function createDistricts(
   const dummy = new THREE.Object3D();
   const col = new THREE.Color();
   const baseFoliageColor = new THREE.Color();
-  const northTint = new THREE.Color();
   const southTint = new THREE.Color();
 
   let lastScale = -1;
@@ -159,8 +166,7 @@ export function createDistricts(
     if (colorChanged) {
       lastFoliageHex = cfg.foliageColor;
       baseFoliageColor.set(cfg.foliageColor);
-      northTint.copy(baseFoliageColor).offsetHSL(0.015, -0.03, -0.04);
-      southTint.copy(baseFoliageColor).offsetHSL(-0.01, 0.02, 0.03);
+      southTint.copy(baseFoliageColor).offsetHSL(-0.008, 0.015, 0.025);
     }
     if (scaleChanged) {
       lastScale = cfg.treeScale;
@@ -211,10 +217,10 @@ export function createDistricts(
         for (let i = 0; i < chunk.spots.length; i++) {
           const m = chunk.spots[i];
           col
-            .copy(m.isNorth ? northTint : southTint)
-            .offsetHSL(((m.idx % 3) - 1) * 0.025, 0, ((m.idx % 5) - 2) * 0.03);
+            .copy(southTint)
+            .offsetHSL(((m.idx % 3) - 1) * 0.02, 0, ((m.idx % 5) - 2) * 0.025);
           chunk.lowerCanopies.setColorAt(i, col);
-          col.offsetHSL(0, 0, 0.04);
+          col.offsetHSL(0, 0, 0.035);
           chunk.upperCanopies.setColorAt(i, col);
         }
         if (chunk.lowerCanopies.instanceColor) chunk.lowerCanopies.instanceColor.needsUpdate = true;
@@ -224,7 +230,7 @@ export function createDistricts(
   };
 
   applyNatureConfig({
-    foliageColor: '#427141',
+    foliageColor: WORLD_PALETTE.foliage.baseFoliage,
     treeDensity: 1.0,
     treeScale: 1.0,
   });

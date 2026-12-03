@@ -1,6 +1,6 @@
 # Road Logic Guide (`roadlogic.md`)
 
-دليل ربط أي عنصر متحرك (سيارة، مركبة، دورية، باص، قافلة) بشبكة نقاط الطرق في العالم وجعله يسير عليها بدقة وسلاسة.
+دليل ربط أي عنصر متحرك (سيارة، مركبة، دورية، باص، قافلة) بشبكة نقاط الطرق في عالم **مدينة النهر** وجعله يسير عليها بدقة وسلاسة.
 
 ---
 
@@ -9,7 +9,7 @@
 ملف `RoadNetwork.ts` مستقل تماماً عن Three.js وعن منطق العناصر، ويعمل **كمزود نقاط جاهز دائماً**:
 
 ### ما يفعله:
-1. **يضع نقطة كل 10 أمتار** (`ROAD_POINT_SPACING_METERS = 10`) على كل شوارع العالم والدوارات والجسور (`RoadPoint`).
+1. **يضع نقطة كل 10 أمتار** (`ROAD_POINT_SPACING_METERS = 10`) على كل شوارع مدينة النهر الجنوبية والدوارات والجسر الرئيسي (`bridge-center`) والطريق الدولي السريع في الضفة الشمالية (`north-international-highway`).
 2. **يربط النقاط ببعضها**: كل نقطة تعرف النقاط التي قبلها (`prevIds`)، والتي أمامها (`nextIds`)، وكل جيرانها المتصلين (`neighborIds`).
 3. **يوحّد التقاطعات**: أينما يلتقي شارعان أو يتقاطعان، أو يتصل شارع بدوار أو جسر، يدمجهم في **نقطة تقاطع واحدة** (`isIntersection: true`, `roadIds: [...]`).
 4. **يجهز 3 دوال للاستدعاء فقط**:
@@ -36,7 +36,7 @@ export interface RoadPoint {
   readonly z: number;             // الموقع Z بالمتر
   readonly roadId: string;        // اسم الشارع الأساسي
   readonly roadIds: readonly string[]; // جميع الشوارع الملتقية عند هذه النقطة
-  readonly tier: 'arterial' | 'secondary' | 'local' | 'roundabout' | 'bridge';
+  readonly tier: 'highway' | 'arterial' | 'secondary' | 'local' | 'roundabout' | 'bridge';
   readonly isIntersection: boolean; // true إذا كانت نقطة تقاطع بين أكثر من طريق
   readonly prevIds: readonly string[];     // النقاط التي خلفها
   readonly nextIds: readonly string[];     // النقاط التي أمامها
@@ -67,7 +67,7 @@ const startPoint = getNearestPoint(worldX, worldZ);
 ```ts
 const goalPoint = getNearestPoint(targetX, targetZ);
 const path = findShortestPointPath(startPoint.id, goalPoint.id);
-// النتيجة: RoadPoint[] مرتبة من البداية إلى النهاية (تتضمن الجسور والدوارات عند الحاجة)
+// النتيجة: RoadPoint[] مرتبة من البداية إلى النهاية (تتضمن الجسر الرئيسي والدوارات والطريق الدولي عند الحاجة)
 ```
 
 ### 3) جميع نقاط شارع معين
@@ -75,16 +75,19 @@ const path = findShortestPointPath(startPoint.id, goalPoint.id);
 const boulevardPoints = getRoadPoints('south-corniche-boulevard');
 ```
 
-> **ملاحظة:** الجسور لها معرّفات خاصة بها أيضاً في `getRoadPoints`:
-> `'bridge-center'`, `'bridge-west'`, `'bridge-east'`
-> والدوارات كذلك:
-> `'north-citadel-roundabout'`, `'north-west-hub'`, `'north-east-hub'`, `'south-plaza-roundabout'`, `'south-harbor-roundabout'`, `'south-east-hub'`.
+> **ملاحظة معرّفات الطرق والجسر والدوارات في العالم:**
+> - **الجسر الوحيد:** `'bridge-center'`
+> - **الطريق الدولي السريع (الضفة الشمالية):** `'north-international-highway'`
+> - **الشوارع الرئيسية الجنوبية:** `'south-main-bridge-approach'`, `'south-civic-spine'`, `'south-corniche-boulevard'`, `'south-outer-crescent'`
+> - **الطرق المجمّعة الجنوبية:** `'south-west-harbor-collector'`, `'south-mid-cross-west'`, `'south-mid-cross-east'`, `'south-east-garden-collector'`, `'south-west-park-collector'`, `'south-east-terrace-collector'`, `'south-central-crescent-arc'`
+> - **الشوارع المحلية المنحنية:** `'south-west-cove-lane'`, `'south-garden-west-lane'`, `'south-garden-east-lane'`, `'south-east-cove-lane'`, `'south-harbor-meadow-lane'`, `'south-meadow-south-arc'`, `'south-east-orchard-lane'`
+> - **الدوارات (4 دوارات في مدينة النهر):** `'south-gateway-roundabout'`, `'south-west-harbor-hub'`, `'south-civic-mid-hub'`, `'south-east-garden-hub'`
 
 ---
 
 ## 4. كيف تربط عنصر مركبة وتمشيه على النقاط؟
 
-### القاعدة الأساسية في المحرك (`Twin-Bank World Engine`):
+### القاعدة الأساسية في المحرك (`River City World Engine`):
 - كل عنصر يُركّب عند `placement.position` (في إحداثيات العالم)، ويُحرّك جسمه الداخلي بالنسبة لنقطة الأصل، **أو** يستخدم `getNearestPoint` لتحويل إحداثيات المسار العالمية `(pt.x, pt.y, pt.z)` إلى إحداثيات محلية نسبةً لـ `ctx.placement.position` و `ctx.placement.rotationY`.
 - إذا كان العنصر يتحرك بحرية عبر شوارع العالم من `placement`:
 
@@ -113,7 +116,7 @@ function worldToLocalOffset(
      ```ts
      const startPt = getNearestPoint(ctx.placement.position.x, ctx.placement.position.z);
      ```
-   - حدد نقطة الهدف (مثلاً دوار أو شارع آخر أو أي إحداثيات عالمية):
+   - حدد نقطة الهدف (مثلاً دوار أو شارع آخر أو الطريق الدولي):
      ```ts
      const endPt = getNearestPoint(targetWorldX, targetWorldZ);
      ```
@@ -123,7 +126,7 @@ function worldToLocalOffset(
      ```
    - أو خذ شارعاً محدداً مباشرة:
      ```ts
-     const route = getRoadPoints('north-highland-cross');
+     const route = getRoadPoints('south-mid-cross-west');
      ```
 
 2. **لجعل المسار متواصلاً (ذهاب وعودة أو حلقة مغلقة):**
@@ -137,7 +140,6 @@ function worldToLocalOffset(
 
 ```ts
 import * as THREE from 'three';
-import { ElementManifest, EnvironmentUpdateState } from '../../api/APIContract';
 import {
   RoadPoint,
   findShortestPointPath,
@@ -209,7 +211,6 @@ function applyVehicleTransformAtTime(
   if (route.length < 2) return;
   const s = sampleAlongRoute(route, cumDist, timeSeconds * SPEED_METERS_PER_SEC);
 
-  // تحويل من الإحداثيات العالمية للشوارع إلى الإحداثيات المحلية للمركبة
   const dx = s.x - placementPos.x;
   const dz = s.z - placementPos.z;
   const cos = Math.cos(-placementYaw);
@@ -237,12 +238,13 @@ function applyVehicleTransformAtTime(
 3. إذا كانت `curPoint.isIntersection === true`، اختر أحد الفروع المتاحة (`nextCandidates`), أو اختر النقطة التالية على نفس الشارع (`roadId`) للاستمرار مباشرة!
 
 ```ts
+import { RoadNetwork, RoadPoint } from '../../world/RoadNetwork';
+
 function pickNextWaypoint(current: RoadPoint, fromId: string | null): RoadPoint | null {
   const candidates = current.neighborIds.filter((id) => id !== fromId);
   const pool = candidates.length > 0 ? candidates : current.neighborIds;
   if (pool.length === 0) return null;
 
-  // مثال: تفضيل البقاء على نفس الشارع إن وُجد، وإلا اختيار أول متفرع
   const sameRoadId = pool.find((id) => {
     const pt = RoadNetwork.getPointById(id);
     return pt?.roadIds.includes(current.roadId);

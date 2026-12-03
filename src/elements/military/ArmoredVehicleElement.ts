@@ -7,6 +7,7 @@ import {
   EnvironmentUpdateState,
 } from '../../api/APIContract';
 import { CHECKPOINT_SLOTS } from '../../data/worldConfig';
+import { WORLD_PALETTE } from '../../config/WorldPalette';
 import {
   ElementResourceTracker,
   countObjectMeshAndTriangleStats,
@@ -73,8 +74,8 @@ export function createArmoredVehicleElement(manifest: ElementManifest): ElementI
     id: manifest.id,
 
     build(ctx: ElementContext): THREE.Group {
-      const armorHex = ctx.settings.color || '#46543f';
-      const trimHex = ctx.settings.accentColor || '#2a3326';
+      const armorHex = ctx.settings.color || WORLD_PALETTE.security.armorOliveDrab;
+      const trimHex = ctx.settings.accentColor || WORLD_PALETTE.security.armorDarkTrim;
 
       const armorTex = tracker.trackTex(createArmorCamoTexture(armorHex, trimHex));
       const armorMat = tracker.trackMat(
@@ -90,7 +91,7 @@ export function createArmoredVehicleElement(manifest: ElementManifest): ElementI
         new THREE.MeshStandardMaterial({ color: trimHex, roughness: 0.68, metalness: 0.32 })
       );
       const padMat = tracker.trackMat(
-        new THREE.MeshStandardMaterial({ color: '#6b7268', roughness: 0.92, metalness: 0.02 })
+        new THREE.MeshStandardMaterial({ color: WORLD_PALETTE.security.checkpointConcrete, roughness: 0.92, metalness: 0.02 })
       );
       const rubberMat = tracker.trackMat(
         new THREE.MeshStandardMaterial({ color: '#1b1f24', roughness: 0.92, metalness: 0.06 })
@@ -304,18 +305,17 @@ const armoredVehicleDefinition: ElementModuleDefinition = {
   defaultVariant: 'olive-drab',
   variants: ['olive-drab', 'forest-camo'],
   defaultFootprint: { width: 4.0, depth: 7.0 },
-  defaultColor: '#46543f',
-  defaultAccentColor: '#2a3326',
+  defaultColor: WORLD_PALETTE.security.armorOliveDrab,
+  defaultAccentColor: WORLD_PALETTE.security.armorDarkTrim,
   instances: vehicleSlots.map((slot, idx) => ({
     id: slot.slotId,
     name: `${slot.bridgeId.replace('bridge-', '').toUpperCase()} ${slot.side.toUpperCase()} Armored APC`,
     region: slot.region,
-    neighborhood: slot.neighborhood,
     role: 'checkpoint',
     infrastructureSlot: slot.slotId,
     variant: idx % 2 === 0 ? 'olive-drab' : 'forest-camo',
-    color: idx % 2 === 0 ? '#46543f' : '#3a4b39',
-    accentColor: idx % 2 === 0 ? '#2a3326' : '#222d22',
+    color: idx % 2 === 0 ? WORLD_PALETTE.security.armorOliveDrab : '#43503b',
+    accentColor: idx % 2 === 0 ? WORLD_PALETTE.security.armorDarkTrim : '#262d22',
     footprint: { width: slot.width, depth: slot.depth },
     source: `Armored patrol vehicle stationed at ${slot.bridgeId} (${slot.side} checkpoint)`,
   })),

@@ -25,7 +25,6 @@ import {
 import {
   ElementGroupSummary,
   ElementSummary,
-  NeighborhoodId,
   RegionId,
   SubmissionReceipt,
   WorldSnapshot,
@@ -116,7 +115,6 @@ interface WorldUIProps {
   onToggleBridgeZones: (visible: boolean) => void;
   onResetCamera: () => void;
   onFocusRegion: (region: RegionId) => void;
-  onFocusNeighborhood: (id: NeighborhoodId) => void;
   onSelectElement: (id: string | null) => void;
   onFocusElement: (element: ElementSummary) => void;
   onRemoveElement: (elementId: string) => void;
@@ -126,7 +124,7 @@ interface WorldUIProps {
   onAddFollower: (follower: FollowerRecord) => SubmissionReceipt;
   onSyncFollowers: () => void;
   onTestBridgeRejection: () => SubmissionReceipt;
-  onTestMismatchRejection: () => SubmissionReceipt;
+  onTestRegionRejection: () => SubmissionReceipt;
   onClearErrors: () => void;
   onEnqueueRender: (settings: RenderSettings) => void;
   onPauseRender: (jobId: string) => void;
@@ -203,7 +201,6 @@ export const WorldUI: React.FC<WorldUIProps> = ({
   onToggleBridgeZones,
   onResetCamera,
   onFocusRegion,
-  onFocusNeighborhood,
   onSelectElement,
   onFocusElement,
   onRemoveElement,
@@ -213,7 +210,7 @@ export const WorldUI: React.FC<WorldUIProps> = ({
   onAddFollower,
   onSyncFollowers,
   onTestBridgeRejection,
-  onTestMismatchRejection,
+  onTestRegionRejection,
   onClearErrors,
   onEnqueueRender,
   onPauseRender,
@@ -307,22 +304,17 @@ export const WorldUI: React.FC<WorldUIProps> = ({
     livePlayer.targetId === twinPoleElement?.id &&
     livePlayer.playing;
 
-  const filteredNeighborhoods = useMemo(() => {
-    if (exploreRegion === 'all') return snapshot.geography.neighborhoods;
-    return snapshot.geography.neighborhoods.filter((n) => n.region === exploreRegion);
-  }, [snapshot.geography.neighborhoods, exploreRegion]);
-
   const errorCount = snapshot.errors.length;
 
   return (
     <div className="pointer-events-none fixed inset-0 z-10 flex flex-col justify-between p-3 sm:p-4">
       {/* Top Bar: Minimal header leaving center viewport 100% open */}
-      <header className="flex items-center justify-between gap-1.5 sm:gap-4 min-w-0">
-        <div className="pointer-events-auto flex items-center gap-2 sm:gap-3 px-2 sm:px-3.5 py-1.5 sm:py-2 rounded-xl bg-slate-900/95 border border-slate-700/80 shadow-lg shrink-0">
-          <h1 className="font-display text-[11px] sm:text-base font-semibold tracking-tight text-slate-50 whitespace-nowrap truncate max-w-[82px] sm:max-w-none">
-            Twin-Bank World Engine
+      <header className="flex items-center justify-between gap-1.5 sm:gap-2.5 min-w-0">
+        <div className="pointer-events-auto flex items-center gap-2 sm:gap-2.5 px-2 sm:px-3 py-1.5 rounded-xl bg-slate-900/95 border border-slate-700/80 shadow-lg shrink-0">
+          <h1 className="font-display text-[11px] sm:text-sm font-semibold tracking-tight text-slate-50 whitespace-nowrap truncate max-w-[96px] sm:max-w-none">
+            River City World
           </h1>
-          <div className="hidden sm:flex items-center gap-2 text-xs text-slate-400 font-mono-tabular whitespace-nowrap">
+          <div className="hidden lg:flex items-center gap-1.5 text-[11px] text-slate-400 font-mono-tabular whitespace-nowrap">
             <span data-testid="active-element-count">{snapshot.stats.totalActive} active</span>
             <span aria-hidden="true">·</span>
             <span>{metrics.fps} FPS</span>
@@ -331,7 +323,7 @@ export const WorldUI: React.FC<WorldUIProps> = ({
           </div>
         </div>
 
-        <div className="pointer-events-auto flex items-center gap-1 sm:gap-2 shrink-0">
+        <div className="pointer-events-auto flex items-center gap-1 sm:gap-1.5 shrink-0">
           {twinPoleElement && (
             <button
               type="button"
@@ -345,7 +337,7 @@ export const WorldUI: React.FC<WorldUIProps> = ({
               }}
               aria-pressed={twinPolePlaying}
               aria-label={twinPolePlaying ? 'Pause Twin-Pole opening film' : 'Play Twin-Pole opening film'}
-              className={`h-8 w-8 sm:h-10 sm:w-auto px-0 sm:px-3 justify-center rounded-xl border text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shadow-lg transition-colors ${
+              className={`h-8 w-8 sm:h-9 sm:w-auto px-0 sm:px-2.5 justify-center rounded-xl border text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shadow-lg transition-colors ${
                 twinPolePlaying
                   ? 'bg-sky-500 hover:bg-sky-400 border-sky-400 text-slate-950 font-semibold'
                   : 'bg-slate-900/95 hover:bg-slate-800 border-sky-700/60 text-sky-200'
@@ -369,7 +361,7 @@ export const WorldUI: React.FC<WorldUIProps> = ({
               onClick={onToggleCinematicTour}
               aria-pressed={cinematicActive}
               aria-label={cinematicActive ? 'Pause cinematic world tour' : 'Start cinematic world tour'}
-              className={`h-8 w-8 sm:h-10 sm:w-auto px-0 sm:px-3 justify-center rounded-xl border text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shadow-lg transition-colors ${
+              className={`h-8 w-8 sm:h-9 sm:w-auto px-0 sm:px-2.5 justify-center rounded-xl border text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shadow-lg transition-colors ${
                 cinematicActive
                   ? 'bg-amber-500 hover:bg-amber-400 border-amber-400 text-slate-950 font-semibold'
                   : 'bg-slate-900/95 hover:bg-slate-800 border-slate-700/80 text-slate-100'
@@ -390,7 +382,7 @@ export const WorldUI: React.FC<WorldUIProps> = ({
             type="button"
             onClick={() => onToggleNight(!isNight)}
             aria-label={isNight ? 'Switch to Daylight mode' : 'Switch to Night mode'}
-            className="h-8 w-8 sm:h-10 sm:w-auto px-0 sm:px-3 justify-center rounded-xl bg-slate-900/95 hover:bg-slate-800 border border-slate-700/80 text-slate-100 text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shadow-lg transition-colors"
+            className="h-8 w-8 sm:h-9 sm:w-auto px-0 sm:px-2.5 justify-center rounded-xl bg-slate-900/95 hover:bg-slate-800 border border-slate-700/80 text-slate-100 text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shadow-lg transition-colors"
           >
             {isNight ? <Sun className="w-4 h-4 text-amber-400 shrink-0" /> : <Moon className="w-4 h-4 text-sky-300 shrink-0" />}
             <span className="hidden sm:inline">{isNight ? 'Daylight' : 'Night'}</span>
@@ -400,10 +392,11 @@ export const WorldUI: React.FC<WorldUIProps> = ({
             type="button"
             onClick={onResetCamera}
             aria-label="Reset camera to full world view"
-            className="h-8 w-8 sm:h-10 sm:w-auto px-0 sm:px-3 justify-center rounded-xl bg-slate-900/95 hover:bg-slate-800 border border-slate-700/80 text-slate-100 text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shadow-lg transition-colors"
+            className="h-8 w-8 sm:h-9 sm:w-auto px-0 sm:px-2.5 justify-center rounded-xl bg-slate-900/95 hover:bg-slate-800 border border-slate-700/80 text-slate-100 text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shadow-lg transition-colors"
           >
             <RotateCcw className="w-4 h-4 text-slate-300 shrink-0" />
-            <span className="hidden sm:inline">Reset View</span>
+            <span className="hidden xl:inline">Reset View</span>
+            <span className="hidden sm:inline xl:hidden">Reset</span>
           </button>
 
           {onOpenAdmin && (
@@ -412,10 +405,11 @@ export const WorldUI: React.FC<WorldUIProps> = ({
               data-testid="open-admin-page-btn"
               onClick={onOpenAdmin}
               aria-label="Open standalone Admin Console"
-              className="h-8 w-8 sm:h-10 sm:w-auto px-0 sm:px-3 justify-center rounded-xl bg-amber-500 hover:bg-amber-400 border border-amber-400 text-slate-950 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shadow-lg transition-colors"
+              className="h-8 w-8 sm:h-9 sm:w-auto px-0 sm:px-2.5 justify-center rounded-xl bg-amber-500 hover:bg-amber-400 border border-amber-400 text-slate-950 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shadow-lg transition-colors"
             >
               <LayoutDashboard className="w-4 h-4 shrink-0" />
-              <span className="hidden sm:inline">صفحة الإدارة · Admin</span>
+              <span className="hidden xl:inline">صفحة الإدارة · Admin</span>
+              <span className="hidden sm:inline xl:hidden">Admin</span>
             </button>
           )}
 
@@ -428,7 +422,7 @@ export const WorldUI: React.FC<WorldUIProps> = ({
               }
               aria-pressed={viewportFrame === '9:16'}
               aria-label="Toggle 9:16 vertical short-form frame preview"
-              className={`h-8 w-8 sm:h-10 sm:w-auto px-0 sm:px-3 justify-center rounded-xl border text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shadow-lg transition-colors ${
+              className={`h-8 w-8 sm:h-9 sm:w-auto px-0 sm:px-2.5 justify-center rounded-xl border text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shadow-lg transition-colors ${
                 viewportFrame === '9:16'
                   ? 'bg-emerald-500 hover:bg-emerald-400 border-emerald-400 text-slate-950 font-semibold'
                   : 'bg-slate-900/95 hover:bg-slate-800 border-slate-700/80 text-slate-100'
@@ -436,7 +430,7 @@ export const WorldUI: React.FC<WorldUIProps> = ({
             >
               <Smartphone className={`w-4 h-4 shrink-0 ${viewportFrame === '9:16' ? 'text-slate-950' : 'text-emerald-400'}`} />
               <span className="hidden sm:inline">
-                {viewportFrame === '9:16' ? '9:16 Vertical' : '9:16 Shorts'}
+                {viewportFrame === '9:16' ? '9:16' : '9:16'}
               </span>
             </button>
           )}
@@ -447,10 +441,10 @@ export const WorldUI: React.FC<WorldUIProps> = ({
             onClick={() => setDockOpen((v) => !v)}
             aria-expanded={dockOpen}
             aria-label={dockOpen ? 'Hide control dock' : 'Show control dock'}
-            className="h-8 w-8 sm:h-10 sm:w-auto px-0 sm:px-3 justify-center rounded-xl bg-slate-900/95 hover:bg-slate-800 border border-slate-700/80 text-slate-100 text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shadow-lg transition-colors"
+            className="h-8 w-8 sm:h-9 sm:w-auto px-0 sm:px-2.5 justify-center rounded-xl bg-slate-900/95 hover:bg-slate-800 border border-slate-700/80 text-slate-100 text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shadow-lg transition-colors"
           >
             {dockOpen ? <ChevronDown className="w-4 h-4 shrink-0" /> : <ChevronUp className="w-4 h-4 shrink-0" />}
-            <span className="hidden sm:inline">{dockOpen ? 'Hide Controls' : 'Show Controls'}</span>
+            <span className="hidden sm:inline">{dockOpen ? 'Hide' : 'Controls'}</span>
           </button>
         </div>
       </header>
@@ -472,7 +466,7 @@ export const WorldUI: React.FC<WorldUIProps> = ({
                 </span>
               </div>
               <div className="text-xs text-slate-400 font-mono-tabular truncate">
-                {selectedElement.id} · {selectedElement.type} · {selectedElement.neighborhood} · slot {selectedElement.placement.slotId}
+                {selectedElement.id} · {selectedElement.type} · {selectedElement.region} · slot {selectedElement.placement.slotId}
               </div>
             </div>
 
@@ -655,7 +649,7 @@ export const WorldUI: React.FC<WorldUIProps> = ({
                             : 'text-slate-300 hover:text-white'
                         }`}
                       >
-                        North City ({snapshot.stats.northCount})
+                        North Reserve ({snapshot.stats.northCount})
                       </button>
                       <button
                         type="button"
@@ -669,39 +663,61 @@ export const WorldUI: React.FC<WorldUIProps> = ({
                             : 'text-slate-300 hover:text-white'
                         }`}
                       >
-                        South City ({snapshot.stats.southCount})
+                        River City ({snapshot.stats.southCount})
                       </button>
                     </div>
 
                     <div className="text-xs text-slate-400 font-mono-tabular">
-                      3 Protected Bridges · Non-buildable Core infrastructure
+                      1 Protected Bridge · South Border Checkpoint
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                    {filteredNeighborhoods.map((n) => (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    {(exploreRegion === 'all' || exploreRegion === 'south') && (
                       <button
-                        key={n.id}
                         type="button"
-                        onClick={() => onFocusNeighborhood(n.id)}
-                        className="p-2.5 rounded-lg bg-slate-950/80 hover:bg-slate-800/90 border border-slate-800 hover:border-slate-600 text-left transition-colors"
+                        onClick={() => onFocusRegion('south')}
+                        className="p-3 rounded-lg bg-slate-950/80 hover:bg-slate-800/90 border border-slate-800 hover:border-slate-600 text-left transition-colors"
                       >
-                        <div className="flex items-center justify-between gap-1">
-                          <span className="text-xs font-semibold text-slate-100 truncate">
-                            {n.nameEn}
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-semibold text-slate-100">
+                            South River City (Unified Urban Territory)
                           </span>
-                          <span className="text-[11px] font-mono-tabular text-slate-400 shrink-0">
-                            {n.occupiedCount}/{n.capacity}
+                          <span className="text-[11px] font-mono-tabular text-amber-400 shrink-0">
+                            {snapshot.geography.occupiedUrbanCount}/{snapshot.geography.totalUrbanCapacity} lots
                           </span>
                         </div>
-                        <div className="text-xs text-amber-400/90 mt-0.5 truncate" dir="rtl">
-                          {n.nameAr}
+                        <div className="text-xs text-amber-400/90 mt-0.5" dir="rtl">
+                          مدينة النهر — الضفة الجنوبية المتكاملة
                         </div>
-                        <div className="text-[11px] text-slate-500 mt-1 truncate">
-                          {n.region === 'north' ? 'North Region' : 'South Region'}
+                        <div className="text-[11px] text-slate-400 mt-1">
+                          Active south elements: {snapshot.stats.southCount} · Curved arterial & collector road network
                         </div>
                       </button>
-                    ))}
+                    )}
+
+                    {(exploreRegion === 'all' || exploreRegion === 'north') && (
+                      <button
+                        type="button"
+                        onClick={() => onFocusRegion('north')}
+                        className="p-3 rounded-lg bg-slate-950/80 hover:bg-slate-800/90 border border-slate-800 hover:border-slate-600 text-left transition-colors"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-semibold text-slate-100">
+                            North Reserve & International Highway
+                          </span>
+                          <span className="text-[11px] font-mono-tabular text-emerald-400 shrink-0">
+                            Protected Open Green
+                          </span>
+                        </div>
+                        <div className="text-xs text-amber-400/90 mt-0.5" dir="rtl">
+                          الضفة الشمالية والطريق السريع الدولي
+                        </div>
+                        <div className="text-[11px] text-slate-400 mt-1">
+                          Open green countryside · Single divided expressway extending north to horizon
+                        </div>
+                      </button>
+                    )}
                   </div>
                 </div>
               )}
@@ -709,7 +725,6 @@ export const WorldUI: React.FC<WorldUIProps> = ({
               {activeTab === 'elements' && (
                 <ElementPanel
                   elements={snapshot.elements}
-                  neighborhoods={snapshot.geography.neighborhoods}
                   selectedElementId={selectedElementId}
                   onSelectElement={(el) => {
                     onSelectElement(el.id);
@@ -804,13 +819,12 @@ export const WorldUI: React.FC<WorldUIProps> = ({
               {activeTab === 'assist' && (
                 <AssistPanel
                   catalog={catalog}
-                  neighborhoods={snapshot.geography.neighborhoods}
                   receipts={receipts}
                   onSubmitElement={onSubmitElement}
                   onAddFollower={onAddFollower}
                   onSyncFollowers={onSyncFollowers}
                   onTestBridgeRejection={onTestBridgeRejection}
-                  onTestMismatchRejection={onTestMismatchRejection}
+                  onTestRegionRejection={onTestRegionRejection}
                 />
               )}
 

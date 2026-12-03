@@ -106,7 +106,7 @@ export const WORLD_CONFIG_LIMITS = {
     fillIntensity: { min: 0, max: 1.5, step: 0.02 },
     regionalBalance: { min: -0.5, max: 0.5, step: 0.05 },
     nightEmissiveFactor: { min: 0, max: 1.0, step: 0.02 },
-    shadowRange: { min: 400, max: 1400, step: 20 },
+    shadowRange: { min: 400, max: 1600, step: 20 },
     shadowBias: { min: -0.002, max: 0.0, step: 0.0001 },
   },
   environment: {

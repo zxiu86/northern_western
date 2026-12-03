@@ -6,8 +6,10 @@ import { ElementInstance, ElementManifest } from '../api/APIContract';
 import { WorldAPI } from '../api/WorldAPI';
 import {
   BRIDGE_ZONES,
-  NEIGHBORHOODS,
+  NORTH_HIGHWAY_END,
+  NORTH_HIGHWAY_START,
   ROAD_POLYLINES,
+  ROAD_ROUNDABOUTS,
   WORLD_DIMENSIONS,
   getRiverBankHalfWidth,
   getRiverCenterZ,
@@ -54,7 +56,6 @@ test('Core accepts valid element through WorldAPI, assigns slot, and removes cle
     type: 'cafe',
     name: 'Unit Test Cafe',
     region: 'south',
-    neighborhood: 'south-cafes',
     implementation: (m) => createMockElement(m, { onDispose: () => { disposed = true; } }),
   };
 
@@ -66,7 +67,6 @@ test('Core accepts valid element through WorldAPI, assigns slot, and removes cle
 
   const placement = submitRes.data!.placement!;
   assert.equal(placement.region, 'south');
-  assert.equal(placement.neighborhood, 'south-cafes');
   assert.equal(Core.geography.isPointInBridgeExclusionZone(placement.position.x, placement.position.z), null);
 
   // Duplicate ID must be rejected
@@ -101,8 +101,7 @@ test('Core disable/enable stops updates & interactions, disposes resources, and 
     id: 'unit-disable-enable-01',
     type: 'pavilion',
     name: 'Toggle Pavilion',
-    region: 'north',
-    neighborhood: 'north-castle',
+    region: 'south',
     implementation: (m) =>
       createMockElement(m, {
         onUpdate: () => {
@@ -172,8 +171,7 @@ test('Core replace stops & disposes old instance, activates new instance, and ro
     id: 'unit-replace-01',
     type: 'shop',
     name: 'Shop v1',
-    region: 'north',
-    neighborhood: 'north-market',
+    region: 'south',
     implementation: (m) =>
       createMockElement(m, {
         onUpdate: () => {
@@ -233,8 +231,7 @@ test('Core strictly rejects protected bridge zone and coordinate override attemp
     id: 'unit-bridge-reject-01',
     type: 'shop',
     name: 'Illegal Bridge Shop',
-    region: 'north',
-    neighborhood: 'north-market',
+    region: 'south',
     requestedZone: 'bridge-center',
     implementation: (m) => createMockElement(m),
   });
@@ -243,14 +240,13 @@ test('Core strictly rejects protected bridge zone and coordinate override attemp
   assert.equal(bridgeZoneAttempt.data?.accepted, false);
   assert.match(bridgeZoneAttempt.error?.reason ?? '', /Protected infrastructure violation/i);
 
-  const westBridge = BRIDGE_ZONES[0];
+  const mainBridge = BRIDGE_ZONES[0];
   const bridgeCoordsAttempt = WorldAPI.submit({
     id: 'unit-bridge-reject-02',
     type: 'house',
     name: 'Illegal Bridge Coords House',
     region: 'south',
-    neighborhood: 'south-palms',
-    requestedCoordinates: { x: westBridge.centerX, z: westBridge.centerZ },
+    requestedCoordinates: { x: mainBridge.centerX, z: mainBridge.centerZ },
     implementation: (m) => createMockElement(m),
   });
 
@@ -261,8 +257,7 @@ test('Core strictly rejects protected bridge zone and coordinate override attemp
     id: 'unit-river-reject-03',
     type: 'house',
     name: 'Illegal River Coords House',
-    region: 'north',
-    neighborhood: 'north-castle',
+    region: 'south',
     requestedCoordinates: { x: -200, z: getRiverCenterZ(-200) },
     implementation: (m) => createMockElement(m),
   });
@@ -271,31 +266,29 @@ test('Core strictly rejects protected bridge zone and coordinate override attemp
   assert.match(riverCoordsAttempt.error?.reason ?? '', /River channel violation/i);
 });
 
-test('Core rejects North/South region-neighborhood mismatch and invalid neighborhood', () => {
-  const mismatch = WorldAPI.submit({
-    id: 'unit-mismatch-01',
+test('Core strictly protects open green North Reserve from civilian urban placement', () => {
+  const northUrbanAttempt = WorldAPI.submit({
+    id: 'unit-north-reserve-reject-01',
     type: 'house',
-    name: 'Mismatched House',
+    name: 'Forbidden North Villa',
     region: 'north',
-    neighborhood: 'south-port',
     implementation: (m) => createMockElement(m),
   });
 
-  assert.equal(mismatch.ok, false);
-  assert.equal(mismatch.error?.category, 'Validation rejection');
-  assert.match(mismatch.error?.reason ?? '', /does not belong to region/i);
+  assert.equal(northUrbanAttempt.ok, false);
+  assert.equal(northUrbanAttempt.error?.category, 'Validation rejection');
+  assert.match(northUrbanAttempt.error?.reason ?? '', /North Reserve protection/i);
 
-  const unknownNeighborhood = WorldAPI.submit({
-    id: 'unit-unknown-nb-01',
+  const southCoordsInNorthAttempt = WorldAPI.submit({
+    id: 'unit-north-coords-reject-02',
     type: 'house',
-    name: 'Unknown Neighborhood House',
-    region: 'north',
-    neighborhood: 'north-atlantis' as never,
+    name: 'Wrong Bank Coordinates House',
+    region: 'south',
+    requestedCoordinates: { x: -250, z: -260 },
     implementation: (m) => createMockElement(m),
   });
 
-  assert.equal(unknownNeighborhood.ok, false);
-  assert.equal(unknownNeighborhood.error?.category, 'Validation rejection');
+  assert.equal(southCoordsInNorthAttempt.ok, false);
 });
 
 test('Core rolls back slot and calls dispose() when element build throws', () => {
@@ -307,7 +300,6 @@ test('Core rolls back slot and calls dispose() when element build throws', () =>
     type: 'cafe',
     name: 'Broken Cafe',
     region: 'south',
-    neighborhood: 'south-artists',
     implementation: (m) =>
       createMockElement(m, {
         throwOnBuild: true,
@@ -339,7 +331,7 @@ test('API, Kernel, and Assist layers contain zero Three.js imports', () => {
   }
 });
 
-test('2 km² world layout has winding non-uniform river, 3 connected bridges, non-overlapping roads, and no legacy Bridges.ts', async () => {
+test('2 km² world layout has winding non-uniform river, 1 Grand Main Bridge, North International Highway, connected South roads, and no legacy Bridges.ts', () => {
   // 1. Legacy monolithic Bridges.ts removed
   assert.equal(fs.existsSync(path.resolve('src/world/Bridges.ts')), false);
 
@@ -360,71 +352,62 @@ test('2 km² world layout has winding non-uniform river, 3 connected bridges, no
   assert.ok(zSpread > 50, `Expected winding river centerline spread > 50m, got ${zSpread}`);
   assert.ok(wSpread > 8, `Expected non-uniform river width spread > 8m, got ${wSpread}`);
 
-  // 4. Exactly 3 bridges with Main Bridge wider than secondary bridges, each connected to North & South roads
-  assert.equal(BRIDGE_ZONES.length, 3);
-  const mainBridge = BRIDGE_ZONES.find((b) => b.id === 'bridge-center')!;
-  const westBridge = BRIDGE_ZONES.find((b) => b.id === 'bridge-west')!;
-  const eastBridge = BRIDGE_ZONES.find((b) => b.id === 'bridge-east')!;
-  assert.ok(mainBridge.deckWidth > westBridge.deckWidth);
-  assert.ok(mainBridge.deckWidth > eastBridge.deckWidth);
+  // 4. Exactly 1 Grand Main Bridge connected to North International Highway and South Main Bridge Approach
+  assert.equal(BRIDGE_ZONES.length, 1);
+  const mainBridge = BRIDGE_ZONES[0];
+  assert.equal(mainBridge.id, 'bridge-center');
 
-  for (const bridge of BRIDGE_ZONES) {
-    const northDist = Math.min(
-      ...ROAD_POLYLINES.filter((r) => r.region === 'north').flatMap((r) =>
-        r.points.map((p) => Math.hypot(p.x - bridge.northEnd.x, p.z - bridge.northEnd.z))
-      )
-    );
-    const southDist = Math.min(
-      ...ROAD_POLYLINES.filter((r) => r.region === 'south').flatMap((r) =>
-        r.points.map((p) => Math.hypot(p.x - bridge.southEnd.x, p.z - bridge.southEnd.z))
-      )
-    );
-    assert.ok(northDist <= 2, `${bridge.id} north end disconnected (${northDist.toFixed(2)}m)`);
-    assert.ok(southDist <= 2, `${bridge.id} south end disconnected (${southDist.toFixed(2)}m)`);
-  }
-
-  // 5. Full usable-land neighborhood coverage (zero unassigned gaps) & non-overlapping polygons
-  const { isPointInPolygon } = await import('../data/worldConfig.ts');
-  let usableSamples = 0;
-  let coveredSamples = 0;
-  for (let sx = -770; sx <= 770; sx += 55) {
-    for (let sz = -595; sz <= 595; sz += 55) {
-      const rz = getRiverCenterZ(sx);
-      if (Math.abs(sz - rz) <= getRiverBankHalfWidth(sx) + 4) continue;
-      usableSamples += 1;
-      const matches = NEIGHBORHOODS.filter((n) => isPointInPolygon(sx, sz, n.polygon));
-      assert.ok(matches.length <= 1, `Neighborhood overlap at (${sx}, ${sz}): ${matches.map((m) => m.id).join(', ')}`);
-      if (matches.length === 1) coveredSamples += 1;
-    }
-  }
-  const coverageRatio = coveredSamples / Math.max(usableSamples, 1);
+  const northRoads = ROAD_POLYLINES.filter((r) => r.region === 'north');
+  assert.equal(northRoads.length, 1);
+  assert.equal(northRoads[0].id, 'north-international-highway');
+  assert.equal(northRoads[0].tier, 'highway');
   assert.ok(
-    coverageRatio >= 0.98,
-    `Expected >=98% usable land covered by the 8 neighborhoods, got ${(coverageRatio * 100).toFixed(1)}%`
+    Math.hypot(NORTH_HIGHWAY_START.x - mainBridge.northEnd.x, NORTH_HIGHWAY_START.z - mainBridge.northEnd.z) <= 2
   );
+  assert.ok(NORTH_HIGHWAY_END.z <= -900, `North highway should extend toward world horizon, got z=${NORTH_HIGHWAY_END.z}`);
 
-  // 6. Every neighborhood has internal local streets whose endpoints connect cleanly to the road network
-  for (const n of NEIGHBORHOODS) {
-    const locals = ROAD_POLYLINES.filter((r) => r.tier === 'local' && r.neighborhoodId === n.id);
-    assert.ok(locals.length >= 1, `Neighborhood ${n.id} is missing internal local streets`);
-    for (const local of locals) {
-      for (const endpoint of [local.points[0], local.points[local.points.length - 1]]) {
-        let minLink = Infinity;
-        for (const other of ROAD_POLYLINES) {
-          if (other.id === local.id) continue;
-          for (const op of other.points) {
-            minLink = Math.min(minLink, Math.hypot(endpoint.x - op.x, endpoint.z - op.z));
-          }
-        }
-        assert.ok(
-          minLink <= 3,
-          `Local street ${local.id} endpoint (${endpoint.x}, ${endpoint.z}) is disconnected (${minLink.toFixed(2)}m)`
-        );
-      }
-    }
+  const southDist = Math.min(
+    ...ROAD_POLYLINES.filter((r) => r.region === 'south').flatMap((r) =>
+      r.points.map((p) => Math.hypot(p.x - mainBridge.southEnd.x, p.z - mainBridge.southEnd.z))
+    )
+  );
+  assert.ok(southDist <= 2, `${mainBridge.id} south end disconnected (${southDist.toFixed(2)}m)`);
+
+  // 5. All South streets connect cleanly via shared endpoints or roundabout hubs (no isolated pockets)
+  const southRoads = ROAD_POLYLINES.filter((r) => r.region === 'south');
+  assert.ok(southRoads.length >= 12);
+  assert.equal(ROAD_ROUNDABOUTS.length, 4);
+  for (const road of southRoads) {
+    const startOk =
+      ROAD_POLYLINES.some(
+        (other) =>
+          other.id !== road.id &&
+          other.points.some((op) => Math.hypot(road.points[0].x - op.x, road.points[0].z - op.z) <= 2)
+      ) ||
+      ROAD_ROUNDABOUTS.some((rb) => Math.hypot(road.points[0].x - rb.center.x, road.points[0].z - rb.center.z) <= 2) ||
+      BRIDGE_ZONES.some(
+        (b) =>
+          Math.hypot(road.points[0].x - b.southEnd.x, road.points[0].z - b.southEnd.z) <= 2 ||
+          Math.hypot(road.points[0].x - b.northEnd.x, road.points[0].z - b.northEnd.z) <= 2
+      );
+    const last = road.points[road.points.length - 1];
+    const endOk =
+      ROAD_POLYLINES.some(
+        (other) =>
+          other.id !== road.id &&
+          other.points.some((op) => Math.hypot(last.x - op.x, last.z - op.z) <= 2)
+      ) ||
+      ROAD_ROUNDABOUTS.some((rb) => Math.hypot(last.x - rb.center.x, last.z - rb.center.z) <= 2) ||
+      BRIDGE_ZONES.some(
+        (b) =>
+          Math.hypot(last.x - b.southEnd.x, last.z - b.southEnd.z) <= 2 ||
+          Math.hypot(last.x - b.northEnd.x, last.z - b.northEnd.z) <= 2
+      );
+    assert.ok(startOk, `South road ${road.id} start disconnected`);
+    assert.ok(endOk, `South road ${road.id} end disconnected`);
   }
 
-  // 7. No non-throat road enters the river water channel
+  // 6. No road enters the river water channel
   for (const road of ROAD_POLYLINES) {
     for (let i = 0; i < road.points.length - 1; i++) {
       const a = road.points[i];
@@ -433,14 +416,11 @@ test('2 km² world layout has winding non-uniform river, 3 connected bridges, no
         const t = s / 10;
         const px = a.x + (b.x - a.x) * t;
         const pz = a.z + (b.z - a.z) * t;
-        const isThroatEnd = road.id.includes('bridge-throat') && i === 0 && s <= 3;
-        if (!isThroatEnd) {
-          const waterHalfW = getRiverHalfWidth(px);
-          assert.ok(
-            Math.abs(pz - getRiverCenterZ(px)) >= waterHalfW + 2,
-            `Road ${road.id} entered river water at (${px.toFixed(1)}, ${pz.toFixed(1)})`
-          );
-        }
+        const waterHalfW = getRiverHalfWidth(px);
+        assert.ok(
+          Math.abs(pz - getRiverCenterZ(px)) >= waterHalfW + 2,
+          `Road ${road.id} entered river water at (${px.toFixed(1)}, ${pz.toFixed(1)})`
+        );
       }
     }
   }
@@ -499,8 +479,7 @@ test('Kernel Smart Animation Scheduler excludes static elements, culls offscreen
       id: 'smart-static-01',
       type: 'house',
       name: 'Static Box',
-      region: 'north',
-      neighborhood: 'north-castle',
+      region: 'south',
       animation: { hasAnimation: false, ambientMotion: false },
       implementation: (m) => ({
         id: m.id,
@@ -517,8 +496,7 @@ test('Kernel Smart Animation Scheduler excludes static elements, culls offscreen
       id: 'smart-env-01',
       type: 'house',
       name: 'Env House',
-      region: 'north',
-      neighborhood: 'north-castle',
+      region: 'south',
       animation: { hasAnimation: false, ambientMotion: false },
       implementation: (m) =>
         createMockElement(m, {
@@ -536,8 +514,7 @@ test('Kernel Smart Animation Scheduler excludes static elements, culls offscreen
       id: 'smart-cull-01',
       type: 'tree',
       name: 'Cullable Tree',
-      region: 'north',
-      neighborhood: 'north-castle',
+      region: 'south',
       animation: { hasAnimation: true, visibilityPolicy: 'cull-when-offscreen', boundingRadius: 5 },
       implementation: (m) => ({
         id: m.id,
@@ -561,8 +538,7 @@ test('Kernel Smart Animation Scheduler excludes static elements, culls offscreen
       id: 'smart-throttle-01',
       type: 'main-central-bridge',
       name: 'Throttled Element',
-      region: 'north',
-      neighborhood: 'north-castle',
+      region: 'south',
       animation: {
         hasAnimation: true,
         visibilityPolicy: 'throttle-offscreen',
@@ -585,8 +561,7 @@ test('Kernel Smart Animation Scheduler excludes static elements, culls offscreen
       id: 'smart-always-01',
       type: 'cinematic-camera',
       name: 'Director',
-      region: 'north',
-      neighborhood: 'north-castle',
+      region: 'south',
       animation: { hasAnimation: true, visibilityPolicy: 'always-active', importance: 'critical' },
       implementation: (m) => {
         let localCtx: Parameters<ElementInstance['build']>[0];
@@ -621,7 +596,6 @@ test('Kernel Smart Animation Scheduler excludes static elements, culls offscreen
       type: 'cafe',
       name: 'Paused Cafe',
       region: 'south',
-      neighborhood: 'south-cafes',
       animation: { hasAnimation: true, visibilityPolicy: 'cull-when-offscreen' },
       implementation: (m) => ({
         id: m.id,
@@ -638,7 +612,7 @@ test('Kernel Smart Animation Scheduler excludes static elements, culls offscreen
 
   // Tick 1 (in frustum, near camera, nightFactor changed 0 -> 0.5)
   const camNear = Core.placement.getPlacement('smart-cull-01')!.position;
-  Core.tick(0.016, 0.016, { isNight: false, nightFactor: 0.5 }, { x: camNear.x, y: 20, z: camNear.z + 20 });
+  Core.tick(0.016, 0.016, { isNight: false, nightFactor: 0.5 }, { x: camNear.x, y: 350, z: camNear.z + 20 });
   assert.equal(staticUpdates, 0);
   assert.equal(envReactiveUpdates, 1); // fired because nightFactor changed from 0 -> 0.5
   assert.equal(cullableUpdates, 1);
@@ -649,7 +623,7 @@ test('Kernel Smart Animation Scheduler excludes static elements, culls offscreen
   // Tick 2 (same nightFactor => envReactiveUpdates stays 1; frustum goes false!)
   inFrustum = false;
   for (let i = 0; i < 4; i++) {
-    Core.tick(0.05, 0.1 + i * 0.05, { isNight: false, nightFactor: 0.5 }, { x: camNear.x, y: 20, z: camNear.z + 20 });
+    Core.tick(0.05, 0.1 + i * 0.05, { isNight: false, nightFactor: 0.5 }, { x: camNear.x, y: 350, z: camNear.z + 20 });
   }
   assert.equal(envReactiveUpdates, 1); // static env-reactive skipped when lighting steady!
   assert.equal(cullableUpdates, 1); // culled completely when offscreen!
@@ -658,12 +632,12 @@ test('Kernel Smart Animation Scheduler excludes static elements, culls offscreen
   assert.deepEqual(visibilityEvents, [true, false]);
 
   // Tick 3: another 0.06s hits 0.26s >= 0.25s => throttle-offscreen steps once
-  Core.tick(0.06, 0.35, { isNight: false, nightFactor: 0.5 }, { x: camNear.x, y: 20, z: camNear.z + 20 });
+  Core.tick(0.06, 0.35, { isNight: false, nightFactor: 0.5 }, { x: camNear.x, y: 350, z: camNear.z + 20 });
   assert.equal(throttledUpdates, 2);
 
   // Re-enter frustum: zero sudden delta spike (lastCullableDt <= 0.1)
   inFrustum = true;
-  Core.tick(0.016, 0.4, { isNight: false, nightFactor: 0.5 }, { x: camNear.x, y: 20, z: camNear.z + 20 });
+  Core.tick(0.016, 0.4, { isNight: false, nightFactor: 0.5 }, { x: camNear.x, y: 350, z: camNear.z + 20 });
   assert.equal(cullableUpdates, 2);
   assert.ok(lastCullableDt <= 0.02, `Expected small clean delta on resume, got ${lastCullableDt}`);
   assert.deepEqual(visibilityEvents, [true, false, true]);
@@ -674,7 +648,7 @@ test('Kernel Smart Animation Scheduler excludes static elements, culls offscreen
   assert.equal(interactRes.ok, true);
   assert.equal(interactPayload, 'pause');
 
-  Core.tick(0.016, 0.45, { isNight: false, nightFactor: 0.5 }, { x: camNear.x, y: 20, z: camNear.z + 20 });
+  Core.tick(0.016, 0.45, { isNight: false, nightFactor: 0.5 }, { x: camNear.x, y: 350, z: camNear.z + 20 });
   assert.equal(alwaysActiveUpdates, 7); // stayed paused after setAnimationActive(false)
 
   const animStats = Core.getAnimationStats();
@@ -696,7 +670,7 @@ test('Kernel Smart Animation Scheduler excludes static elements, culls offscreen
 });
 
 test('Placement allows arbitrary large footprints beyond 12x12 with no maxFootprint limit', () => {
-  const slots = Core.geography.getSlotsForNeighborhood('north-castle');
+  const slots = Core.geography.getSlotsForRegion('south');
   assert.ok(slots.length > 0);
   assert.equal('maxFootprint' in slots[0], false);
 
@@ -704,8 +678,7 @@ test('Placement allows arbitrary large footprints beyond 12x12 with no maxFootpr
     id: 'unit-large-compound-01',
     type: 'house',
     name: 'Grand Civic Compound',
-    region: 'north',
-    neighborhood: 'north-castle',
+    region: 'south',
     footprint: { width: 28, depth: 24 },
     implementation: (m) => createMockElement(m),
   };
@@ -718,12 +691,12 @@ test('Placement allows arbitrary large footprints beyond 12x12 with no maxFootpr
   assert.equal(WorldAPI.remove(largeManifest.id).ok, true);
 });
 
-test('WorldAPI.inspectSpace rejects bridge/river zones, finds valid neighborhood slots, and Core runs headless without scene adapter', () => {
+test('WorldAPI.inspectSpace rejects bridge/river zones, finds valid South slots, and Core runs headless without scene adapter', () => {
   Core.detachSceneAdapter();
 
   const centerBridge = BRIDGE_ZONES.find((b) => b.id === 'bridge-center')!;
   const bridgeCheck = WorldAPI.inspectSpace({
-    neighborhood: 'north-market',
+    region: 'south',
     footprint: { width: 15, depth: 12 },
     coordinates: { x: centerBridge.centerX, z: centerBridge.centerZ },
     limit: 6,
@@ -735,7 +708,7 @@ test('WorldAPI.inspectSpace rejects bridge/river zones, finds valid neighborhood
 
   const riverZ = getRiverCenterZ(200);
   const riverCheck = WorldAPI.inspectSpace({
-    neighborhood: 'north-quiet',
+    region: 'south',
     coordinates: { x: 200, z: riverZ },
   });
   assert.equal(riverCheck.coordinateCheck!.valid, false);
@@ -743,7 +716,7 @@ test('WorldAPI.inspectSpace rejects bridge/river zones, finds valid neighborhood
 
   const validSlot = bridgeCheck.validLocations[0];
   const validCheck = WorldAPI.inspectSpace({
-    neighborhood: 'north-market',
+    region: 'south',
     footprint: { width: 15, depth: 12 },
     coordinates: { x: validSlot.position.x, z: validSlot.position.z },
   });
@@ -761,8 +734,7 @@ test('Core isolates tick() and evaluateGroupAt() strictly to requested Group ID'
     id: 'grp-iso-a1',
     type: 'house',
     name: 'Group A House 1',
-    region: 'north',
-    neighborhood: 'north-quiet',
+    region: 'south',
     groupId: 'grp-a',
     groupName: 'Group A',
     animation: { hasAnimation: true, durationSeconds: 3, visibilityPolicy: 'always-active' },
@@ -784,7 +756,6 @@ test('Core isolates tick() and evaluateGroupAt() strictly to requested Group ID'
     type: 'house',
     name: 'Group B House 1',
     region: 'south',
-    neighborhood: 'south-palms',
     groupId: 'grp-b',
     groupName: 'Group B',
     animation: { hasAnimation: true, durationSeconds: 4, visibilityPolicy: 'always-active' },
@@ -805,8 +776,7 @@ test('Core isolates tick() and evaluateGroupAt() strictly to requested Group ID'
     id: 'grp-iso-other',
     type: 'house',
     name: 'Ungrouped Always Active',
-    region: 'north',
-    neighborhood: 'north-school',
+    region: 'south',
     animation: { hasAnimation: true, visibilityPolicy: 'always-active' },
     implementation: (m) => ({
       id: m.id,

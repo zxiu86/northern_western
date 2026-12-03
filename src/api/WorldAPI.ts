@@ -11,7 +11,7 @@ import {
   ErrorStage,
   FootprintSize,
   GeographySnapshot,
-  NeighborhoodId,
+  RegionId,
   SpaceCheckRequest,
   SpaceInspectionReport,
   SubmissionReceipt,
@@ -214,11 +214,11 @@ class WorldAPIService {
   }
 
   public findValidLocations(
-    neighborhood: NeighborhoodId,
     footprint?: FootprintSize,
-    limit?: number
+    limit?: number,
+    region?: RegionId
   ): ValidLocationCandidate[] {
-    return this.requireCore().findValidLocations(neighborhood, footprint, limit);
+    return this.requireCore().findValidLocations(footprint, limit, region);
   }
 
   public findClusterLocations(request: ClusterSearchRequest): ClusterSearchResult {

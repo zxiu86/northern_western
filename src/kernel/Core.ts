@@ -12,7 +12,6 @@ import {
   ErrorCategory,
   FootprintSize,
   GeographySnapshot,
-  NeighborhoodId,
   RegionId,
   SpaceCheckRequest,
   SpaceInspectionReport,
@@ -301,7 +300,7 @@ export class WorldCore implements CoreReceiver {
   }
 
   public getGeography(): GeographySnapshot {
-    return this.geography.getSnapshot(this.placement.getOccupancyCounts());
+    return this.geography.getSnapshot(this.placement.getOccupancyCount());
   }
 
   public inspectSpace(request: SpaceCheckRequest): SpaceInspectionReport {
@@ -309,11 +308,11 @@ export class WorldCore implements CoreReceiver {
   }
 
   public findValidLocations(
-    neighborhood: NeighborhoodId,
     footprint?: FootprintSize,
-    limit?: number
+    limit?: number,
+    region?: RegionId
   ): ValidLocationCandidate[] {
-    return this.placement.findValidLocations(neighborhood, footprint, limit);
+    return this.placement.findValidLocations(footprint, limit, region);
   }
 
   public findClusterLocations(request: ClusterSearchRequest): ClusterSearchResult {
@@ -333,9 +332,6 @@ export class WorldCore implements CoreReceiver {
     const result: ElementGroupSummary[] = [];
     for (const [groupId, items] of grouped.entries()) {
       const regions = Array.from(new Set(items.map((item) => item.region))) as RegionId[];
-      const neighborhoods = Array.from(
-        new Set(items.map((item) => item.neighborhood))
-      ) as NeighborhoodId[];
 
       let sumX = 0;
       let sumY = 0;
@@ -372,7 +368,6 @@ export class WorldCore implements CoreReceiver {
         activeCount,
         animatedCount,
         regions,
-        neighborhoods,
         centroid: {
           x: Number(cx.toFixed(2)),
           y: Number(cy.toFixed(2)),

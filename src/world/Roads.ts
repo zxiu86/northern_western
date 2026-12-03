@@ -7,6 +7,7 @@ import {
   RoadPolylineDef,
   RoadTier,
 } from '../data/worldConfig';
+import { WORLD_PALETTE } from '../config/WorldPalette';
 import { Core } from '../kernel/Core';
 import {
   RoadNetwork,
@@ -17,7 +18,6 @@ import {
 } from './RoadNetwork';
 import { createCanvas2D, getCanvas2DContext } from './canvasUtils';
 import { mergeStaticMeshesByMaterial } from '../elements/shared/materialUtils';
-import { computeRoadLampPlacements } from './RoadFurniturePlanner';
 
 export { RoadNetwork, findShortestPointPath, getNearestPoint, getRoadPoints };
 export type { RoadPoint };
@@ -39,36 +39,69 @@ function getRoadAsphaltData(tier: RoadTier): Uint8Array {
   const canvas = createCanvas2D(256, 256);
   const ctx = getCanvas2DContext(canvas);
   if (ctx) {
-    const baseHex = tier === 'arterial' ? '#2c323b' : tier === 'secondary' ? '#383f49' : '#474f59';
+    const baseHex =
+      tier === 'highway'
+        ? WORLD_PALETTE.roads.highwayAsphalt
+        : tier === 'arterial'
+          ? WORLD_PALETTE.roads.arterialAsphalt
+          : tier === 'secondary'
+            ? WORLD_PALETTE.roads.collectorAsphalt
+            : WORLD_PALETTE.roads.localAsphalt;
     ctx.fillStyle = baseHex;
     ctx.fillRect(0, 0, 256, 256);
 
-    const grainBase = tier === 'arterial' ? 38 : tier === 'secondary' ? 48 : 62;
+    const grainBase =
+      tier === 'highway' ? 36 : tier === 'arterial' ? 42 : tier === 'secondary' ? 52 : 62;
     for (let i = 0; i < 1800; i++) {
       const px = ((Math.sin(i * 19.31) * 43758.5) % 1 + 1) % 1 * 256;
       const py = ((Math.sin(i * 47.17) * 21893.7) % 1 + 1) % 1 * 256;
-      const v = grainBase + (i % 24);
+      const v = grainBase + (i % 22);
       ctx.fillStyle = `rgb(${v},${v + 2},${v + 5})`;
       ctx.fillRect(px, py, 2, 2);
     }
 
-    ctx.fillStyle = tier === 'local' ? 'rgba(203, 213, 225, 0.55)' : '#d9e2ec';
-    ctx.fillRect(9, 0, tier === 'local' ? 3 : 4, 256);
-    ctx.fillRect(243, 0, tier === 'local' ? 3 : 4, 256);
+    if (tier === 'highway') {
+      // International Highway: wide outer emergency shoulders + solid edge stripes + 2 lanes each way + central median
+      ctx.fillStyle = '#39404b';
+      ctx.fillRect(0, 0, 24, 256);
+      ctx.fillRect(232, 0, 24, 256);
 
-    if (tier === 'arterial') {
-      ctx.fillStyle = '#f59e0b';
-      ctx.fillRect(123, 0, 3, 256);
-      ctx.fillRect(130, 0, 3, 256);
-      ctx.fillStyle = '#cbd5e1';
-      for (let y = 12; y < 256; y += 64) {
-        ctx.fillRect(68, y, 3, 34);
-        ctx.fillRect(185, y, 3, 34);
+      ctx.fillStyle = WORLD_PALETTE.roads.edgeLine;
+      ctx.fillRect(24, 0, 4, 256);
+      ctx.fillRect(228, 0, 4, 256);
+
+      // Divided center double yellow/median strip
+      ctx.fillStyle = WORLD_PALETTE.roads.centerAmber;
+      ctx.fillRect(114, 0, 4, 256);
+      ctx.fillRect(138, 0, 4, 256);
+      ctx.fillStyle = '#57606a';
+      ctx.fillRect(118, 0, 20, 256);
+
+      // Lane dashes in both carriageways
+      ctx.fillStyle = WORLD_PALETTE.roads.laneDash;
+      for (let y = 10; y < 256; y += 64) {
+        ctx.fillRect(70, y, 3, 34);
+        ctx.fillRect(183, y, 3, 34);
       }
-    } else if (tier === 'secondary') {
-      ctx.fillStyle = '#e2e8f0';
-      for (let y = 14; y < 256; y += 64) {
-        ctx.fillRect(126, y, 4, 34);
+    } else {
+      ctx.fillStyle = tier === 'local' ? 'rgba(220, 227, 234, 0.55)' : WORLD_PALETTE.roads.edgeLine;
+      ctx.fillRect(9, 0, tier === 'local' ? 3 : 4, 256);
+      ctx.fillRect(243, 0, tier === 'local' ? 3 : 4, 256);
+
+      if (tier === 'arterial') {
+        ctx.fillStyle = WORLD_PALETTE.roads.centerAmber;
+        ctx.fillRect(123, 0, 3, 256);
+        ctx.fillRect(130, 0, 3, 256);
+        ctx.fillStyle = WORLD_PALETTE.roads.laneDash;
+        for (let y = 12; y < 256; y += 64) {
+          ctx.fillRect(68, y, 3, 34);
+          ctx.fillRect(185, y, 3, 34);
+        }
+      } else if (tier === 'secondary') {
+        ctx.fillStyle = WORLD_PALETTE.roads.laneDash;
+        for (let y = 14; y < 256; y += 64) {
+          ctx.fillRect(126, y, 4, 34);
+        }
       }
     }
 
@@ -102,38 +135,59 @@ function createRoadAsphaltTexture(tier: RoadTier, maxAnisotropy: number): THREE.
   return tex;
 }
 
-function trimRoadPointsAtRoundabouts(points: Point2D[]): Point2D[] {
-  if (points.length < 2) return points;
-  const out = points.map((p) => ({ x: p.x, z: p.z }));
-
+function findRoundaboutCenterMatch(pt: Point2D) {
   for (const rb of ROAD_ROUNDABOUTS) {
-    const first = out[0];
-    if (Math.hypot(first.x - rb.center.x, first.z - rb.center.z) < 1.0) {
-      const next = out[1];
-      const dx = next.x - first.x;
-      const dz = next.z - first.z;
-      const len = Math.hypot(dx, dz) || 1;
-      out[0] = {
-        x: rb.center.x + (dx / len) * rb.radius,
-        z: rb.center.z + (dz / len) * rb.radius,
-      };
+    if (Math.hypot(pt.x - rb.center.x, pt.z - rb.center.z) < 1.0) {
+      return rb;
+    }
+  }
+  return undefined;
+}
+
+function trimToRim(
+  hubPt: Point2D,
+  otherPt: Point2D,
+  rb: (typeof ROAD_ROUNDABOUTS)[number]
+): Point2D {
+  const dx = otherPt.x - hubPt.x;
+  const dz = otherPt.z - hubPt.z;
+  const len = Math.hypot(dx, dz) || 1;
+  return {
+    x: rb.center.x + (dx / len) * rb.radius,
+    z: rb.center.z + (dz / len) * rb.radius,
+  };
+}
+
+function splitRoadPointsAtRoundabouts(points: Point2D[]): Point2D[][] {
+  if (points.length < 2) return [];
+  const chains: Point2D[][] = [];
+  let current: Point2D[] = [];
+
+  for (let k = 0; k < points.length; k++) {
+    const pt = points[k];
+    const rb = findRoundaboutCenterMatch(pt);
+    if (!rb) {
+      current.push({ x: pt.x, z: pt.z });
+      continue;
     }
 
-    const lastIdx = out.length - 1;
-    const last = out[lastIdx];
-    if (Math.hypot(last.x - rb.center.x, last.z - rb.center.z) < 1.0) {
-      const prev = out[lastIdx - 1];
-      const dx = prev.x - last.x;
-      const dz = prev.z - last.z;
-      const len = Math.hypot(dx, dz) || 1;
-      out[lastIdx] = {
-        x: rb.center.x + (dx / len) * rb.radius,
-        z: rb.center.z + (dz / len) * rb.radius,
-      };
+    if (k === 0) {
+      current.push(trimToRim(pt, points[1], rb));
+    } else if (k === points.length - 1) {
+      current.push(trimToRim(pt, points[k - 1], rb));
+      if (current.length >= 2) chains.push(current);
+      current = [];
+    } else {
+      current.push(trimToRim(pt, points[k - 1], rb));
+      if (current.length >= 2) chains.push(current);
+      current = [trimToRim(pt, points[k + 1], rb)];
     }
   }
 
-  return out;
+  if (current.length >= 2) {
+    chains.push(current);
+  }
+  return chains;
 }
 
 function subdivideSegmentAdaptive(
@@ -159,24 +213,32 @@ function subdivideSegmentAdaptive(
   out.push(a);
 }
 
-function samplePolyline(points: Point2D[]): Point2D[] {
-  const trimmed = trimRoadPointsAtRoundabouts(points);
-  if (trimmed.length < 2) return trimmed;
+function sampleSpanPolyline(points: Point2D[]): Point2D[] {
+  if (points.length < 2) return points;
   const out: Point2D[] = [];
-  for (let i = 0; i < trimmed.length - 1; i++) {
-    subdivideSegmentAdaptive(trimmed[i], trimmed[i + 1], out, 0);
+  for (let i = 0; i < points.length - 1; i++) {
+    subdivideSegmentAdaptive(points[i], points[i + 1], out, 0);
   }
-  out.push(trimmed[trimmed.length - 1]);
+  out.push(points[points.length - 1]);
   return out;
 }
 
 function buildRoadRibbonGeometry(
+  points: Point2D[],
   def: RoadPolylineDef,
   yOffset: number
 ): { roadGeo: THREE.BufferGeometry; curbGeo: THREE.BufferGeometry; sampled: Point2D[] } {
-  const sampled = samplePolyline(def.points);
+  const sampled = sampleSpanPolyline(points);
   const halfW = def.width / 2;
-  const curbW = halfW + (def.tier === 'arterial' ? 1.0 : def.tier === 'secondary' ? 0.85 : 0.65);
+  const curbW =
+    halfW +
+    (def.tier === 'highway'
+      ? 1.4
+      : def.tier === 'arterial'
+        ? 1.0
+        : def.tier === 'secondary'
+          ? 0.85
+          : 0.65);
 
   const roadPos: number[] = [];
   const roadUv: number[] = [];
@@ -249,6 +311,7 @@ interface JunctionNodeSpec {
 }
 
 const TIER_PRIORITY: Record<RoadTier, number> = {
+  highway: 4,
   arterial: 3,
   secondary: 2,
   local: 1,
@@ -270,10 +333,16 @@ function collectRoadJunctions(): JunctionNodeSpec[] {
 
   for (const def of ROAD_POLYLINES) {
     const halfW = def.width * 0.5;
-    const curbPad = def.tier === 'arterial' ? 1.0 : def.tier === 'secondary' ? 0.85 : 0.65;
+    const curbPad =
+      def.tier === 'highway'
+        ? 1.4
+        : def.tier === 'arterial'
+          ? 1.0
+          : def.tier === 'secondary'
+            ? 0.85
+            : 0.65;
 
     def.points.forEach((pt, idx) => {
-      // Skip points inside roundabout islands (handled by circular roundabout ring geometry)
       for (const rb of ROAD_ROUNDABOUTS) {
         if (Math.hypot(pt.x - rb.center.x, pt.z - rb.center.z) <= rb.radius + 2) {
           return;
@@ -308,7 +377,7 @@ function collectRoadJunctions(): JunctionNodeSpec[] {
   }
 
   return Array.from(buckets.values())
-    .filter((j) => j.armCount >= 2)
+    .filter((j) => j.armCount >= 2 && j.roads.size >= 2)
     .map((j) => ({
       x: j.x,
       z: j.z,
@@ -327,10 +396,22 @@ export function createRoads(maxAnisotropy: number): RoadsBuildResult {
   const geos: THREE.BufferGeometry[] = [];
   const mats: THREE.Material[] = [];
 
+  const highwayTex = createRoadAsphaltTexture('highway', maxAnisotropy);
   const arterialTex = createRoadAsphaltTexture('arterial', maxAnisotropy);
   const secondaryTex = createRoadAsphaltTexture('secondary', maxAnisotropy);
   const localTex = createRoadAsphaltTexture('local', maxAnisotropy);
 
+  const highwayMat = new THREE.MeshStandardMaterial({
+    color: '#ffffff',
+    map: highwayTex,
+    roughness: 0.82,
+    metalness: 0.03,
+    envMapIntensity: 0.24,
+    side: THREE.FrontSide,
+    polygonOffset: true,
+    polygonOffsetFactor: -3.2,
+    polygonOffsetUnits: -3.2,
+  });
   const arterialMat = new THREE.MeshStandardMaterial({
     color: '#ffffff',
     map: arterialTex,
@@ -365,7 +446,7 @@ export function createRoads(maxAnisotropy: number): RoadsBuildResult {
     polygonOffsetUnits: -1,
   });
   const roundaboutSurfaceMat = new THREE.MeshStandardMaterial({
-    color: '#323943',
+    color: WORLD_PALETTE.roads.roundaboutAsphalt,
     roughness: 0.85,
     metalness: 0.03,
     envMapIntensity: 0.22,
@@ -375,11 +456,11 @@ export function createRoads(maxAnisotropy: number): RoadsBuildResult {
     polygonOffsetUnits: -4,
   });
 
-  // Seamless unstriped intersection caps matching each tier's asphalt tone
   const baseJunctionColors = {
-    arterial: new THREE.Color('#2c323b'),
-    secondary: new THREE.Color('#383f49'),
-    local: new THREE.Color('#474f59'),
+    highway: new THREE.Color(WORLD_PALETTE.roads.highwayAsphalt),
+    arterial: new THREE.Color(WORLD_PALETTE.roads.arterialAsphalt),
+    secondary: new THREE.Color(WORLD_PALETTE.roads.collectorAsphalt),
+    local: new THREE.Color(WORLD_PALETTE.roads.localAsphalt),
   };
   const junctionArterialMat = new THREE.MeshStandardMaterial({
     color: baseJunctionColors.arterial.clone(),
@@ -387,8 +468,8 @@ export function createRoads(maxAnisotropy: number): RoadsBuildResult {
     metalness: 0.03,
     envMapIntensity: 0.22,
     polygonOffset: true,
-    polygonOffsetFactor: -3.5,
-    polygonOffsetUnits: -3.5,
+    polygonOffsetFactor: -2.2,
+    polygonOffsetUnits: -2.2,
   });
   const junctionSecondaryMat = new THREE.MeshStandardMaterial({
     color: baseJunctionColors.secondary.clone(),
@@ -396,8 +477,8 @@ export function createRoads(maxAnisotropy: number): RoadsBuildResult {
     metalness: 0.03,
     envMapIntensity: 0.22,
     polygonOffset: true,
-    polygonOffsetFactor: -3.2,
-    polygonOffsetUnits: -3.2,
+    polygonOffsetFactor: -1.4,
+    polygonOffsetUnits: -1.4,
   });
   const junctionLocalMat = new THREE.MeshStandardMaterial({
     color: baseJunctionColors.local.clone(),
@@ -405,12 +486,12 @@ export function createRoads(maxAnisotropy: number): RoadsBuildResult {
     metalness: 0.02,
     envMapIntensity: 0.2,
     polygonOffset: true,
-    polygonOffsetFactor: -2.8,
-    polygonOffsetUnits: -2.8,
+    polygonOffsetFactor: -0.6,
+    polygonOffsetUnits: -0.6,
   });
 
   const curbMat = new THREE.MeshStandardMaterial({
-    color: '#889087',
+    color: WORLD_PALETTE.roads.curbConcrete,
     roughness: 0.9,
     metalness: 0.02,
     envMapIntensity: 0.18,
@@ -420,7 +501,7 @@ export function createRoads(maxAnisotropy: number): RoadsBuildResult {
     polygonOffsetUnits: 0,
   });
   const islandMat = new THREE.MeshStandardMaterial({
-    color: '#4e7845',
+    color: WORLD_PALETTE.roads.islandGrass,
     roughness: 0.94,
     envMapIntensity: 0.18,
     polygonOffset: true,
@@ -428,7 +509,7 @@ export function createRoads(maxAnisotropy: number): RoadsBuildResult {
     polygonOffsetUnits: -5,
   });
   const islandRimMat = new THREE.MeshStandardMaterial({
-    color: '#889087',
+    color: WORLD_PALETTE.roads.curbConcrete,
     roughness: 0.9,
     metalness: 0.02,
     envMapIntensity: 0.18,
@@ -436,7 +517,15 @@ export function createRoads(maxAnisotropy: number): RoadsBuildResult {
     polygonOffsetFactor: -4,
     polygonOffsetUnits: -4,
   });
+  const medianBarrierMat = new THREE.MeshStandardMaterial({
+    color: WORLD_PALETTE.roads.medianBarrier,
+    roughness: 0.84,
+    metalness: 0.04,
+    envMapIntensity: 0.24,
+  });
+
   mats.push(
+    highwayMat,
     arterialMat,
     secondaryMat,
     localMat,
@@ -446,30 +535,66 @@ export function createRoads(maxAnisotropy: number): RoadsBuildResult {
     junctionLocalMat,
     curbMat,
     islandMat,
-    islandRimMat
+    islandRimMat,
+    medianBarrierMat
   );
 
-  // 1. Hierarchical Road Ribbons (Arterial -> Secondary -> Local Neighborhood Streets)
+  // 1. Hierarchical Road Ribbons + North International Expressway Median Jersey Barrier
   for (const def of ROAD_POLYLINES) {
-    const tierOffset = def.tier === 'arterial' ? 0.24 : def.tier === 'secondary' ? 0.21 : 0.17;
+    const tierOffset =
+      def.tier === 'highway'
+        ? 0.26
+        : def.tier === 'arterial'
+          ? 0.24
+          : def.tier === 'secondary'
+            ? 0.21
+            : 0.17;
     const roadMat =
-      def.tier === 'arterial' ? arterialMat : def.tier === 'secondary' ? secondaryMat : localMat;
-    const { roadGeo, curbGeo } = buildRoadRibbonGeometry(def, tierOffset);
-    geos.push(roadGeo, curbGeo);
+      def.tier === 'highway'
+        ? highwayMat
+        : def.tier === 'arterial'
+          ? arterialMat
+          : def.tier === 'secondary'
+            ? secondaryMat
+            : localMat;
+    for (const spanPts of splitRoadPointsAtRoundabouts(def.points)) {
+      const { roadGeo, curbGeo } = buildRoadRibbonGeometry(spanPts, def, tierOffset);
+      geos.push(roadGeo, curbGeo);
 
-    const curbMesh = new THREE.Mesh(curbGeo, curbMat);
-    curbMesh.receiveShadow = true;
-    const roadMesh = new THREE.Mesh(roadGeo, roadMat);
-    roadMesh.receiveShadow = true;
-    group.add(curbMesh, roadMesh);
+      const curbMesh = new THREE.Mesh(curbGeo, curbMat);
+      curbMesh.receiveShadow = true;
+      const roadMesh = new THREE.Mesh(roadGeo, roadMat);
+      roadMesh.receiveShadow = true;
+      group.add(curbMesh, roadMesh);
+    }
+
+    if (def.tier === 'highway' && def.points.length >= 2) {
+      const start = def.points[0];
+      const end = def.points[def.points.length - 1];
+      const dx = end.x - start.x;
+      const dz = end.z - start.z;
+      const hwLen = Math.hypot(dx, dz);
+      const barrierGeo = new THREE.BoxGeometry(0.9, 0.72, Math.max(10, hwLen - 14));
+      geos.push(barrierGeo);
+      const barrier = new THREE.Mesh(barrierGeo, medianBarrierMat);
+      barrier.position.set(
+        (start.x + end.x) * 0.5,
+        Core.geography.getGroundHeightAt((start.x + end.x) * 0.5, (start.z + end.z) * 0.5) + 0.55,
+        (start.z + end.z) * 0.5
+      );
+      barrier.rotation.y = Math.atan2(dx, dz);
+      barrier.castShadow = true;
+      barrier.receiveShadow = true;
+      group.add(barrier);
+    }
   }
 
-  // 2. Unified Asphalt Intersections & Corner Curb Fillets
+  // 2. Unified Asphalt Intersections & Corner Curb Fillets (tucked cleanly under higher-tier centerlines)
   for (const j of collectRoadJunctions()) {
     const gy = Core.geography.getGroundHeightAt(j.x, j.z);
-    const yOff = j.topTier === 'arterial' ? 0.25 : j.topTier === 'secondary' ? 0.22 : 0.18;
+    const yOff = j.topTier === 'arterial' || j.topTier === 'highway' ? 0.233 : j.topTier === 'secondary' ? 0.203 : 0.163;
     const jMat =
-      j.topTier === 'arterial'
+      j.topTier === 'arterial' || j.topTier === 'highway'
         ? junctionArterialMat
         : j.topTier === 'secondary'
           ? junctionSecondaryMat
@@ -483,8 +608,7 @@ export function createRoads(maxAnisotropy: number): RoadsBuildResult {
     curbDisc.receiveShadow = true;
     group.add(curbDisc);
 
-    // Cover road surface up to inner curb edge so painted edge stripes stop cleanly at the junction
-    const capRadius = j.maxHalfW * 0.985;
+    const capRadius = j.maxHalfW * 0.96;
     const asphaltDiscGeo = new THREE.CircleGeometry(capRadius, 16);
     asphaltDiscGeo.rotateX(-Math.PI / 2);
     geos.push(asphaltDiscGeo);
@@ -532,7 +656,6 @@ export function createRoads(maxAnisotropy: number): RoadsBuildResult {
     }
   }
 
-  // Batch ~170 individual road/curb/junction/roundabout meshes into ~10 merged draw calls
   mergeStaticMeshesByMaterial(group);
 
   // 4. Optional Protected Bridge Exclusion Zone Wireframe Overlays (Settings toggle)
@@ -567,107 +690,19 @@ export function createRoads(maxAnisotropy: number): RoadsBuildResult {
     zoneGroup.add(mesh);
   }
   group.add(zoneGroup);
-  // 5. Instanced Roadside Streetlamps across arterial & secondary corridors (3 draw calls total)
-  const lampPoleMat = new THREE.MeshStandardMaterial({
-    color: '#2c333d',
-    roughness: 0.55,
-    metalness: 0.45,
-    envMapIntensity: 0.35,
-  });
-  const lampGlowMat = new THREE.MeshStandardMaterial({
-    color: '#fef3c7',
-    emissive: '#f59e0b',
-    emissiveIntensity: 0.15,
-    roughness: 0.25,
-    metalness: 0.05,
-  });
-  mats.push(lampPoleMat, lampGlowMat);
-
-  const checkpointExcludes = Core.geography.getAllCheckpointSlots().map((cp) => ({
-    x: cp.x,
-    z: cp.z,
-    radius: 8,
-  }));
-  const lampPlacements = computeRoadLampPlacements({
-    excludeCircles: checkpointExcludes,
-    getGroundHeight: (x, z) => Core.geography.getGroundHeightAt(x, z),
-  });
-
-  const instancedLampMeshes: THREE.InstancedMesh[] = [];
-  if (lampPlacements.length > 0) {
-    const poleHeight = 5.2;
-    const poleGeo = new THREE.CylinderGeometry(0.11, 0.16, poleHeight, 6);
-    const armGeo = new THREE.BoxGeometry(1.2, 0.09, 0.11);
-    const lanternGeo = new THREE.BoxGeometry(0.46, 0.16, 0.24);
-    geos.push(poleGeo, armGeo, lanternGeo);
-
-    const poleInst = new THREE.InstancedMesh(poleGeo, lampPoleMat, lampPlacements.length);
-    const armInst = new THREE.InstancedMesh(armGeo, lampPoleMat, lampPlacements.length);
-    const lanternInst = new THREE.InstancedMesh(lanternGeo, lampGlowMat, lampPlacements.length);
-    poleInst.name = 'world-road-lamp-poles';
-    armInst.name = 'world-road-lamp-arms';
-    lanternInst.name = 'world-road-lamp-luminaires';
-
-    // Thin poles skip shadow casting to keep directional shadow-map pass fast
-    poleInst.castShadow = false;
-    poleInst.receiveShadow = true;
-    armInst.castShadow = false;
-    armInst.receiveShadow = false;
-    lanternInst.castShadow = false;
-    lanternInst.receiveShadow = false;
-
-    const dummy = new THREE.Object3D();
-    for (let i = 0; i < lampPlacements.length; i++) {
-      const lp = lampPlacements[i];
-      const cosR = Math.cos(lp.rotY);
-      const sinR = Math.sin(lp.rotY);
-
-      dummy.position.set(lp.x, lp.y + poleHeight * 0.5, lp.z);
-      dummy.rotation.set(0, lp.rotY, 0);
-      dummy.scale.setScalar(1);
-      dummy.updateMatrix();
-      poleInst.setMatrixAt(i, dummy.matrix);
-
-      // Local +X offset rotated around Y maps (+dx, 0, 0) -> (dx * cosR, 0, -dx * sinR)
-      const armOffset = 0.55;
-      dummy.position.set(lp.x + armOffset * cosR, lp.y + poleHeight - 0.12, lp.z - armOffset * sinR);
-      dummy.rotation.set(0, lp.rotY, 0);
-      dummy.updateMatrix();
-      armInst.setMatrixAt(i, dummy.matrix);
-
-      const lanternOffset = 1.02;
-      dummy.position.set(
-        lp.x + lanternOffset * cosR,
-        lp.y + poleHeight - 0.22,
-        lp.z - lanternOffset * sinR
-      );
-      dummy.rotation.set(0, lp.rotY, 0);
-      dummy.updateMatrix();
-      lanternInst.setMatrixAt(i, dummy.matrix);
-    }
-
-    poleInst.instanceMatrix.needsUpdate = true;
-    armInst.instanceMatrix.needsUpdate = true;
-    lanternInst.instanceMatrix.needsUpdate = true;
-    poleInst.computeBoundingSphere();
-    armInst.computeBoundingSphere();
-    lanternInst.computeBoundingSphere();
-
-    group.add(poleInst, armInst, lanternInst);
-    instancedLampMeshes.push(poleInst, armInst, lanternInst);
-  }
 
   group.traverse((obj) => {
     obj.matrixAutoUpdate = false;
     obj.updateMatrix();
   });
 
-  const baseRoundaboutColor = new THREE.Color('#323943');
+  const baseRoundaboutColor = new THREE.Color(WORLD_PALETTE.roads.roundaboutAsphalt);
 
   return {
     group,
     applyAppearance: (asphaltShade: number, islandGrassColor?: string) => {
       const shade = Math.max(0.5, Math.min(1.5, asphaltShade));
+      highwayMat.color.setRGB(shade, shade, shade);
       arterialMat.color.setRGB(shade, shade, shade);
       secondaryMat.color.setRGB(shade, shade, shade);
       localMat.color.setRGB(shade, shade, shade);
@@ -682,17 +717,14 @@ export function createRoads(maxAnisotropy: number): RoadsBuildResult {
     setShowProtectedZones: (visible: boolean) => {
       zoneGroup.visible = visible;
     },
-    updateNight: (nightFactor: number) => {
-      const nextEmissive = 0.12 + Math.max(0, Math.min(1, nightFactor)) * 2.25;
-      if (Math.abs(lampGlowMat.emissiveIntensity - nextEmissive) > 0.005) {
-        lampGlowMat.emissiveIntensity = nextEmissive;
-      }
+    updateNight: (_nightFactor: number) => {
+      // Streetlights removed across all roads & bridges
     },
     dispose: () => {
+      highwayTex.dispose();
       arterialTex.dispose();
       secondaryTex.dispose();
       localTex.dispose();
-      instancedLampMeshes.forEach((inst) => inst.dispose());
       group.traverse((obj) => {
         if ((obj as THREE.Mesh).geometry) {
           (obj as THREE.Mesh).geometry.dispose();

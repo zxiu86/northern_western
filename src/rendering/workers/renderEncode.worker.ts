@@ -414,7 +414,7 @@ workerSelf.onmessage = async (ev: MessageEvent<RenderEncodeWorkerRequest>) => {
       const sunPos = computeSunPositionFromAngles(
         offlineCfg.lighting.sunAzimuthDeg,
         offlineCfg.lighting.sunElevationDeg,
-        1255
+        1520
       );
       sunLight = new THREE.DirectionalLight(
         offlineCfg.lighting.sunColor,
@@ -426,8 +426,8 @@ workerSelf.onmessage = async (ev: MessageEvent<RenderEncodeWorkerRequest>) => {
         const safeShadowSize = Math.min(msg.shadowMapSize, maxTex);
         sunLight.shadow.mapSize.set(safeShadowSize, safeShadowSize);
       }
-      sunLight.shadow.camera.near = 60;
-      sunLight.shadow.camera.far = 2800;
+      sunLight.shadow.camera.near = 40;
+      sunLight.shadow.camera.far = 3600;
       const d = offlineCfg.lighting.shadowRange;
       sunLight.shadow.camera.left = -d;
       sunLight.shadow.camera.right = d;
@@ -444,8 +444,8 @@ workerSelf.onmessage = async (ev: MessageEvent<RenderEncodeWorkerRequest>) => {
       );
       fillLight.position.set(
         -sunPos.x * 0.72,
-        Math.max(280, sunPos.y * 0.45),
-        -sunPos.z * 0.72 + bal * 520
+        Math.max(340, sunPos.y * 0.55),
+        -sunPos.z * 0.72 + bal * 420
       );
       offlineScene.add(fillLight);
 
@@ -530,7 +530,6 @@ workerSelf.onmessage = async (ev: MessageEvent<RenderEncodeWorkerRequest>) => {
           type: summary.type,
           name: summary.name,
           region: summary.region,
-          neighborhood: summary.neighborhood,
           role: inferredRole,
           infrastructureSlot: descriptor.infrastructureSlot ?? summary.placement.slotId,
           variant: summary.variant,

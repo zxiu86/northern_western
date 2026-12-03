@@ -11,7 +11,7 @@ import {
   where,
   writeBatch,
 } from 'firebase/firestore';
-import { NeighborhoodId, RegionId } from '../api/APIContract';
+import { RegionId } from '../api/APIContract';
 import { WorldAPI } from '../api/WorldAPI';
 import {
   PersistedGroupHydrationInput,
@@ -35,7 +35,7 @@ import {
   testConnection,
 } from './firebaseApp';
 
-const LOCAL_STORAGE_KEY = 'twinbank_resident_world_v1';
+const LOCAL_STORAGE_KEY = 'rivercity_resident_world_v2';
 
 interface LocalSnapshotPayload {
   version: 1;
@@ -88,11 +88,7 @@ function buildLocalGroupInput(g: PopulationGroup): PersistedGroupHydrationInput 
   return {
     groupId: sanitizeFirestoreId(g.groupId, 'grp'),
     groupName: clampString(g.groupName, 120, g.groupId),
-    region: g.region,
-    neighborhoods: (g.neighborhoods.length > 0
-      ? g.neighborhoods
-      : (['north-quiet'] as NeighborhoodId[])
-    ).slice(0, 16),
+    region: g.region === 'south' ? 'south' : 'south',
     houseType: g.houseType,
     animationDurationSeconds: Math.min(120, Math.max(0.5, g.animationDurationSeconds || 2.5)),
     ...(g.parentGroupId
@@ -107,7 +103,7 @@ function buildLocalHouseInput(
   r: ResidentRecord,
   groupNameLookup: Map<string, string>
 ): PersistedHouseHydrationInput | null {
-  if (r.status !== 'ACTIVE' || !r.assignedNeighborhood || !r.assignedRegion || !r.position) {
+  if (r.status !== 'ACTIVE' || !r.assignedRegion || !r.position) {
     return null;
   }
   const norm = normalizeResidentUsername(r.normalizedUsername || r.username);
@@ -123,17 +119,16 @@ function buildLocalHouseInput(
     groupId,
     groupName: clampString(groupNameLookup.get(r.groupId) || groupId, 120, groupId),
     houseType: r.houseType,
-    region: r.assignedRegion,
-    neighborhood: r.assignedNeighborhood,
-    slotId: clampString(r.assignedSlotId || `${r.assignedNeighborhood}-cluster`, 128),
+    region: 'south',
+    slotId: clampString(r.assignedSlotId || `${r.assignedRegion}-cluster`, 128),
     positionX: Number(r.position.x),
     positionY: Number(r.position.y),
     positionZ: Number(r.position.z),
     rotationY: Number(r.rotationY ?? 0),
     footprintWidth: Math.min(200, Math.max(1, Number(r.footprint?.width ?? 15.4))),
     footprintDepth: Math.min(200, Math.max(1, Number(r.footprint?.depth ?? 11.8))),
-    color: clampString(r.color || '#dcc3a6', 32, '#dcc3a6'),
-    accentColor: clampString(r.accentColor || '#764523', 32, '#764523'),
+    color: clampString(r.color || '#ddd6ca', 32, '#ddd6ca'),
+    accentColor: clampString(r.accentColor || '#5c3d28', 32, '#5c3d28'),
     size: r.size || 'medium',
     animationDurationSeconds: 2.5,
     createdAt: r.createdAt || new Date().toISOString(),
@@ -241,7 +236,7 @@ class ResidentCloudStoreService {
     }
 
     const activeResidents = builtResidents.filter(
-      (r) => r.status === 'ACTIVE' && r.assignedNeighborhood && r.position
+      (r) => r.status === 'ACTIVE' && r.assignedRegion && r.position
     );
     if (builtGroups.length === 0 && activeResidents.length === 0) {
       return;
@@ -696,10 +691,6 @@ class ResidentCloudStoreService {
           id: cleanGroupId,
           data: {
             groupName: clampString(g.groupName, 120, cleanGroupId),
-            neighborhoods: (g.neighborhoods.length > 0 ? g.neighborhoods : ['north-quiet']).slice(
-              0,
-              16
-            ),
             animationDurationSeconds: Math.min(120, Math.max(0.5, g.animationDurationSeconds)),
             updatedAt: serverTimestamp(),
           },
@@ -708,11 +699,7 @@ class ResidentCloudStoreService {
         const docPayload: Record<string, unknown> = {
           groupId: cleanGroupId,
           groupName: clampString(g.groupName, 120, cleanGroupId),
-          region: g.region,
-          neighborhoods: (g.neighborhoods.length > 0 ? g.neighborhoods : ['north-quiet']).slice(
-            0,
-            16
-          ),
+          region: g.region === 'north' ? 'north' : 'south',
           houseType: g.houseType,
           animationDurationSeconds: Math.min(120, Math.max(0.5, g.animationDurationSeconds)),
           splitIndex: Math.min(100, Math.max(1, Math.round(g.splitIndex || 1))),
@@ -740,14 +727,13 @@ class ResidentCloudStoreService {
           data: {
             displayName: clampString(h.displayName, 100, h.username),
             groupName: clampString(h.groupName, 120, cleanGroupId),
-            neighborhood: clampString(h.neighborhood, 40),
             slotId: clampString(h.slotId, 128),
             positionX: h.positionX,
             positionY: h.positionY,
             positionZ: h.positionZ,
             rotationY: h.rotationY,
-            color: clampString(h.color, 32, '#dcc3a6'),
-            accentColor: clampString(h.accentColor, 32, '#764523'),
+            color: clampString(h.color, 32, '#ddd6ca'),
+            accentColor: clampString(h.accentColor, 32, '#5c3d28'),
             animationDurationSeconds: Math.min(120, Math.max(0.5, h.animationDurationSeconds)),
             updatedAt: serverTimestamp(),
           },
@@ -765,8 +751,7 @@ class ResidentCloudStoreService {
             groupId: cleanGroupId,
             groupName: clampString(h.groupName, 120, cleanGroupId),
             houseType: h.houseType,
-            region: h.region,
-            neighborhood: clampString(h.neighborhood, 40),
+            region: h.region === 'north' ? 'north' : 'south',
             slotId: clampString(h.slotId, 128),
             positionX: h.positionX,
             positionY: h.positionY,
@@ -774,8 +759,8 @@ class ResidentCloudStoreService {
             rotationY: h.rotationY,
             footprintWidth: Math.min(200, Math.max(0.5, h.footprintWidth)),
             footprintDepth: Math.min(200, Math.max(0.5, h.footprintDepth)),
-            color: clampString(h.color, 32, '#dcc3a6'),
-            accentColor: clampString(h.accentColor, 32, '#764523'),
+            color: clampString(h.color, 32, '#ddd6ca'),
+            accentColor: clampString(h.accentColor, 32, '#5c3d28'),
             size: h.size,
             animationDurationSeconds: Math.min(120, Math.max(0.5, h.animationDurationSeconds)),
             ownerUid: user.uid,
@@ -842,15 +827,9 @@ class ResidentCloudStoreService {
     data: Record<string, unknown>
   ): { group: PersistedGroupHydrationInput; ownerUid: string } | null {
     if (typeof data.groupName !== 'string' || typeof data.ownerUid !== 'string') return null;
-    const region =
-      data.region === 'north' || data.region === 'south' || data.region === 'both'
-        ? data.region
-        : 'both';
+    const region: RegionId = 'south';
     const houseType: PopulationHouseType =
       data.houseType === 'modern-villa' ? 'modern-villa' : 'house';
-    const neighborhoods = Array.isArray(data.neighborhoods)
-      ? (data.neighborhoods.filter((n): n is NeighborhoodId => typeof n === 'string') as NeighborhoodId[])
-      : (['north-quiet'] as NeighborhoodId[]);
 
     return {
       ownerUid: data.ownerUid,
@@ -858,7 +837,6 @@ class ResidentCloudStoreService {
         groupId: typeof data.groupId === 'string' ? data.groupId : docId,
         groupName: data.groupName,
         region,
-        neighborhoods,
         houseType,
         animationDurationSeconds:
           typeof data.animationDurationSeconds === 'number'
@@ -880,7 +858,6 @@ class ResidentCloudStoreService {
     if (
       typeof data.username !== 'string' ||
       typeof data.groupId !== 'string' ||
-      typeof data.neighborhood !== 'string' ||
       typeof data.ownerUid !== 'string' ||
       typeof data.positionX !== 'number' ||
       typeof data.positionZ !== 'number'
@@ -888,7 +865,12 @@ class ResidentCloudStoreService {
       return null;
     }
 
-    const region: RegionId = data.region === 'south' ? 'south' : 'north';
+    // Legacy north-bank houses are filtered out since North bank is now protected green reserve
+    if (data.region === 'north') {
+      return null;
+    }
+
+    const region: RegionId = 'south';
     const houseType: PopulationHouseType =
       data.houseType === 'modern-villa' ? 'modern-villa' : 'house';
     const size =
@@ -915,16 +897,15 @@ class ResidentCloudStoreService {
         groupName: typeof data.groupName === 'string' ? data.groupName : data.groupId,
         houseType,
         region,
-        neighborhood: data.neighborhood as NeighborhoodId,
-        slotId: typeof data.slotId === 'string' ? data.slotId : `${data.neighborhood}-cluster`,
+        slotId: typeof data.slotId === 'string' ? data.slotId : `${region}-cluster`,
         positionX: data.positionX,
         positionY: typeof data.positionY === 'number' ? data.positionY : 0,
         positionZ: data.positionZ,
         rotationY: typeof data.rotationY === 'number' ? data.rotationY : 0,
         footprintWidth: typeof data.footprintWidth === 'number' ? data.footprintWidth : 15.4,
         footprintDepth: typeof data.footprintDepth === 'number' ? data.footprintDepth : 11.8,
-        color: typeof data.color === 'string' ? data.color : '#dcc3a6',
-        accentColor: typeof data.accentColor === 'string' ? data.accentColor : '#764523',
+        color: typeof data.color === 'string' ? data.color : '#ddd6ca',
+        accentColor: typeof data.accentColor === 'string' ? data.accentColor : '#5c3d28',
         size,
         animationDurationSeconds:
           typeof data.animationDurationSeconds === 'number'

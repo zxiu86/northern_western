@@ -562,9 +562,8 @@ const twinPoleOpeningDefinition: ElementModuleDefinition = {
   name: 'Twin-Pole Opening — افتتاح مدينة القطبين',
   label: 'Twin-Pole City Launch Film (96s)',
   description:
-    'Synchronized with narration: 8s centered world opening, 3s North Pole & 3s South Pole overflights, 6s mid-air glide between poles, extended unobstructed Investors showcase on Al-Marbat Bridge, blue holographic Police Station & LowPolyHouse, same-street sedan chase to East Bridge, and zero-stop under-bridge finale.',
-  region: 'north',
-  neighborhood: 'north-castle',
+    'Synchronized with narration: 8s centered world opening, 3s North & 3s South overflights, 6s mid-air corridor glide, extended unobstructed Investors showcase on Grand Main Bridge, blue holographic Police Station & LowPolyHouse in South River City, sedan chase to South Checkpoint, and zero-stop under-bridge river finale.',
+  region: 'south',
   defaultVariant: 'launch-film',
   variants: ['launch-film'],
   defaultFootprint: { width: 2.8, depth: 2.8 },

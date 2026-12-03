@@ -294,19 +294,19 @@ export function createRiver(
   const esplanadeTex = createStoneEsplanadeTexture(maxAnisotropy);
   texs.push(esplanadeTex);
 
-  const stoneMat = new THREE.MeshStandardMaterial({
-    color: '#576158',
-    roughness: 0.88,
+    const stoneMat = new THREE.MeshStandardMaterial({
+    color: '#626b61',
+    roughness: 0.86,
     metalness: 0.04,
-    envMapIntensity: 0.25,
+    envMapIntensity: 0.28,
     side: THREE.DoubleSide,
   });
   const walkwayMat = new THREE.MeshStandardMaterial({
     color: '#ffffff',
     map: esplanadeTex,
-    roughness: 0.86,
+    roughness: 0.84,
     metalness: 0.02,
-    envMapIntensity: 0.22,
+    envMapIntensity: 0.24,
     side: THREE.DoubleSide,
   });
   mats.push(stoneMat, walkwayMat);
@@ -330,7 +330,7 @@ export function createRiver(
     group.add(wall, promenade);
   }
 
-  const baseWaterColor = new THREE.Color('#175b6f');
+  const baseWaterColor = new THREE.Color('#1b5f73');
   let lastNightFactor = -1;
   let waterColorDirty = true;
 

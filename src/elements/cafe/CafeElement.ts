@@ -8,6 +8,7 @@ import {
 } from '../../api/APIContract';
 import { ElementAnimationController } from '../shared/AnimationCore';
 import { transitionObjectTransform } from '../shared/ElementAnimation';
+import { WORLD_PALETTE } from '../../config/WorldPalette';
 import {
   ElementResourceTracker,
   countObjectMeshAndTriangleStats,
@@ -47,11 +48,11 @@ export function createCafeElement(manifest: ElementManifest): ElementInstance {
 
     build(ctx: ElementContext): THREE.Group {
       const sizeScale = ctx.settings.size === 'large' ? 1.12 : ctx.settings.size === 'small' ? 0.88 : 1.0;
-      const wallHex = ctx.settings.color || '#d8b48a';
-      const accentHex = ctx.settings.accentColor || '#9a3412';
+      const wallHex = ctx.settings.color || WORLD_PALETTE.architecture.sandstonePlaster;
+      const accentHex = ctx.settings.accentColor || WORLD_PALETTE.architecture.terracottaRoof;
 
       const bumpMap = tracker.trackTex(createPlasterBumpTexture());
-      const awningTex = tracker.trackTex(createStripedAwningTexture(accentHex, '#fef3c7'));
+      const awningTex = tracker.trackTex(createStripedAwningTexture(accentHex, '#f5efe4'));
       const signTex = tracker.trackTex(
         createSignTexture(
           ctx.name,
@@ -63,23 +64,23 @@ export function createCafeElement(manifest: ElementManifest): ElementInstance {
       );
 
       const plinthMat = tracker.trackMat(
-        new THREE.MeshStandardMaterial({ color: '#6b6761', roughness: 0.9, metalness: 0.05, bumpMap, bumpScale: 0.03 })
+        new THREE.MeshStandardMaterial({ color: WORLD_PALETTE.architecture.plinthStone, roughness: 0.9, metalness: 0.05, bumpMap, bumpScale: 0.03 })
       );
       const wallMat = tracker.trackMat(
-        new THREE.MeshStandardMaterial({ color: wallHex, roughness: 0.82, metalness: 0.02, bumpMap, bumpScale: 0.02 })
+        new THREE.MeshStandardMaterial({ color: wallHex, roughness: 0.84, metalness: 0.02, bumpMap, bumpScale: 0.02 })
       );
       const woodMat = tracker.trackMat(
-        new THREE.MeshStandardMaterial({ color: '#5c3a21', roughness: 0.65, metalness: 0.05 })
+        new THREE.MeshStandardMaterial({ color: WORLD_PALETTE.architecture.espressoWood, roughness: 0.65, metalness: 0.05 })
       );
       const roofMat = tracker.trackMat(
         new THREE.MeshStandardMaterial({ color: '#473024', roughness: 0.78, metalness: 0.08 })
       );
       const brassMat = tracker.trackMat(
-        new THREE.MeshStandardMaterial({ color: '#d4a34a', roughness: 0.28, metalness: 0.85 })
+        new THREE.MeshStandardMaterial({ color: WORLD_PALETTE.architecture.agedBrass, roughness: 0.32, metalness: 0.82 })
       );
       const glassMat = tracker.trackMat(
         new THREE.MeshPhysicalMaterial({
-          color: '#cfe8f3',
+          color: WORLD_PALETTE.architecture.windowGlassTint,
           roughness: 0.08,
           metalness: 0.05,
           transparent: true,
@@ -382,8 +383,8 @@ const cafeDefinition: ElementModuleDefinition = {
   defaultVariant: 'waterfront',
   variants: ['waterfront', 'courtyard', 'roastery'],
   defaultFootprint: { width: 5.8, depth: 5.6 },
-  defaultColor: '#d8b48a',
-  defaultAccentColor: '#9a3412',
+  defaultColor: WORLD_PALETTE.architecture.sandstonePlaster,
+  defaultAccentColor: WORLD_PALETTE.architecture.terracottaRoof,
   instances: [],
   animation: {
     riseOnMount: true,

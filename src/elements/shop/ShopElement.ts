@@ -6,6 +6,7 @@ import {
   ElementModuleDefinition,
   EnvironmentUpdateState,
 } from '../../api/APIContract';
+import { WORLD_PALETTE } from '../../config/WorldPalette';
 import {
   ElementResourceTracker,
   countObjectMeshAndTriangleStats,
@@ -38,17 +39,23 @@ export function createShopElement(manifest: ElementManifest): ElementInstance {
     id: manifest.id,
 
     build(ctx: ElementContext): THREE.Group {
-      const wallHex = ctx.settings.color || '#d2b89a';
-      const awningHex = ctx.settings.accentColor || '#b45309';
+      const wallHex = ctx.settings.color || WORLD_PALETTE.architecture.warmOchre;
+      const awningHex = ctx.settings.accentColor || WORLD_PALETTE.architecture.terracottaRoof;
 
-      const awningTex = tracker.trackTex(createStripedAwningTexture(awningHex, '#fffbeb'));
+      const awningTex = tracker.trackTex(createStripedAwningTexture(awningHex, '#f5efe4'));
       const signTex = tracker.trackTex(
         createSignTexture(ctx.name, 'MARKET BOUTIQUE', '#1e293b', '#fef3c7', '#fb923c')
       );
 
-      const baseMat = tracker.trackMat(new THREE.MeshStandardMaterial({ color: '#646059', roughness: 0.9 }));
-      const wallMat = tracker.trackMat(new THREE.MeshStandardMaterial({ color: wallHex, roughness: 0.82 }));
-      const woodMat = tracker.trackMat(new THREE.MeshStandardMaterial({ color: '#6b4226', roughness: 0.65 }));
+      const baseMat = tracker.trackMat(
+        new THREE.MeshStandardMaterial({ color: WORLD_PALETTE.architecture.plinthStone, roughness: 0.9 })
+      );
+      const wallMat = tracker.trackMat(
+        new THREE.MeshStandardMaterial({ color: wallHex, roughness: 0.84 })
+      );
+      const woodMat = tracker.trackMat(
+        new THREE.MeshStandardMaterial({ color: WORLD_PALETTE.architecture.espressoWood, roughness: 0.68 })
+      );
       const awningMat = tracker.trackMat(
         new THREE.MeshStandardMaterial({ color: '#ffffff', map: awningTex, roughness: 0.72, side: THREE.DoubleSide })
       );
@@ -165,8 +172,8 @@ const shopDefinition: ElementModuleDefinition = {
   defaultVariant: 'bazaar',
   variants: ['bazaar', 'studio', 'bakery'],
   defaultFootprint: { width: 4.8, depth: 4.6 },
-  defaultColor: '#d2b89a',
-  defaultAccentColor: '#b45309',
+  defaultColor: WORLD_PALETTE.architecture.warmOchre,
+  defaultAccentColor: WORLD_PALETTE.architecture.terracottaRoof,
   instances: [],
   animation: {
     riseOnMount: true,

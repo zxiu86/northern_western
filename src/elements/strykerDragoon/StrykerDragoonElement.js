@@ -1598,8 +1598,7 @@ const strykerDragoonDefinition = {
     {
       id: 'stryker-dragoon-01',
       name: 'M1296 Stryker Dragoon',
-      region: 'north',
-      neighborhood: 'north-castle',
+      region: 'south',
       settings: {
         turretDeg: 0,
         elevDeg: 0,

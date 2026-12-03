@@ -5,11 +5,17 @@ import {
   getRiverCenterZ,
   getRiverHalfWidth,
 } from '../data/worldConfig';
+import { WORLD_PALETTE } from '../config/WorldPalette';
 import { TerrainConfig } from '../config/WorldConfigTypes';
 import { Core } from '../kernel/Core';
 
 let cachedGrassAlbedoData: Uint8Array | null = null;
 let cachedGroundMicroData: Uint8Array | null = null;
+
+function smoothstep01(edge0: number, edge1: number, x: number): number {
+  const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
+  return t * t * (3 - 2 * t);
+}
 
 function getGrassAlbedoData(): Uint8Array {
   if (cachedGrassAlbedoData) return cachedGrassAlbedoData;
@@ -21,17 +27,17 @@ function getGrassAlbedoData(): Uint8Array {
     for (let x = 0; x < size; x++) {
       const u = (x / size) * tau;
       const patch =
-        Math.sin(u * 2 + Math.cos(v * 2) * 0.8) * 5 +
-        Math.cos(u * 3 - v * 2) * 4 +
-        Math.sin(u * 5 + v * 5) * 2.5;
+        Math.sin(u * 2 + Math.cos(v * 2) * 0.8) * 4 +
+        Math.cos(u * 3 - v * 2) * 3.5 +
+        Math.sin(u * 5 + v * 5) * 2.0;
       const hash = ((Math.sin(x * 12.9898 + y * 78.233) * 43758.5453) % 1 + 1) % 1;
-      const grain = (hash - 0.5) * 14;
-      const baseLum = Math.max(175, Math.min(242, Math.round(216 + patch + grain * 0.85)));
+      const grain = (hash - 0.5) * 12;
+      const baseLum = Math.max(182, Math.min(240, Math.round(218 + patch + grain * 0.8)));
 
       const idx = (y * size + x) * 4;
       data[idx] = baseLum;
       data[idx + 1] = baseLum;
-      data[idx + 2] = Math.max(170, baseLum - 4);
+      data[idx + 2] = Math.max(176, baseLum - 3);
       data[idx + 3] = 255;
     }
   }
@@ -46,7 +52,7 @@ function getGroundMicroData(): Uint8Array {
   const data = new Uint8Array(totalPixels * 4);
   for (let p = 0; p < totalPixels; p++) {
     const i = p * 4;
-    const n = 112 + Math.floor((((Math.sin(p * 12.9898) * 43758.5453) % 1 + 1) % 1) * 44);
+    const n = 114 + Math.floor((((Math.sin(p * 12.9898) * 43758.5453) % 1 + 1) % 1) * 40);
     data[i] = n;
     data[i + 1] = n;
     data[i + 2] = n;
@@ -56,10 +62,6 @@ function getGroundMicroData(): Uint8Array {
   return data;
 }
 
-/**
- * Generates a 100% seamlessly tileable meadow grass texture using periodic
- * trigonometric harmonics + deterministic pixel turf grain (zero edge seams).
- */
 function createGrassAlbedoTexture(maxAnisotropy: number): THREE.Texture {
   const tex = new THREE.DataTexture(getGrassAlbedoData(), 256, 256, THREE.RGBAFormat);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -99,14 +101,6 @@ export interface TerrainBuildResult {
   dispose: () => void;
 }
 
-// Zone codes for O(1) in-place recoloring without rebuilding PlaneGeometry
-const ZONE_SILT = 0;
-const ZONE_BANK_NORTH = 1;
-const ZONE_BANK_SOUTH = 2;
-const ZONE_HILL = 3;
-const ZONE_NORTH = 4;
-const ZONE_SOUTH = 5;
-
 export function createTerrain(maxAnisotropy: number): TerrainBuildResult {
   const group = new THREE.Group();
   group.name = 'world-terrain';
@@ -127,50 +121,48 @@ export function createTerrain(maxAnisotropy: number): TerrainBuildResult {
   const uvAttr = geo.attributes.uv;
   const count = pos.count;
   const colors = new Float32Array(count * 3);
-  const zoneCodes = new Uint8Array(count);
-  const weightA = new Float32Array(count); // bankT / hillT / macroWave
-  const weightB = new Float32Array(count); // detailWave
+
+  // Continuous blend weights per vertex — prevents harsh circular/stepped lighting or tint bands
+  const siltMix = new Float32Array(count);
+  const bankMix = new Float32Array(count);
+  const hillMix = new Float32Array(count);
+  const macroWaveAttr = new Float32Array(count);
+  const detailWaveAttr = new Float32Array(count);
 
   for (let i = 0; i < count; i++) {
     const rawX = pos.getX(i);
     const rawZ = pos.getZ(i);
-    // Smoothly warp grid so vertices concentrate along winding river valley & central towns
     const sx = rawX / halfW;
     const sz = rawZ / halfD;
-    const x = halfW * (0.72 * sx + 0.28 * sx * sx * sx);
-    const z = halfD * (0.45 * sz + 0.55 * sz * sz * sz);
+    // Gentle even vertex distribution across South city, winding river, and North highway
+    const x = halfW * (0.86 * sx + 0.14 * sx * sx * sx);
+    const z = halfD * (0.82 * sz + 0.18 * sz * sz * sz);
     pos.setX(i, x);
     pos.setZ(i, z);
 
-    // Keep UVs strictly proportional to world XZ so grass albedo & bump never stretch
-    uvAttr.setXY(i, (x + halfW) / WORLD_DIMENSIONS.terrainWidth, 1 - (z + halfD) / WORLD_DIMENSIONS.terrainDepth);
+    uvAttr.setXY(
+      i,
+      (x + halfW) / WORLD_DIMENSIONS.terrainWidth,
+      1 - (z + halfD) / WORLD_DIMENSIONS.terrainDepth
+    );
 
     const y = Core.geography.getGroundHeightAt(x, z);
     pos.setY(i, y);
 
     const riverZ = getRiverCenterZ(x);
-    const dz = z - riverZ;
-    const absDz = Math.abs(dz);
+    const absDz = Math.abs(z - riverZ);
     const riverHalfW = getRiverHalfWidth(x);
     const bankHalfW = getRiverBankHalfWidth(x);
 
-    const macroWave = 0.5 + 0.5 * Math.sin(x * 0.009 + Math.cos(z * 0.011) * 1.4);
-    const detailWave = 0.5 + 0.5 * Math.cos(x * 0.023 - z * 0.021);
-    weightB[i] = detailWave;
+    macroWaveAttr[i] = 0.5 + 0.5 * Math.sin(x * 0.0085 + Math.cos(z * 0.0095) * 1.3);
+    detailWaveAttr[i] = 0.5 + 0.5 * Math.cos(x * 0.021 - z * 0.019);
 
-    if (absDz < riverHalfW) {
-      zoneCodes[i] = ZONE_SILT;
-      weightA[i] = 0;
-    } else if (absDz < bankHalfW) {
-      zoneCodes[i] = dz < 0 ? ZONE_BANK_NORTH : ZONE_BANK_SOUTH;
-      weightA[i] = Math.min(1, Math.max(0, (absDz - riverHalfW) / (bankHalfW - riverHalfW)));
-    } else if (y > 4.2) {
-      zoneCodes[i] = ZONE_HILL;
-      weightA[i] = Math.min(1, (y - 4.2) / 14);
-    } else {
-      zoneCodes[i] = dz < 0 ? ZONE_NORTH : ZONE_SOUTH;
-      weightA[i] = macroWave;
-    }
+    // Smooth underwater silt -> embankment moss -> open sunlit meadow -> subtle outer elevation
+    siltMix[i] = 1 - smoothstep01(riverHalfW - 2.5, riverHalfW + 1.5, absDz);
+    bankMix[i] =
+      smoothstep01(riverHalfW - 1.0, riverHalfW + 3.0, absDz) *
+      (1 - smoothstep01(bankHalfW - 2.0, bankHalfW + 16.0, absDz));
+    hillMix[i] = smoothstep01(3.0, 11.0, y);
   }
 
   const colorAttr = new THREE.BufferAttribute(colors, 3);
@@ -186,11 +178,11 @@ export function createTerrain(maxAnisotropy: number): TerrainBuildResult {
     color: '#ffffff',
     map: albedoTex,
     vertexColors: true,
-    roughness: 0.97,
+    roughness: WORLD_PALETTE.terrain.defaultRoughness,
     metalness: 0.0,
-    envMapIntensity: 0.16,
+    envMapIntensity: 0.22,
     bumpMap: bumpTex,
-    bumpScale: 0.12,
+    bumpScale: 0.1,
   });
 
   const terrainMesh = new THREE.Mesh(geo, terrainMat);
@@ -199,16 +191,12 @@ export function createTerrain(maxAnisotropy: number): TerrainBuildResult {
   terrainMesh.updateMatrix();
   group.add(terrainMesh);
 
-  // Reusable colors for in-place recoloring
   const c = new THREE.Color();
-  const cRiverSilt = new THREE.Color('#2d4b48');
-  const cBankMoss = new THREE.Color('#4a6645');
-  const cNorthGrass = new THREE.Color('#517a49');
-  const cNorthMeadow = new THREE.Color('#648d56');
-  const cSouthGrass = new THREE.Color('#56834b');
-  const cSouthMeadow = new THREE.Color('#699557');
-  const cForestHill = new THREE.Color('#3e633a');
-  const cRidgeSlope = new THREE.Color('#4c7146');
+  const cRiverSilt = new THREE.Color(WORLD_PALETTE.terrain.riverSilt);
+  const cBankMoss = new THREE.Color(WORLD_PALETTE.terrain.bankMoss);
+  const cGrassRich = new THREE.Color();
+  const cGrassHighlight = new THREE.Color();
+  const cForestHill = new THREE.Color();
   const cGrassBase = new THREE.Color();
 
   let lastSig = '';
@@ -220,35 +208,31 @@ export function createTerrain(maxAnisotropy: number): TerrainBuildResult {
     lastSig = sig;
 
     cGrassBase.set(cfg.grassBaseColor);
-    cNorthGrass.copy(cGrassBase).offsetHSL(-0.008, 0.0, -0.015);
-    cNorthMeadow.copy(cGrassBase).offsetHSL(-0.004, 0.02, 0.055);
-    cSouthGrass.copy(cGrassBase).offsetHSL(0.008, 0.01, 0.012);
-    cSouthMeadow.copy(cGrassBase).offsetHSL(0.01, 0.03, 0.075);
-
+    cGrassRich.copy(cGrassBase).offsetHSL(0.004, 0.01, -0.012);
+    cGrassHighlight.copy(cGrassBase).offsetHSL(0.008, 0.015, 0.045);
     cForestHill.set(cfg.hillTintColor);
-    cRidgeSlope.copy(cForestHill).lerp(cGrassBase, 0.36);
     cBankMoss.set(cfg.bankTintColor);
 
     const arr = colorAttr.array as Float32Array;
     for (let i = 0; i < count; i++) {
-      const zc = zoneCodes[i];
-      const wA = weightA[i];
-      const wB = weightB[i];
+      const m = macroWaveAttr[i];
+      const d = detailWaveAttr[i];
+      const sm = siltMix[i];
+      const bm = bankMix[i];
+      const hm = hillMix[i];
 
-      if (zc === ZONE_SILT) {
-        c.copy(cRiverSilt);
-      } else if (zc === ZONE_BANK_NORTH) {
-        c.copy(cBankMoss).lerp(cNorthGrass, wA * 0.72);
-      } else if (zc === ZONE_BANK_SOUTH) {
-        c.copy(cBankMoss).lerp(cSouthGrass, wA * 0.72);
-      } else if (zc === ZONE_HILL) {
-        c.copy(cRidgeSlope).lerp(cForestHill, wA * 0.78 + wB * 0.18);
-      } else if (zc === ZONE_NORTH) {
-        c.copy(cNorthGrass).lerp(cNorthMeadow, wA * 0.65 + wB * 0.25);
-        c.offsetHSL((wB - 0.5) * 0.02, -0.02, (wA - 0.5) * 0.04);
-      } else {
-        c.copy(cSouthGrass).lerp(cSouthMeadow, wA * 0.65 + wB * 0.25);
-        c.offsetHSL((wA - 0.5) * 0.02, -0.01, (wB - 0.5) * 0.04);
+      // Even, continuous meadow tone across North and South banks
+      c.copy(cGrassRich).lerp(cGrassHighlight, m * 0.58 + d * 0.24);
+      c.offsetHSL((m - 0.5) * 0.014, -0.01, (d - 0.5) * 0.025);
+
+      if (hm > 0.001) {
+        c.lerp(cForestHill, hm * 0.72);
+      }
+      if (bm > 0.001) {
+        c.lerp(cBankMoss, bm * 0.68);
+      }
+      if (sm > 0.001) {
+        c.lerp(cRiverSilt, sm);
       }
 
       arr[i * 3] = c.r;
@@ -258,49 +242,59 @@ export function createTerrain(maxAnisotropy: number): TerrainBuildResult {
     colorAttr.needsUpdate = true;
   };
 
-  // Seed default vertex colors immediately
   applyConfig({
-    grassBaseColor: '#547f4a',
-    hillTintColor: '#3e633a',
-    bankTintColor: '#4a6645',
-    terrainRoughness: 0.97,
+    grassBaseColor: WORLD_PALETTE.terrain.meadowBase,
+    hillTintColor: WORLD_PALETTE.terrain.highlandMeadow,
+    bankTintColor: WORLD_PALETTE.terrain.bankMoss,
+    terrainRoughness: WORLD_PALETTE.terrain.defaultRoughness,
   });
 
-  // Perimeter instanced mossy granite boulders along outer green foothills
-  const rockGeo = new THREE.DodecahedronGeometry(3.4, 0);
+  // Perimeter instanced mossy granite boulders (kept strictly clear of North International Highway)
+  const rockGeo = new THREE.DodecahedronGeometry(3.2, 0);
   const rockMat = new THREE.MeshStandardMaterial({
     color: '#ffffff',
-    roughness: 0.92,
+    roughness: 0.9,
     metalness: 0.02,
-    envMapIntensity: 0.2,
+    envMapIntensity: 0.22,
   });
-  const rockCount = 96;
+  const rockCount = 72;
   const rocks = new THREE.InstancedMesh(rockGeo, rockMat, rockCount);
   const dummy = new THREE.Object3D();
   const tint = new THREE.Color();
 
   for (let i = 0; i < rockCount; i++) {
     const angle = (i / rockCount) * Math.PI * 2;
-    const radiusX = 875 + (i % 5) * 48;
-    const radiusZ = 695 + (i % 4) * 42;
-    const rx = Math.cos(angle) * radiusX;
+    const radiusX = 910 + (i % 5) * 44;
+    const radiusZ = 755 + (i % 4) * 38;
+    let rx = Math.cos(angle) * radiusX;
     let rz = Math.sin(angle) * radiusZ;
 
+    // Keep North International Highway corridor (x ≈ 20, z < 0) completely clear
+    if (rz < 0 && Math.abs(rx - 20) < 52) {
+      rx += rx >= 20 ? 60 : -60;
+    }
+
     const riverZ = getRiverCenterZ(rx);
-    const minClear = getRiverBankHalfWidth(rx) + 30;
+    const minClear = getRiverBankHalfWidth(rx) + 32;
     if (Math.abs(rz - riverZ) < minClear) {
       rz = riverZ + (rz >= riverZ ? minClear : -minClear);
     }
 
     const ry = Core.geography.getGroundHeightAt(rx, rz);
-    dummy.position.set(rx, ry + 0.55, rz);
+    dummy.position.set(rx, ry + 0.5, rz);
     dummy.rotation.set(i * 0.31, i * 0.77, 0);
-    const s = 0.8 + (i % 4) * 0.42;
-    dummy.scale.set(s * 1.55, s * 0.82, s * 1.2);
+    const s = 0.78 + (i % 4) * 0.38;
+    dummy.scale.set(s * 1.5, s * 0.8, s * 1.2);
     dummy.updateMatrix();
     rocks.setMatrixAt(i, dummy.matrix);
 
-    tint.set(i % 2 === 0 ? '#626d61' : '#526052').offsetHSL(0, 0, ((i % 3) - 1) * 0.04);
+    tint
+      .set(
+        i % 2 === 0
+          ? WORLD_PALETTE.terrain.coastalRockLight
+          : WORLD_PALETTE.terrain.coastalRockDark
+      )
+      .offsetHSL(0, 0, ((i % 3) - 1) * 0.035);
     rocks.setColorAt(i, tint);
   }
   rocks.instanceMatrix.needsUpdate = true;
