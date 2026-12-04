@@ -146,6 +146,85 @@ export function createOutdoorSkyEnvironment(
   return envTex;
 }
 
+export function createSkyBackgroundTexture(
+  envCfg: EnvironmentConfig = DEFAULT_WORLD_CONFIG.environment,
+  sunAzimuthDeg: number = DEFAULT_WORLD_CONFIG.lighting.sunAzimuthDeg,
+  sunElevationDeg: number = DEFAULT_WORLD_CONFIG.lighting.sunElevationDeg,
+  sunColorHex: string = DEFAULT_WORLD_CONFIG.lighting.sunColor
+): THREE.Texture {
+  const width = 1024;
+  const height = 512;
+  const canvas = createCanvas2D(width, height);
+  const ctx = getCanvas2DContext(canvas);
+
+  if (ctx) {
+    _colorA.set(envCfg.skyTopColor).lerp(_colorB.set(envCfg.skyHorizonColor), 0.42);
+    const midSkyHex = `#${_colorA.getHexString()}`;
+    _colorA.set(envCfg.skyTopColor).lerp(_colorB.set(envCfg.skyHorizonColor), 0.78);
+    const lowSkyHex = `#${_colorA.getHexString()}`;
+    _colorA.set(envCfg.skyGroundBounceColor).lerp(_colorB.set('#14191e'), 0.48);
+    const nadirHex = `#${_colorA.getHexString()}`;
+
+    const grad = ctx.createLinearGradient(0, 0, 0, height);
+    grad.addColorStop(0.0, envCfg.skyTopColor);
+    grad.addColorStop(0.28, midSkyHex);
+    grad.addColorStop(0.43, lowSkyHex);
+    grad.addColorStop(0.505, envCfg.skyHorizonColor);
+    grad.addColorStop(0.545, envCfg.skyGroundBounceColor);
+    grad.addColorStop(1.0, nadirHex);
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, width, height);
+
+    if (envCfg.sunGlowStrength > 0.005) {
+      const az = THREE.MathUtils.degToRad(sunAzimuthDeg);
+      const el = THREE.MathUtils.degToRad(sunElevationDeg);
+      const dirX = Math.cos(el) * Math.sin(az);
+      const dirY = Math.sin(el);
+      const dirZ = Math.cos(el) * Math.cos(az);
+      const u = ((Math.atan2(dirZ, dirX) / (Math.PI * 2)) + 0.5 + 1.0) % 1.0;
+      const vFromTop = 0.5 - Math.asin(Math.max(-1, Math.min(1, dirY))) / Math.PI;
+      const sunX = u * width;
+      const sunY = vFromTop * height;
+
+      _colorA.set(sunColorHex);
+      const r = Math.round(_colorA.r * 255);
+      const g = Math.round(_colorA.g * 255);
+      const b = Math.round(_colorA.b * 255);
+
+      const strength = Math.min(1.2, envCfg.sunGlowStrength);
+      for (const offsetX of [0, -width, width]) {
+        const cx = sunX + offsetX;
+        // Wide atmospheric sunset bloom
+        const halo = ctx.createRadialGradient(cx, sunY, 6, cx, sunY, 260);
+        halo.addColorStop(0.0, `rgba(255, 246, 224, ${Math.min(0.95, strength * 0.92).toFixed(3)})`);
+        halo.addColorStop(0.12, `rgba(255, ${Math.min(255, g + 45)}, ${Math.min(255, b + 35)}, ${(strength * 0.65).toFixed(3)})`);
+        halo.addColorStop(0.38, `rgba(${r}, ${g}, ${b}, ${(strength * 0.34).toFixed(3)})`);
+        halo.addColorStop(1.0, `rgba(${r}, ${g}, ${b}, 0)`);
+        ctx.fillStyle = halo;
+        ctx.fillRect(0, 0, width, height);
+
+        // Crisp radiant solar disc just above horizon
+        const disc = ctx.createRadialGradient(cx, sunY, 1, cx, sunY, 18);
+        disc.addColorStop(0.0, 'rgba(255, 252, 240, 1)');
+        disc.addColorStop(0.45, `rgba(255, 240, 200, ${Math.min(0.95, strength * 0.9).toFixed(3)})`);
+        disc.addColorStop(1.0, 'rgba(255, 215, 160, 0)');
+        ctx.fillStyle = disc;
+        ctx.fillRect(cx - 22, sunY - 22, 44, 44);
+      }
+    }
+  }
+
+  const skyTex = canvas
+    ? new THREE.CanvasTexture(canvas as unknown as HTMLCanvasElement)
+    : new THREE.DataTexture(new Uint8Array([220, 150, 110, 255]), 1, 1);
+  skyTex.colorSpace = THREE.SRGBColorSpace;
+  skyTex.mapping = THREE.EquirectangularReflectionMapping;
+  skyTex.minFilter = THREE.LinearFilter;
+  skyTex.magFilter = THREE.LinearFilter;
+  skyTex.needsUpdate = true;
+  return skyTex;
+}
+
 export function detectSoftwareWebGL(): boolean {
   try {
     const probeCanvas = document.createElement('canvas');
@@ -185,6 +264,7 @@ export class WorldScene {
   private readonly hemiLight: THREE.HemisphereLight;
   private readonly fog: THREE.FogExp2;
   private envTexture: THREE.Texture;
+  private skyBgTexture: THREE.Texture;
   private envSignature = '';
 
   private readonly highlightRing: THREE.Mesh;
@@ -316,16 +396,25 @@ export class WorldScene {
     mountContainer.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(this.activeConfig.environment.skyHorizonColor);
     this.fog = new THREE.FogExp2(
       new THREE.Color(this.activeConfig.atmosphere.fogColor).getHex(),
       this.activeConfig.atmosphere.fogDensity
     );
     this.scene.fog = this.activeConfig.atmosphere.fogEnabled ? this.fog : null;
 
-    // Coherent outdoor sky-dome IBL environment map
-    this.envSignature = this.computeEnvSignature(this.activeConfig.environment);
+    // Coherent outdoor sky-dome IBL environment map & rich sunset/sky gradient backdrop
+    this.envSignature = this.computeEnvSignature(
+      this.activeConfig.environment,
+      this.activeConfig.lighting
+    );
     this.envTexture = createOutdoorSkyEnvironment(this.renderer, this.activeConfig.environment);
+    this.skyBgTexture = createSkyBackgroundTexture(
+      this.activeConfig.environment,
+      this.activeConfig.lighting.sunAzimuthDeg,
+      this.activeConfig.lighting.sunElevationDeg,
+      this.activeConfig.lighting.sunColor
+    );
+    this.scene.background = this.skyBgTexture;
     this.scene.environment = this.envTexture;
     this.scene.environmentIntensity = this.activeConfig.environment.envIntensity;
 
@@ -525,8 +614,8 @@ export class WorldScene {
     this.startLoop();
   }
 
-  private computeEnvSignature(env: EnvironmentConfig): string {
-    return `${env.skyTopColor}|${env.skyHorizonColor}|${env.skyGroundBounceColor}|${env.sunGlowStrength.toFixed(2)}`;
+  private computeEnvSignature(env: EnvironmentConfig, lighting: WorldConfig['lighting']): string {
+    return `${env.skyTopColor}|${env.skyHorizonColor}|${env.skyGroundBounceColor}|${env.sunGlowStrength.toFixed(2)}|${lighting.sunAzimuthDeg.toFixed(1)}|${lighting.sunElevationDeg.toFixed(1)}|${lighting.sunColor}`;
   }
 
   public getWorldConfig(): WorldConfig {
@@ -602,16 +691,24 @@ export class WorldScene {
       this.nightFactor = this.targetNightFactor;
     }
 
-    // 4. Environment sky & PMREM IBL (rebuilt + previous disposed only on sky color/glow changes)
-    (this.scene.background as THREE.Color).set(clean.environment.skyHorizonColor);
+    // 4. Environment sky & PMREM IBL (rebuilt + previous disposed only on sky/sun changes)
     this.scene.environmentIntensity = clean.environment.envIntensity;
-    const nextSig = this.computeEnvSignature(clean.environment);
+    const nextSig = this.computeEnvSignature(clean.environment, clean.lighting);
     if (nextSig !== this.envSignature) {
       this.envSignature = nextSig;
       const oldEnv = this.envTexture;
+      const oldBg = this.skyBgTexture;
       this.envTexture = createOutdoorSkyEnvironment(this.renderer, clean.environment);
+      this.skyBgTexture = createSkyBackgroundTexture(
+        clean.environment,
+        clean.lighting.sunAzimuthDeg,
+        clean.lighting.sunElevationDeg,
+        clean.lighting.sunColor
+      );
       this.scene.environment = this.envTexture;
+      this.scene.background = this.skyBgTexture;
       oldEnv.dispose();
+      oldBg.dispose();
     }
 
     // 5. Atmosphere (fog & water)
@@ -784,6 +881,15 @@ export class WorldScene {
     const prev = this.livePlayer;
     this.livePlayer = { ...next };
 
+    if (
+      prev.active &&
+      prev.targetKind === 'element' &&
+      prev.targetId &&
+      (!next.active || next.targetKind !== 'element' || next.targetId !== prev.targetId)
+    ) {
+      Core.interactElement(prev.targetId, 'stop');
+    }
+
     if (!next.active || !next.targetId) {
       Core.setLivePlayerManaged(null, false);
       Core.setActiveAnimationGroup(null);
@@ -803,6 +909,19 @@ export class WorldScene {
     } else {
       Core.setActiveAnimationGroup(null);
       Core.setLivePlayerManaged(next.targetId, true);
+
+      if (next.isCameraDirector) {
+        const targetChanged = !prev.active || prev.targetId !== next.targetId;
+        const jumpedTime = Math.abs(next.currentTimeSeconds - prev.currentTimeSeconds) > 0.35;
+        if (targetChanged || jumpedTime) {
+          Core.interactElement(next.targetId, `seek:${next.currentTimeSeconds}`);
+        }
+        if (next.playing && (!prev.playing || targetChanged || jumpedTime || next.speed !== prev.speed)) {
+          Core.interactElement(next.targetId, 'play');
+        } else if (!next.playing && (prev.playing || targetChanged)) {
+          Core.interactElement(next.targetId, 'pause');
+        }
+      }
     }
 
     if (prev.lightingMode !== next.lightingMode || !prev.active) {
@@ -1453,6 +1572,7 @@ export class WorldScene {
     this.highlightRing.geometry.dispose();
     (this.highlightRing.material as THREE.Material).dispose();
     this.envTexture.dispose();
+    this.skyBgTexture.dispose();
 
     if (this.renderer.domElement.parentNode === this.mountContainer) {
       this.mountContainer.removeChild(this.renderer.domElement);

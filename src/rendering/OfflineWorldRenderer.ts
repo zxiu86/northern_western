@@ -29,6 +29,7 @@ import {
   WorldScene,
   computeSunPositionFromAngles,
   createOutdoorSkyEnvironment,
+  createSkyBackgroundTexture,
 } from '../world/WorldScene';
 import {
   applyElementTextureAnisotropy,
@@ -1066,6 +1067,7 @@ export async function renderAnimationJob(
   let contactShadowTex: THREE.Texture | null = null;
   let contactShadowMat: THREE.MeshBasicMaterial | null = null;
   let ownedOfflineEnvTex: THREE.Texture | null = null;
+  let ownedOfflineSkyBgTex: THREE.Texture | null = null;
   let montageRasterizer: MontageRasterizer | null = null;
   let montageCompositeCanvas: OffscreenCanvas | null = null;
   let montageCompositeCtx: OffscreenCanvasRenderingContext2D | null = null;
@@ -1593,7 +1595,13 @@ export async function renderAnimationJob(
 
     // 3. Build isolated offline Three.js scene
     const offlineScene = new THREE.Scene();
-    offlineScene.background = new THREE.Color(offlineCfg.environment.skyHorizonColor);
+    ownedOfflineSkyBgTex = createSkyBackgroundTexture(
+      offlineCfg.environment,
+      offlineCfg.lighting.sunAzimuthDeg,
+      offlineCfg.lighting.sunElevationDeg,
+      offlineCfg.lighting.sunColor
+    );
+    offlineScene.background = ownedOfflineSkyBgTex;
     const fog = new THREE.FogExp2(
       new THREE.Color(offlineCfg.atmosphere.fogColor).getHex(),
       offlineCfg.atmosphere.fogDensity
@@ -2392,6 +2400,7 @@ export async function renderAnimationJob(
     offlineRoads?.dispose();
     offlineDistricts?.dispose();
     ownedOfflineEnvTex?.dispose();
+    ownedOfflineSkyBgTex?.dispose();
     sunLight?.shadow.map?.dispose();
     sceneRT?.dispose();
     outputRT?.dispose();

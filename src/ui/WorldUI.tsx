@@ -294,6 +294,16 @@ export const WorldUI: React.FC<WorldUIProps> = ({
     [snapshot.elements, selectedElementId]
   );
 
+  const riverCityFilmElement = useMemo(
+    () => snapshot.elements.find((e) => e.active && e.type === 'river-city-film') || null,
+    [snapshot.elements]
+  );
+  const riverCityFilmPlaying =
+    Boolean(riverCityFilmElement) &&
+    livePlayer.active &&
+    livePlayer.targetId === riverCityFilmElement?.id &&
+    livePlayer.playing;
+
   const twinPoleElement = useMemo(
     () => snapshot.elements.find((e) => e.active && e.type === 'twin-pole-opening') || null,
     [snapshot.elements]
@@ -324,6 +334,36 @@ export const WorldUI: React.FC<WorldUIProps> = ({
         </div>
 
         <div className="pointer-events-auto flex items-center gap-1 sm:gap-1.5 shrink-0">
+          {riverCityFilmElement && (
+            <button
+              type="button"
+              data-testid="river-city-film-toggle"
+              onClick={() => {
+                if (livePlayer.active && livePlayer.targetId === riverCityFilmElement.id) {
+                  onToggleLivePlayPause();
+                } else {
+                  openLivePlayerForElement(riverCityFilmElement);
+                }
+              }}
+              aria-pressed={riverCityFilmPlaying}
+              aria-label={riverCityFilmPlaying ? 'Pause River City narrative film' : 'Play River City narrative film'}
+              className={`h-8 w-8 sm:h-9 sm:w-auto px-0 sm:px-2.5 justify-center rounded-xl border text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shadow-lg transition-colors ${
+                riverCityFilmPlaying
+                  ? 'bg-emerald-500 hover:bg-emerald-400 border-emerald-400 text-slate-950 font-semibold'
+                  : 'bg-slate-900/95 hover:bg-slate-800 border-emerald-700/60 text-emerald-200'
+              }`}
+            >
+              {riverCityFilmPlaying ? (
+                <PauseCircle className="w-4 h-4 shrink-0" />
+              ) : (
+                <Play className="w-4 h-4 text-emerald-400 shrink-0" />
+              )}
+              <span className="hidden sm:inline" dir="rtl">
+                {riverCityFilmPlaying ? 'إيقاف الفيلم' : 'فيلم مدينة النهر'}
+              </span>
+            </button>
+          )}
+
           {twinPoleElement && (
             <button
               type="button"

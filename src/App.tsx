@@ -694,6 +694,15 @@ export default function App() {
       },
       autoPlay = false
     ) => {
+      if (target.id === 'river-city-film-01') {
+        const snap = MontageRegistry.getSnapshot();
+        if (
+          snap.activeMontageId === 'financial-story-hud' &&
+          snap.montages.some((m) => m.id === 'river-city-story-hud')
+        ) {
+          MontageRegistry.setActiveMontageId('river-city-story-hud');
+        }
+      }
       applyLivePlayerUpdate((prev) => selectLivePlayerTarget(prev, target, autoPlay));
     },
     [applyLivePlayerUpdate]

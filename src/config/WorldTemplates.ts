@@ -18,7 +18,7 @@ export const WORLD_TEMPLATES_STORAGE_KEY = 'twin-bank-world-templates-v1';
 function createEmptyTemplatesState(): WorldTemplatesState {
   return {
     version: WORLD_CONFIG_VERSION,
-    activeTemplateId: 'default-daylight',
+    activeTemplateId: 'golden-sunset',
     builtInOverrides: {},
     customTemplates: [],
   };
