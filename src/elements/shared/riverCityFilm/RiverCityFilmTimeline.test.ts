@@ -27,7 +27,7 @@ test('RiverCityFilmTimeline stays pure TS with zero Three.js or DOM imports', ()
   assert.equal(src.includes('HTMLCanvasElement'), false);
 });
 
-test('RiverCityFilmAssets removes badge #1, Day-2 choices, and giant skyscraper cones while keeping door nameplate', () => {
+test('RiverCityFilmAssets removes badge #1, Day-2 choices, and giant skyscraper cones while using crisp architectural curtain-wall windows', () => {
   const assetsSrc = fs.readFileSync(
     path.resolve(process.cwd(), 'src/elements/shared/riverCityFilm/RiverCityFilmAssets.ts'),
     'utf8'
@@ -35,12 +35,31 @@ test('RiverCityFilmAssets removes badge #1, Day-2 choices, and giant skyscraper 
   assert.equal(assetsSrc.includes('اسمك هنا'), true);
   assert.equal(assetsSrc.includes('البيت رقم ١'), false);
   assert.equal(assetsSrc.includes('شركة شحن'), false);
+  assert.equal(assetsSrc.includes('createWindowFacadeTexturePair'), true);
+  assert.equal(assetsSrc.includes('applyArchitecturalBoxUVs'), true);
+  assert.equal(assetsSrc.includes('crownWindowMat'), true);
+  assert.equal(assetsSrc.includes('r * 19 + c * 13'), false);
 
   const skyStart = assetsSrc.indexOf("if (category === 'skyscraper')");
   const skyEnd = assetsSrc.indexOf("else if (category === 'midrise')");
   assert.ok(skyStart > 0 && skyEnd > skyStart);
   const skyscraperBlock = assetsSrc.slice(skyStart, skyEnd);
   assert.equal(skyscraperBlock.includes('ConeGeometry'), false);
+  assert.equal(skyscraperBlock.includes('shared.glassMat'), false);
+});
+
+test('package-lock.json exists and stays in sync with package.json for npm ci', () => {
+  const pkg = JSON.parse(fs.readFileSync(path.resolve(process.cwd(), 'package.json'), 'utf8'));
+  const lockRaw = fs.readFileSync(path.resolve(process.cwd(), 'package-lock.json'), 'utf8');
+  const lock = JSON.parse(lockRaw);
+  const rootDeps = lock.packages?.['']?.dependencies ?? {};
+  const rootDevDeps = lock.packages?.['']?.devDependencies ?? {};
+  for (const dep of Object.keys(pkg.dependencies ?? {})) {
+    assert.equal(typeof rootDeps[dep], 'string', `Missing dependency ${dep} in package-lock.json`);
+  }
+  for (const dep of Object.keys(pkg.devDependencies ?? {})) {
+    assert.equal(typeof rootDevDeps[dep], 'string', `Missing devDependency ${dep} in package-lock.json`);
+  }
 });
 
 test('City architecture contains densely packed multi-archetype South buildings clear of river and roads', () => {
