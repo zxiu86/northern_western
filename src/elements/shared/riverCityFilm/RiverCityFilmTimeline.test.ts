@@ -7,7 +7,6 @@ import { Core } from '../../../kernel/Core';
 import {
   CITY_BUILDINGS,
   CITY_URBAN_PROPS,
-  DAY_TWO_CHOICE_LAYOUT,
   HERO_HOUSE_1_SPEC,
   RIVER_CITY_FILM_DURATION_SECONDS,
   RIVER_CITY_FILM_SCENES,
@@ -28,13 +27,20 @@ test('RiverCityFilmTimeline stays pure TS with zero Three.js or DOM imports', ()
   assert.equal(src.includes('HTMLCanvasElement'), false);
 });
 
-test('RiverCityFilmAssets and montage do not hardcode invented usernames', () => {
+test('RiverCityFilmAssets removes badge #1, Day-2 choices, and giant skyscraper cones while keeping door nameplate', () => {
   const assetsSrc = fs.readFileSync(
     path.resolve(process.cwd(), 'src/elements/shared/riverCityFilm/RiverCityFilmAssets.ts'),
     'utf8'
   );
   assert.equal(assetsSrc.includes('اسمك هنا'), true);
-  assert.equal(assetsSrc.includes('البيت رقم ١'), true);
+  assert.equal(assetsSrc.includes('البيت رقم ١'), false);
+  assert.equal(assetsSrc.includes('شركة شحن'), false);
+
+  const skyStart = assetsSrc.indexOf("if (category === 'skyscraper')");
+  const skyEnd = assetsSrc.indexOf("else if (category === 'midrise')");
+  assert.ok(skyStart > 0 && skyEnd > skyStart);
+  const skyscraperBlock = assetsSrc.slice(skyStart, skyEnd);
+  assert.equal(skyscraperBlock.includes('ConeGeometry'), false);
 });
 
 test('City architecture contains densely packed multi-archetype South buildings clear of river and roads', () => {
@@ -81,7 +87,7 @@ test('City architecture contains densely packed multi-archetype South buildings 
   }
 });
 
-test('First 10 waterfront houses and Day-2 pedestals stay strictly on buildable South waterfront without overlaps', () => {
+test('First 10 waterfront houses stay strictly on buildable South waterfront without overlaps', () => {
   assert.equal(WATERFRONT_HOUSES.length, 10);
   assert.equal(HERO_HOUSE_1_SPEC.index, 1);
 
@@ -110,23 +116,6 @@ test('First 10 waterfront houses and Day-2 pedestals stay strictly on buildable 
       );
     }
   }
-
-  assert.equal(DAY_TWO_CHOICE_LAYOUT.length, 3);
-  for (const choice of DAY_TWO_CHOICE_LAYOUT) {
-    assert.equal(
-      Core.geography.isFootprintInBuildableTerritory('south', choice.x, choice.z, {
-        width: 4,
-        depth: 4,
-      }),
-      true,
-      `Day-2 choice ${choice.id} outside South buildable territory`
-    );
-    assert.equal(
-      Core.geography.isClearOfRoadsAndInfra(choice.x, choice.z, 2.5),
-      true,
-      `Day-2 choice ${choice.id} overlaps roads/infra`
-    );
-  }
 });
 
 test('Voiceover and visual progression spans cleanly from 0s to 90s', () => {
@@ -142,8 +131,8 @@ test('Voiceover and visual progression spans cleanly from 0s to 90s', () => {
   assert.equal(getSceneAtTime(50.0).id, 'door-nameplate');
   assert.equal(getSceneAtTime(60.0).id, 'first-neighborhood');
   assert.equal(getSceneAtTime(72.0).id, 'bridge-problem');
-  assert.equal(getSceneAtTime(79.0).id, 'tomorrow-hook');
-  assert.equal(getSceneAtTime(85.0).id, 'day-two-choices');
+  assert.equal(getSceneAtTime(80.0).id, 'tomorrow-hook');
+  assert.equal(getSceneAtTime(87.0).id, 'river-city-pullback');
 });
 
 test('Act I–III: Bidirectional traffic runs live then city vanishes completely with an empty-city reveal pause', () => {
@@ -179,16 +168,12 @@ test('Act I–III: Bidirectional traffic runs live then city vanishes completely
   assert.equal(fEmpty.heroHouse.visible, true);
 });
 
-test('Act IV–X: Badge #1, RTL calligraphy progress, 10 waterfront houses, halted convoy & 3 choices sync cleanly', () => {
+test('Act IV–X: Door calligraphy, 10 waterfront houses & halted bridge convoy sync without badge #1 or choices', () => {
   const fLone = evaluateRiverCityFilmTimeline(36.0);
   assert.equal(fLone.heroHouse.visible, true);
-  assert.equal(fLone.badgeOne.visible, false);
+  assert.equal('badgeOne' in fLone, false);
+  assert.equal('dayTwoChoices' in fLone, false);
   assert.equal(fLone.waterfrontHouses.filter((h) => h.visible).length, 0);
-
-  const fBadge = evaluateRiverCityFilmTimeline(43.0);
-  assert.equal(fBadge.badgeOne.visible, true);
-  assert.ok(fBadge.badgeOne.opacity > 0.7);
-  assert.equal(evaluateRiverCityFilmTimeline(48.0).badgeOne.visible, false);
 
   const fDoorStart = evaluateRiverCityFilmTimeline(48.0);
   const fDoorMid = evaluateRiverCityFilmTimeline(50.0);
@@ -210,22 +195,34 @@ test('Act IV–X: Badge #1, RTL calligraphy progress, 10 waterfront houses, halt
   assert.ok(fBridge.bridgeWarning.barrierDrop > 0.9);
   assert.equal(fBridge.supplyTrucks.length, 2);
   assert.ok(fBridge.supplyTrucks.every((tr) => tr.visible && tr.position.z < bridge.northEnd.z));
+});
 
-  const fC1 = evaluateRiverCityFilmTimeline(83.0);
-  assert.deepEqual(
-    fC1.dayTwoChoices.map((c) => c.visible),
-    [true, false, false]
-  );
-  const fC2 = evaluateRiverCityFilmTimeline(85.5);
-  assert.deepEqual(
-    fC2.dayTwoChoices.map((c) => c.visible),
-    [true, true, false]
-  );
-  const fC3 = evaluateRiverCityFilmTimeline(88.5);
-  assert.deepEqual(
-    fC3.dayTwoChoices.map((c) => c.visible),
-    [true, true, true]
-  );
+test('Final 5 seconds (85s -> 90s) pulls straight backward with zero camera rotation facing City & River', () => {
+  for (const aspect of [16 / 9, 9 / 16]) {
+    const startCam = evaluateRiverCityFilmTimeline(85.0, aspect).camera;
+    const startDx = startCam.target.x - startCam.position.x;
+    const startDy = startCam.target.y - startCam.position.y;
+    const startDz = startCam.target.z - startCam.position.z;
+    const startDist = Math.hypot(startDx, startDy, startDz);
+    const startDir = { x: startDx / startDist, y: startDy / startDist, z: startDz / startDist };
+
+    let prevDist = startDist;
+    for (let t = 85.25; t <= 90.0; t += 0.25) {
+      const cam = evaluateRiverCityFilmTimeline(t, aspect).camera;
+      assert.ok(Math.hypot(cam.target.x - startCam.target.x, cam.target.y - startCam.target.y, cam.target.z - startCam.target.z) < 1e-6);
+
+      const dx = cam.target.x - cam.position.x;
+      const dy = cam.target.y - cam.position.y;
+      const dz = cam.target.z - cam.position.z;
+      const dist = Math.hypot(dx, dy, dz);
+      assert.ok(dist > prevDist, `Camera must pull strictly backward at t=${t} (dist=${dist}, prev=${prevDist})`);
+      prevDist = dist;
+
+      const dot = (dx * startDir.x + dy * startDir.y + dz * startDir.z) / dist;
+      assert.ok(dot > 0.999999, `Camera rotated unexpectedly during ending pullback at t=${t}: dot=${dot}`);
+    }
+    assert.ok(prevDist - startDist >= 135, `Expected >=135m backward dolly, got ${(prevDist - startDist).toFixed(1)}m`);
+  }
 });
 
 test('Camera moves fluidly without stops or freezes during House #1 approach, door glide, and pullback', () => {

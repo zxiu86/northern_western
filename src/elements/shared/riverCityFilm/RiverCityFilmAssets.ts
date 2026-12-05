@@ -11,7 +11,6 @@ import {
   CITY_URBAN_PROPS,
   CityBuildingFrameState,
   CityBuildingSpec,
-  DAY_TWO_CHOICE_LAYOUT,
   UrbanPropSpec,
   WaterfrontHouseSpec,
   evaluateCityVanishState,
@@ -35,77 +34,77 @@ function createWindowFacadeTexture(variant: number): THREE.Texture {
     return makeSolidFallbackTexture(62, 84, 110);
   }
 
-  const bases = ['#162231', '#222b36', '#141f2d', '#29231f', '#1a2736', '#212b36'];
-  const mullions = ['#4e5d6e', '#6f6154', '#3d4c5c', '#7c6c5c', '#455360', '#5e6c7a'];
-  const skyReflectTop = ['#466685', '#54718e', '#5d7791', '#677080', '#41617d', '#576d80'];
-  const skyReflectBot = ['#182636', '#1e2c3d', '#1a2838', '#272630', '#162433', '#1e2a38'];
-  const warmGlows = ['#ffd68a', '#ffe3a8', '#f7be5e', '#fef0c7'];
+  const bases = ['#15202e', '#1c2530', '#131d29', '#231f1c', '#182433', '#1d2732'];
+  const mullions = ['#445263', '#5f5348', '#384656', '#6a5d50', '#3f4c59', '#52606e'];
+  const skyReflectTop = ['#436280', '#4f6b87', '#56708a', '#5f6878', '#3e5c78', '#516678'];
+  const skyReflectBot = ['#172434', '#1c2939', '#192635', '#23232c', '#152230', '#1c2735'];
+  const warmGlows = ['#f7d38e', '#fae0aa', '#efc06d', '#faecc8'];
 
   ctx.fillStyle = bases[variant % bases.length];
   ctx.fillRect(0, 0, 512, 512);
 
-  const cols = 8;
-  const rows = 16;
+  const cols = 10;
+  const rows = 20;
   const cw = 512 / cols;
   const rh = 512 / rows;
 
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < cols; c++) {
-      const seed = (r * 17 + c * 11 + variant * 23) % 23;
-      const gx = c * cw + 4;
-      const gy = r * rh + 3;
-      const gw = cw - 8;
-      const gh = rh - 6;
+      const seed = (r * 19 + c * 13 + variant * 29) % 29;
+      const gx = c * cw + 3;
+      const gy = r * rh + 2.5;
+      const gw = cw - 6;
+      const gh = rh - 5;
 
-      if (seed === 2 || seed === 7 || seed === 12 || seed === 17 || seed === 21) {
+      if (seed === 2 || seed === 9 || seed === 16 || seed === 23 || seed === 27) {
         // Warm dusk interior glow with ceiling shadow and vertical blind ribs
         const wg = ctx.createLinearGradient(gx, gy, gx, gy + gh);
-        wg.addColorStop(0, '#a86924');
-        wg.addColorStop(0.3, warmGlows[seed % warmGlows.length]);
-        wg.addColorStop(1, '#c47b2e');
+        wg.addColorStop(0, '#8d581e');
+        wg.addColorStop(0.32, warmGlows[seed % warmGlows.length]);
+        wg.addColorStop(1, '#ae6d29');
         ctx.fillStyle = wg;
         ctx.fillRect(gx, gy, gw, gh);
-        ctx.fillStyle = 'rgba(255, 252, 240, 0.24)';
-        ctx.fillRect(gx + 2, gy + gh * 0.25, gw * 0.42, gh * 0.48);
-        ctx.fillStyle = 'rgba(26, 18, 12, 0.24)';
+        ctx.fillStyle = 'rgba(255, 250, 236, 0.2)';
+        ctx.fillRect(gx + 1.5, gy + gh * 0.25, gw * 0.42, gh * 0.48);
+        ctx.fillStyle = 'rgba(22, 16, 12, 0.28)';
         ctx.fillRect(gx + gw * 0.72, gy, gw * 0.28, gh);
       } else {
         // Reflective sunset curtain-wall glazing with subtle horizon reflection band
         const rg = ctx.createLinearGradient(gx, gy, gx, gy + gh);
         rg.addColorStop(0, skyReflectTop[(seed + variant) % skyReflectTop.length]);
-        rg.addColorStop(0.58, skyReflectBot[(seed + variant) % skyReflectBot.length]);
-        rg.addColorStop(1, '#121c29');
+        rg.addColorStop(0.55, skyReflectBot[(seed + variant) % skyReflectBot.length]);
+        rg.addColorStop(1, '#111a26');
         ctx.fillStyle = rg;
         ctx.fillRect(gx, gy, gw, gh);
-        if (seed % 4 === 0) {
-          ctx.fillStyle = 'rgba(255, 185, 110, 0.2)';
+        if (seed % 5 === 0) {
+          ctx.fillStyle = 'rgba(255, 182, 108, 0.16)';
           ctx.fillRect(gx, gy + gh * 0.56, gw, gh * 0.34);
         }
-        // Faint interior ceiling slab silhouette
-        ctx.fillStyle = 'rgba(10, 14, 22, 0.34)';
-        ctx.fillRect(gx, gy, gw, 4);
+        // Subtle ceiling slab shadow
+        ctx.fillStyle = 'rgba(10, 14, 22, 0.36)';
+        ctx.fillRect(gx, gy, gw, 3);
       }
       // Thin center window mullion bar
-      ctx.fillStyle = 'rgba(15, 21, 30, 0.48)';
-      ctx.fillRect(gx + gw * 0.5 - 0.8, gy, 1.6, gh);
+      ctx.fillStyle = 'rgba(14, 20, 28, 0.5)';
+      ctx.fillRect(gx + gw * 0.5 - 0.6, gy, 1.2, gh);
     }
-    // Horizontal architectural spandrel beam + shadow lip + highlight edge
+    // Horizontal architectural spandrel beam
     ctx.fillStyle = mullions[variant % mullions.length];
-    ctx.fillRect(0, r * rh, 512, 5);
-    ctx.fillStyle = 'rgba(255, 244, 224, 0.14)';
-    ctx.fillRect(0, r * rh, 512, 1.2);
-    ctx.fillStyle = 'rgba(8, 12, 20, 0.48)';
-    ctx.fillRect(0, r * rh + 5, 512, 1.5);
+    ctx.fillRect(0, r * rh, 512, 4);
+    ctx.fillStyle = 'rgba(255, 244, 224, 0.12)';
+    ctx.fillRect(0, r * rh, 512, 1);
+    ctx.fillStyle = 'rgba(8, 12, 20, 0.5)';
+    ctx.fillRect(0, r * rh + 4, 512, 1.2);
   }
 
-  // Vertical curtain-wall mullions with crisp depth highlight
+  // Vertical curtain-wall mullions
   for (let c = 0; c < cols; c++) {
     ctx.fillStyle = mullions[variant % mullions.length];
-    ctx.fillRect(c * cw, 0, 5, 512);
-    ctx.fillStyle = 'rgba(255, 236, 208, 0.14)';
-    ctx.fillRect(c * cw + 5, 0, 1.5, 512);
-    ctx.fillStyle = 'rgba(8, 12, 20, 0.38)';
-    ctx.fillRect(c * cw - 1, 0, 1.2, 512);
+    ctx.fillRect(c * cw, 0, 4, 512);
+    ctx.fillStyle = 'rgba(255, 236, 208, 0.12)';
+    ctx.fillRect(c * cw + 4, 0, 1.2, 512);
+    ctx.fillStyle = 'rgba(8, 12, 20, 0.42)';
+    ctx.fillRect(c * cw - 0.8, 0, 1, 512);
   }
 
   const tex = new THREE.CanvasTexture(canvas as unknown as HTMLCanvasElement);
@@ -320,50 +319,38 @@ function createHouseInteriorGlowTexture(): THREE.Texture {
   return tex;
 }
 
-function createHouseOneBadgeTexture(): THREE.Texture {
+
+
+function createCargoContainerTexture(): THREE.Texture {
   const canvas = createCanvas2D(512, 256);
   const ctx = getCanvas2DContext(canvas);
   if (!canvas || !ctx) {
-    return makeSolidFallbackTexture(245, 158, 11);
+    return makeSolidFallbackTexture(241, 245, 249);
+  }
+  ctx.fillStyle = '#f1f5f9';
+  ctx.fillRect(0, 0, 512, 256);
+
+  // Clean corrugated panels
+  for (let x = 0; x < 512; x += 24) {
+    ctx.fillStyle = x % 48 === 0 ? 'rgba(148, 163, 184, 0.22)' : 'rgba(255, 255, 255, 0.35)';
+    ctx.fillRect(x, 12, 8, 232);
   }
 
-  ctx.clearRect(0, 0, 512, 256);
-  ctx.fillStyle = 'rgba(11, 17, 30, 0.94)';
-  ctx.beginPath();
-  ctx.roundRect(14, 14, 484, 228, 36);
-  ctx.fill();
+  // Warm amber supply stripe & Arabic label
+  ctx.fillStyle = '#d97706';
+  ctx.fillRect(0, 178, 512, 34);
+  ctx.fillStyle = '#0f172a';
+  ctx.fillRect(0, 212, 512, 8);
 
-  ctx.strokeStyle = '#f59e0b';
-  ctx.lineWidth = 8;
-  ctx.stroke();
-
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.18)';
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.roundRect(24, 24, 464, 208, 28);
-  ctx.stroke();
-
-  ctx.fillStyle = '#f59e0b';
-  ctx.beginPath();
-  ctx.arc(392, 128, 66, 0, Math.PI * 2);
-  ctx.fill();
-
-  ctx.fillStyle = '#0b111e';
-  ctx.font = '900 84px "Cairo", "Outfit", system-ui, sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText('1', 392, 132);
-
-  ctx.fillStyle = '#fef3c7';
-  ctx.font = '800 50px "Cairo", system-ui, sans-serif';
-  ctx.textAlign = 'center';
-  ctx.fillText('البيت رقم ١', 184, 128);
+  ctx.direction = 'rtl';
+  ctx.font = '800 48px "Cairo", "Tajawal", sans-serif';
+  ctx.fillStyle = '#1e293b';
+  ctx.fillText('إمدادات غذائية', 256, 108);
 
   const tex = new THREE.CanvasTexture(canvas as unknown as HTMLCanvasElement);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.generateMipmaps = true;
-  tex.minFilter = THREE.LinearMipmapLinearFilter;
-  tex.magFilter = THREE.LinearFilter;
   tex.needsUpdate = true;
   return tex;
 }
@@ -459,102 +446,7 @@ function createDoorCalligraphyInkTexture(): THREE.Texture {
   return tex;
 }
 
-function createChoiceCardTexture(order: 1 | 2 | 3): THREE.Texture {
-  const canvas = createCanvas2D(512, 192);
-  const ctx = getCanvas2DContext(canvas);
-  if (!canvas || !ctx) {
-    return makeSolidFallbackTexture(30, 41, 59);
-  }
 
-  const specs = {
-    1: { num: '١', label: 'شركة شحن', accent: '#f59e0b' },
-    2: { num: '٢', label: 'مستشفى', accent: '#10b981' },
-    3: { num: '٣', label: 'نختار من التعليقات', accent: '#38bdf8' },
-  } as const;
-  const info = specs[order];
-
-  ctx.clearRect(0, 0, 512, 192);
-  ctx.fillStyle = 'rgba(10, 15, 28, 0.94)';
-  ctx.beginPath();
-  ctx.roundRect(10, 10, 492, 172, 28);
-  ctx.fill();
-
-  ctx.strokeStyle = info.accent;
-  ctx.lineWidth = 6;
-  ctx.stroke();
-
-  ctx.fillStyle = info.accent;
-  ctx.beginPath();
-  ctx.arc(432, 96, 44, 0, Math.PI * 2);
-  ctx.fill();
-
-  ctx.fillStyle = '#090d16';
-  ctx.font = '900 52px "Cairo", system-ui, sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(info.num, 432, 99);
-
-  ctx.fillStyle = '#f8fafc';
-  ctx.font = order === 3 ? '800 38px "Cairo", system-ui, sans-serif' : '800 48px "Cairo", system-ui, sans-serif';
-  ctx.fillText(info.label, 206, 98);
-
-  const tex = new THREE.CanvasTexture(canvas as unknown as HTMLCanvasElement);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.generateMipmaps = true;
-  tex.minFilter = THREE.LinearMipmapLinearFilter;
-  tex.magFilter = THREE.LinearFilter;
-  tex.needsUpdate = true;
-  return tex;
-}
-
-function createHelipadMarkTexture(): THREE.Texture {
-  const canvas = createCanvas2D(256, 256);
-  const ctx = getCanvas2DContext(canvas);
-  if (!canvas || !ctx) {
-    return makeSolidFallbackTexture(80, 90, 105);
-  }
-  ctx.fillStyle = '#334155';
-  ctx.fillRect(0, 0, 256, 256);
-  ctx.strokeStyle = '#fbbf24';
-  ctx.lineWidth = 14;
-  ctx.beginPath();
-  ctx.arc(128, 128, 96, 0, Math.PI * 2);
-  ctx.stroke();
-
-  ctx.fillStyle = '#f8fafc';
-  ctx.font = '900 120px "Outfit", system-ui, sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText('H', 128, 134);
-
-  const tex = new THREE.CanvasTexture(canvas as unknown as HTMLCanvasElement);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.needsUpdate = true;
-  return tex;
-}
-
-function createCargoContainerTexture(): THREE.Texture {
-  const canvas = createCanvas2D(256, 128);
-  const ctx = getCanvas2DContext(canvas);
-  if (!canvas || !ctx) {
-    return makeSolidFallbackTexture(240, 240, 240);
-  }
-  ctx.fillStyle = '#f8fafc';
-  ctx.fillRect(0, 0, 256, 128);
-  for (let x = 0; x < 256; x += 14) {
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.08)';
-    ctx.fillRect(x, 6, 6, 116);
-  }
-  ctx.fillStyle = '#15803d';
-  ctx.fillRect(0, 52, 256, 20);
-  ctx.fillStyle = '#f59e0b';
-  ctx.fillRect(0, 72, 256, 5);
-
-  const tex = new THREE.CanvasTexture(canvas as unknown as HTMLCanvasElement);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.needsUpdate = true;
-  return tex;
-}
 
 // ---------------------------------------------------------------------------
 // Shared Resource Bundle
@@ -687,11 +579,11 @@ export function createRiverCitySharedResources(tracker: ElementResourceTracker):
   );
   const glassMat = tracker.trackMat(
     new THREE.MeshStandardMaterial({
-      color: '#5a7f9e',
-      roughness: 0.14,
-      metalness: 0.58,
-      emissive: '#3d5170',
-      emissiveIntensity: 0.3,
+      color: '#46698a',
+      roughness: 0.12,
+      metalness: 0.6,
+      emissive: '#273c56',
+      emissiveIntensity: 0.24,
     })
   );
 
@@ -855,6 +747,24 @@ function createGableRoofGeometry(width: number, height: number, depth: number): 
   return geo;
 }
 
+function createSlopedCrownGeometry(width: number, height: number, depth: number): THREE.BufferGeometry {
+  const shape = new THREE.Shape();
+  shape.moveTo(-width * 0.5, 0);
+  shape.lineTo(-width * 0.5, height * 0.25);
+  shape.lineTo(width * 0.5, height);
+  shape.lineTo(width * 0.5, 0);
+  shape.closePath();
+
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth,
+    bevelEnabled: false,
+    steps: 1,
+  });
+  geo.translate(0, 0, -depth * 0.5);
+  geo.computeVertexNormals();
+  return geo;
+}
+
 function buildPrototypeParts(
   category: CityBuildingSpec['category'],
   archetype: number,
@@ -867,105 +777,130 @@ function buildPrototypeParts(
   if (category === 'skyscraper') {
     const arch = archetype % 8;
     if (arch === 0) {
-      // 0: Stepped Art-Deco Limestone & Bronze Setback Supertall + Colonnade + Spire
+      // 0: Classic Stepped Art-Deco Supertall with Mechanical Louvers & Needle Mast
       addProtoBox(g, 15.2, 0.45, 15.2, 0, 0.22, 0, shared.plinthBaseMat);
       addProtoBox(g, 14.6, 4.4, 14.6, 0, 2.5, 0, shared.podiumMat);
       addProtoBox(g, 15.1, 0.36, 15.1, 0, 4.8, 0, shared.trimMat);
-      addProtoBox(g, 12.0, 23.0, 12.0, 0, 16.4, 0, winMat, true);
-      addProtoBox(g, 12.6, 1.2, 12.6, 0, 28.3, 0, shared.wallBaseMat);
-      addProtoBox(g, 9.0, 15.0, 9.0, 0, 36.4, 0, winMat, true);
-      addProtoBox(g, 9.5, 0.9, 9.5, 0, 44.3, 0, shared.wallBaseMat);
-      addProtoBox(g, 5.8, 8.2, 5.8, 0, 48.8, 0, shared.wallBaseMat);
-      addProtoBox(g, 2.2, 1.4, 2.2, 0, 53.6, 0, shared.lampGlowMat);
-      const spire = new THREE.Mesh(new THREE.ConeGeometry(0.95, 8.5, 8), shared.darkSteelMat);
-      spire.position.set(0, 57.6, 0);
+      addProtoBox(g, 12.2, 22.0, 12.2, 0, 15.9, 0, winMat, true);
+      for (const sx of [-5.6, 5.6]) {
+        for (const sz of [-5.6, 5.6]) {
+          addProtoBox(g, 1.15, 22.0, 1.15, sx, 15.9, sz, shared.wallBaseMat);
+        }
+      }
+      addProtoBox(g, 11.6, 1.4, 11.6, 0, 27.6, 0, shared.darkSteelMat);
+      addProtoBox(g, 12.4, 0.45, 12.4, 0, 28.5, 0, shared.trimMat);
+      addProtoBox(g, 9.4, 14.5, 9.4, 0, 35.9, 0, winMat, true);
+      addProtoBox(g, 9.8, 0.5, 9.8, 0, 43.4, 0, shared.trimMat);
+      addProtoBox(g, 6.2, 7.6, 6.2, 0, 47.4, 0, shared.glassMat);
+      addProtoBox(g, 6.6, 0.45, 6.6, 0, 51.4, 0, shared.trimMat);
+      addProtoBox(g, 2.2, 0.9, 2.2, 0, 52.1, 0, shared.lampGlowMat);
+      const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.34, 9.5, 8), shared.darkSteelMat);
+      spire.position.set(0, 57.2, 0);
       g.add(spire);
     } else if (arch === 1) {
-      // 1: Tapered Curtain-Wall Atrium Skyscraper + Architectural Stone Piers + Glass Crown Lantern
+      // 1: Modern Exoskeleton Glass Curtain Tower + Recessed Penthouse + Twin Aerials
       addProtoBox(g, 15.2, 0.4, 13.4, 0, 0.2, 0, shared.plinthBaseMat);
       addProtoBox(g, 14.4, 4.2, 12.4, 0, 2.4, 0, shared.darkSteelMat);
-      addProtoBox(g, 15.0, 0.35, 3.0, 0, 3.9, 6.2, shared.trimMat);
-      addProtoBox(g, 11.4, 30.0, 9.8, 0, 19.5, 0, shared.glassMat);
-      addProtoBox(g, 12.0, 30.4, 1.1, 0, 19.7, 4.7, shared.wallBaseMat);
-      addProtoBox(g, 12.0, 30.4, 1.1, 0, 19.7, -4.7, shared.wallBaseMat);
-      addProtoBox(g, 8.6, 8.8, 7.4, 0, 38.9, 0, winMat, true);
-      addProtoBox(g, 9.2, 0.7, 8.0, 0, 43.6, 0, shared.trimMat);
-      addProtoBox(g, 5.4, 2.8, 5.4, 0, 45.3, 0, shared.glassMat);
-      addProtoBox(g, 5.9, 0.45, 5.9, 0, 46.9, 0, shared.trimMat);
+      addProtoBox(g, 15.0, 0.35, 3.2, 0, 4.0, 6.2, shared.trimMat);
+      addProtoBox(g, 11.8, 30.8, 10.2, 0, 19.9, 0, winMat, true);
+      for (const sx of [-5.5, 5.5]) {
+        for (const sz of [-4.7, 4.7]) {
+          addProtoBox(g, 1.05, 31.2, 1.05, sx, 20.1, sz, shared.wallBaseMat);
+        }
+      }
+      addProtoBox(g, 11.4, 1.3, 9.8, 0, 35.9, 0, shared.darkSteelMat);
+      addProtoBox(g, 12.2, 0.5, 10.6, 0, 36.8, 0, shared.trimMat);
+      addProtoBox(g, 8.6, 8.2, 7.6, 0, 41.1, 0, shared.glassMat);
+      addProtoBox(g, 9.0, 0.55, 8.0, 0, 45.4, 0, shared.trimMat);
+      const aerialL = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.14, 5.5, 6), shared.darkSteelMat);
+      aerialL.position.set(-2.2, 48.4, 0);
+      const aerialR = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.14, 5.5, 6), shared.darkSteelMat);
+      aerialR.position.set(2.2, 48.4, 0);
+      g.add(aerialL, aerialR);
     } else if (arch === 2) {
-      // 2: Octagonal Executive Spire Tower + Lobby Canopy
+      // 2: Cruciform Stepped Curtain-Wall Executive Tower (clean orthogonal UVs, zero cones)
       addProtoBox(g, 15.2, 0.4, 15.2, 0, 0.2, 0, shared.plinthBaseMat);
-      addProtoBox(g, 14.8, 4.4, 14.8, 0, 2.5, 0, shared.wallBaseMat);
-      const cylGeo = new THREE.CylinderGeometry(5.5, 6.9, 36, 8);
-      scaleBoxUVs(cylGeo, 5, 3);
-      const cyl = new THREE.Mesh(cylGeo, winMat);
-      cyl.position.set(0, 22.7, 0);
-      g.add(cyl);
-      const crown = new THREE.Mesh(new THREE.CylinderGeometry(2.0, 5.4, 8.5, 8), shared.glassMat);
-      crown.position.set(0, 44.9, 0);
-      g.add(crown);
-      const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.42, 7.0, 6), shared.darkSteelMat);
-      mast.position.set(0, 52.3, 0);
+      addProtoBox(g, 14.8, 4.4, 14.8, 0, 2.5, 0, shared.podiumMat);
+      addProtoBox(g, 15.2, 0.35, 15.2, 0, 4.8, 0, shared.trimMat);
+      addProtoBox(g, 13.2, 34.0, 8.4, 0, 22.0, 0, winMat, true);
+      addProtoBox(g, 8.4, 34.0, 13.2, 0, 22.0, 0, winMat, true);
+      addProtoBox(g, 13.4, 1.35, 8.6, 0, 22.2, 0, shared.darkSteelMat);
+      addProtoBox(g, 8.6, 1.35, 13.4, 0, 22.2, 0, shared.darkSteelMat);
+      addProtoBox(g, 8.8, 9.8, 8.8, 0, 43.9, 0, shared.glassMat);
+      addProtoBox(g, 9.4, 0.75, 9.4, 0, 49.1, 0, shared.trimMat);
+      addProtoBox(g, 4.2, 1.6, 4.2, 0, 50.2, 0, shared.darkSteelMat);
+      const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.28, 7.8, 8), shared.darkSteelMat);
+      mast.position.set(0, 54.9, 0);
       g.add(mast);
     } else if (arch === 3) {
       // 3: Cantilevered Residential Sky-Balcony High-Rise + Crown Penthouse
       addProtoBox(g, 15.4, 0.4, 12.4, 0, 0.2, 0, shared.plinthBaseMat);
       addProtoBox(g, 15.0, 4.4, 11.6, 0, 2.5, 0, shared.podiumMat);
-      addProtoBox(g, 12.2, 33.0, 9.4, 0, 21.2, 0, winMat, true);
-      for (let fy = 9.8; fy <= 36.5; fy += 5.3) {
-        addProtoBox(g, 13.7, 0.58, 10.9, 0, fy, 0, shared.wallBaseMat);
+      addProtoBox(g, 12.2, 33.5, 9.6, 0, 21.4, 0, winMat, true);
+      for (let fy = 9.8; fy <= 36.5; fy += 5.4) {
+        addProtoBox(g, 13.5, 0.38, 10.9, 0, fy, 0, shared.trimMat);
       }
-      addProtoBox(g, 10.4, 2.4, 7.8, 0, 38.9, 0, shared.wallBaseMat);
-      addProtoBox(g, 6.8, 2.8, 5.2, 0, 41.5, 0, shared.glassMat);
-      addProtoBox(g, 7.4, 0.5, 5.8, 0, 43.1, 0, shared.trimMat);
+      addProtoBox(g, 11.4, 1.2, 9.0, 0, 38.7, 0, shared.darkSteelMat);
+      addProtoBox(g, 7.6, 4.0, 6.0, 0, 41.3, 0, shared.glassMat);
+      addProtoBox(g, 8.4, 0.55, 6.8, 0, 43.6, 0, shared.trimMat);
     } else if (arch === 4) {
-      // 4: Twin-Slab Skybridge Corporate Complex
+      // 4: Twin-Tower Skybridge Corporate Complex (matching curtain-wall shafts)
       addProtoBox(g, 16.0, 0.4, 13.6, 0, 0.2, 0, shared.plinthBaseMat);
-      addProtoBox(g, 15.6, 4.2, 12.8, 0, 2.4, 0, shared.wallBaseMat);
-      addProtoBox(g, 5.4, 36.0, 9.6, -4.2, 22.5, 0, winMat, true);
-      addProtoBox(g, 5.4, 30.0, 9.6, 4.2, 19.5, 0, shared.glassMat);
-      addProtoBox(g, 4.2, 4.6, 6.8, 0, 25.3, 0, shared.trimMat);
-      addProtoBox(g, 4.8, 3.8, 7.6, -4.2, 42.4, 0, shared.wallBaseMat);
-      addProtoBox(g, 4.8, 1.8, 6.8, 4.2, 35.4, 0, shared.trimMat);
+      addProtoBox(g, 15.6, 4.2, 12.8, 0, 2.4, 0, shared.podiumMat);
+      addProtoBox(g, 15.9, 0.32, 13.1, 0, 4.6, 0, shared.trimMat);
+      addProtoBox(g, 5.6, 36.5, 9.6, -4.2, 23.0, 0, winMat, true);
+      addProtoBox(g, 5.6, 30.0, 9.6, 4.2, 19.8, 0, winMat, true);
+      addProtoBox(g, 5.8, 1.2, 9.8, -4.2, 24.5, 0, shared.darkSteelMat);
+      addProtoBox(g, 5.8, 1.2, 9.8, 4.2, 24.5, 0, shared.darkSteelMat);
+      addProtoBox(g, 4.4, 4.4, 6.4, 0, 26.2, 0, shared.glassMat);
+      addProtoBox(g, 4.6, 0.5, 6.8, 0, 28.6, 0, shared.trimMat);
+      addProtoBox(g, 4.6, 0.5, 6.8, 0, 23.8, 0, shared.trimMat);
+      addProtoBox(g, 5.8, 0.85, 9.8, -4.2, 41.6, 0, shared.trimMat);
+      addProtoBox(g, 5.8, 0.85, 9.8, 4.2, 35.2, 0, shared.trimMat);
+      addProtoBox(g, 3.6, 1.8, 5.6, -4.2, 42.9, 0, shared.darkSteelMat);
     } else if (arch === 5) {
-      // 5: Chamfered Hexagonal Crystal Beacon Tower
-      addProtoBox(g, 14.4, 0.4, 14.4, 0, 0.2, 0, shared.plinthBaseMat);
-      addProtoBox(g, 13.8, 5.0, 13.8, 0, 2.8, 0, shared.wallBaseMat);
-      const body = new THREE.Mesh(new THREE.CylinderGeometry(6.3, 7.1, 27, 6), shared.glassMat);
-      body.position.set(0, 18.8, 0);
-      g.add(body);
-      const upperGeo = new THREE.CylinderGeometry(4.5, 5.9, 13.5, 6);
-      scaleBoxUVs(upperGeo, 4, 2);
-      const upper = new THREE.Mesh(upperGeo, winMat);
-      upper.position.set(0, 39.0, 0);
-      g.add(upper);
-      const cap = new THREE.Mesh(new THREE.ConeGeometry(4.4, 6.2, 6), shared.trimMat);
-      cap.position.set(0, 48.8, 0);
-      g.add(cap);
+      // 5: Telescoping Sloped-Crown Modern Supertall (replaces giant hexagonal cone)
+      addProtoBox(g, 15.0, 0.4, 15.0, 0, 0.2, 0, shared.plinthBaseMat);
+      addProtoBox(g, 14.4, 4.6, 14.4, 0, 2.6, 0, shared.darkSteelMat);
+      addProtoBox(g, 13.0, 15.5, 13.0, 0, 12.6, 0, winMat, true);
+      addProtoBox(g, 13.4, 0.55, 13.4, 0, 20.6, 0, shared.trimMat);
+      addProtoBox(g, 10.8, 12.0, 10.8, 0, 26.9, 0, shared.glassMat);
+      addProtoBox(g, 11.2, 0.55, 11.2, 0, 33.1, 0, shared.trimMat);
+      addProtoBox(g, 8.6, 10.0, 8.6, 0, 38.4, 0, winMat, true);
+      addProtoBox(g, 9.0, 0.55, 9.0, 0, 43.6, 0, shared.trimMat);
+      addProtoBox(g, 6.4, 6.8, 6.4, 0, 47.3, 0, shared.glassMat);
+      const crownSlope = new THREE.Mesh(createSlopedCrownGeometry(6.6, 5.2, 6.6), shared.glassMat);
+      crownSlope.position.set(0, 50.7, 0);
+      g.add(crownSlope);
+      const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.22, 8.4, 8), shared.darkSteelMat);
+      spire.position.set(2.0, 58.0, 0);
+      g.add(spire);
     } else if (arch === 6) {
-      // 6: Neoclassical Pilaster Financial Tower + Crown
+      // 6: Neoclassical Pilaster Financial Tower + Recessed Lantern Crown
       addProtoBox(g, 15.2, 0.4, 15.2, 0, 0.2, 0, shared.plinthBaseMat);
       addProtoBox(g, 14.6, 4.8, 14.6, 0, 2.7, 0, shared.wallBaseMat);
-      addProtoBox(g, 11.8, 32.0, 11.8, 0, 21.1, 0, winMat, true);
-      for (const sx of [-5.8, 5.8]) {
-        for (const sz of [-5.8, 5.8]) {
-          addProtoBox(g, 1.3, 35.0, 1.3, sx, 20.3, sz, shared.wallBaseMat);
+      addProtoBox(g, 12.0, 33.0, 12.0, 0, 21.6, 0, winMat, true);
+      for (const sx of [-5.7, 5.7]) {
+        for (const sz of [-5.7, 5.7]) {
+          addProtoBox(g, 1.05, 34.0, 1.05, sx, 21.8, sz, shared.wallBaseMat);
         }
       }
-      addProtoBox(g, 12.8, 1.8, 12.8, 0, 38.1, 0, shared.wallBaseMat);
-      addProtoBox(g, 8.8, 3.8, 8.8, 0, 40.9, 0, shared.glassMat);
-      addProtoBox(g, 9.4, 0.55, 9.4, 0, 43.0, 0, shared.trimMat);
+      addProtoBox(g, 12.4, 1.3, 12.4, 0, 23.0, 0, shared.darkSteelMat);
+      addProtoBox(g, 12.8, 1.2, 12.8, 0, 38.7, 0, shared.wallBaseMat);
+      addProtoBox(g, 8.8, 4.0, 8.8, 0, 41.3, 0, shared.glassMat);
+      addProtoBox(g, 9.4, 0.55, 9.4, 0, 43.6, 0, shared.trimMat);
     } else {
       // 7: Terraced Biophilic Supertall with Sky-Garden Greenery
       addProtoBox(g, 15.4, 0.4, 14.4, 0, 0.2, 0, shared.plinthBaseMat);
       addProtoBox(g, 14.8, 4.4, 13.6, 0, 2.5, 0, shared.podiumMat);
       addProtoBox(g, 12.4, 18.0, 11.4, -0.5, 13.7, 0, winMat, true);
-      addProtoBox(g, 12.8, 0.8, 11.8, -0.5, 23.1, 0, shared.wallBaseMat);
-      addProtoBox(g, 4.2, 0.9, 10.6, 3.8, 23.9, 0, shared.foliageMat);
-      addProtoBox(g, 9.0, 17.5, 8.8, -1.6, 32.1, 0, shared.glassMat);
-      addProtoBox(g, 9.4, 0.8, 9.2, -1.6, 41.3, 0, shared.wallBaseMat);
-      addProtoBox(g, 3.2, 0.7, 7.6, 2.2, 42.0, 0, shared.foliageMat);
-      addProtoBox(g, 5.8, 8.5, 6.2, -1.6, 45.9, 0, winMat, true);
+      addProtoBox(g, 12.8, 0.7, 11.8, -0.5, 23.0, 0, shared.trimMat);
+      addProtoBox(g, 4.2, 0.9, 10.6, 3.8, 23.8, 0, shared.foliageMat);
+      addProtoBox(g, 9.2, 17.5, 8.8, -1.6, 32.1, 0, winMat, true);
+      addProtoBox(g, 9.6, 0.7, 9.2, -1.6, 41.2, 0, shared.trimMat);
+      addProtoBox(g, 3.2, 0.7, 7.6, 2.2, 41.9, 0, shared.foliageMat);
+      addProtoBox(g, 6.2, 8.5, 6.4, -1.6, 45.8, 0, shared.glassMat);
+      addProtoBox(g, 6.6, 0.5, 6.8, -1.6, 50.3, 0, shared.trimMat);
     }
   } else if (category === 'midrise') {
     const arch = archetype % 6;
@@ -975,38 +910,37 @@ function buildPrototypeParts(
       addProtoBox(g, 11.4, 11.4, 9.2, 0, 9.6, 0, winMat, true);
       addProtoBox(g, 12.2, 0.9, 9.9, 0, 15.7, 0, shared.wallBaseMat);
       addProtoBox(g, 12.4, 0.65, 10.1, 0, 16.5, 0, shared.roofBaseMat);
-      addProtoBox(g, 3.6, 1.4, 3.4, 1.8, 17.5, -0.8, shared.trimMat);
+      addProtoBox(g, 3.6, 1.4, 3.4, 1.8, 17.5, -0.8, shared.darkSteelMat);
     } else if (arch === 1) {
       addProtoBox(g, 13.0, 0.35, 12.6, 0, 0.17, 0, shared.plinthBaseMat);
-      addProtoBox(g, 12.2, 13.5, 5.2, 0, 7.0, -2.6, shared.wallBaseMat);
-      addProtoBox(g, 5.2, 11.5, 11.6, -3.5, 6.0, 0.5, winMat, true);
-      const roof = new THREE.Mesh(createGableRoofGeometry(5.8, 1.8, 12.6), shared.roofBaseMat);
-      roof.rotation.y = Math.PI / 2;
-      roof.position.set(0, 13.75, -2.6);
-      g.add(roof);
+      addProtoBox(g, 12.2, 13.5, 5.4, 0, 7.0, -2.5, winMat, true);
+      addProtoBox(g, 5.4, 11.5, 11.6, -3.4, 6.0, 0.5, winMat, true);
+      addProtoBox(g, 12.6, 0.6, 5.8, 0, 14.0, -2.5, shared.trimMat);
+      addProtoBox(g, 5.8, 0.6, 12.0, -3.4, 12.0, 0.5, shared.roofBaseMat);
     } else if (arch === 2) {
       addProtoBox(g, 13.2, 0.35, 11.6, 0, 0.17, 0, shared.plinthBaseMat);
-      addProtoBox(g, 12.8, 6.4, 11.2, 0, 3.5, 0, shared.wallBaseMat);
-      addProtoBox(g, 10.0, 6.4, 8.8, 0, 9.9, -0.6, winMat, true);
-      addProtoBox(g, 7.2, 5.0, 6.2, 0, 15.6, -1.2, shared.glassMat);
-      addProtoBox(g, 7.8, 0.6, 6.8, 0, 18.4, -1.2, shared.trimMat);
+      addProtoBox(g, 12.8, 6.4, 11.2, 0, 3.5, 0, winMat, true);
+      addProtoBox(g, 13.1, 0.45, 11.5, 0, 6.8, 0, shared.trimMat);
+      addProtoBox(g, 10.0, 6.4, 8.8, 0, 10.1, -0.6, winMat, true);
+      addProtoBox(g, 7.2, 4.8, 6.2, 0, 15.7, -1.2, shared.glassMat);
+      addProtoBox(g, 7.8, 0.55, 6.8, 0, 18.4, -1.2, shared.trimMat);
     } else if (arch === 3) {
       addProtoBox(g, 12.8, 0.35, 10.4, 0, 0.17, 0, shared.plinthBaseMat);
       addProtoBox(g, 12.0, 12.8, 9.6, 0, 6.7, 0, shared.glassMat);
       addProtoBox(g, 12.5, 1.2, 10.1, 0, 0.9, 0, shared.darkSteelMat);
       addProtoBox(g, 12.5, 0.9, 10.1, 0, 13.5, 0, shared.wallBaseMat);
-      addProtoBox(g, 5.0, 2.4, 4.6, 0, 15.1, 0, shared.trimMat);
+      addProtoBox(g, 5.0, 2.2, 4.6, 0, 15.0, 0, shared.darkSteelMat);
     } else if (arch === 4) {
       addProtoBox(g, 12.0, 0.35, 12.0, 0, 0.17, 0, shared.plinthBaseMat);
       addProtoBox(g, 11.6, 0.9, 11.6, 0, 0.75, 0, shared.podiumMat);
       addProtoBox(g, 10.8, 16.5, 10.8, 0, 8.6, 0, winMat, true);
-      addProtoBox(g, 11.6, 1.3, 11.6, 0, 17.5, 0, shared.wallBaseMat);
-      addProtoBox(g, 3.8, 1.5, 3.8, -1.5, 18.9, 1.0, shared.trimMat);
+      addProtoBox(g, 11.6, 1.1, 11.6, 0, 17.4, 0, shared.wallBaseMat);
+      addProtoBox(g, 3.8, 1.5, 3.8, -1.5, 18.7, 1.0, shared.darkSteelMat);
     } else {
       addProtoBox(g, 12.6, 0.4, 11.0, 0, 0.2, 0, shared.plinthBaseMat);
       addProtoBox(g, 11.4, 11.2, 9.4, 0, 6.0, 0, winMat, true);
       for (let px = -5.0; px <= 5.0; px += 2.5) {
-        addProtoBox(g, 0.65, 11.4, 0.7, px, 6.1, 4.9, shared.wallBaseMat);
+        addProtoBox(g, 0.55, 11.4, 0.65, px, 6.1, 4.9, shared.wallBaseMat);
       }
       addProtoBox(g, 12.8, 0.85, 10.8, 0, 12.0, 0, shared.roofBaseMat);
     }
@@ -1693,7 +1627,7 @@ export function buildSupplyTruckRig(
 }
 
 // ---------------------------------------------------------------------------
-// 3. Hero House #1 + Floating Crest #1 + RTL Calligraphy Door Nameplate
+// 3. Hero House #1 + RTL Calligraphy Door Nameplate
 // ---------------------------------------------------------------------------
 
 export interface HeroHouseRig {
@@ -1704,8 +1638,6 @@ export interface HeroHouseRig {
   porchLight: THREE.PointLight;
   courtyardLight: THREE.PointLight;
   highlightRing: THREE.Mesh;
-  badgeGroup: THREE.Group;
-  badgeMat: THREE.MeshBasicMaterial;
   doorPlaqueGroup: THREE.Group;
   calligraphyUniforms: {
     uProgress: { value: number };
@@ -1984,29 +1916,6 @@ export function buildHeroHouseRig(
   highlightRing.position.set(0, 0.34, 0.3);
   root.add(highlightRing);
 
-  // Floating "1 / البيت رقم ١" badge crest above Hero House #1
-  const badgeGroup = new THREE.Group();
-  badgeGroup.position.set(0, 6.8, 0.8);
-  badgeGroup.visible = false;
-  root.add(badgeGroup);
-
-  const badgeTex = tracker.trackTex(createHouseOneBadgeTexture());
-  const badgeMat = tracker.trackMat(
-    new THREE.MeshBasicMaterial({
-      map: badgeTex,
-      transparent: true,
-      opacity: 0,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-      toneMapped: false,
-    })
-  );
-  const badgePlane = new THREE.Mesh(
-    tracker.trackGeo(new THREE.PlaneGeometry(5.6, 2.8)),
-    badgeMat
-  );
-  badgeGroup.add(badgePlane);
-
   // Front Door Nameplate & RTL Calligraphic Stroke Reveal Shader
   const doorPlaqueGroup = new THREE.Group();
   doorPlaqueGroup.position.set(-1.05, 2.98, 2.48);
@@ -2097,8 +2006,6 @@ export function buildHeroHouseRig(
     porchLight,
     courtyardLight,
     highlightRing,
-    badgeGroup,
-    badgeMat,
     doorPlaqueGroup,
     calligraphyUniforms,
     quillSpark,
@@ -2462,242 +2369,6 @@ export function buildBridgeWarningRig(tracker: ElementResourceTracker): BridgeWa
   group.add(strip);
 
   return { group, armGroup, beaconMat, chevronMat };
-}
-
-// ---------------------------------------------------------------------------
-// 7. Day-2 Choice Diorama Pedestals (1: شركة شحن · 2: مستشفى · 3: نختار من التعليقات)
-// ---------------------------------------------------------------------------
-
-export interface DayTwoChoiceRig {
-  root: THREE.Group;
-  ringMat: THREE.MeshStandardMaterial;
-  cardMat: THREE.MeshBasicMaterial;
-  beaconGroup: THREE.Group;
-}
-
-export function buildDayTwoChoiceRigs(
-  shared: RiverCitySharedResources,
-  tracker: ElementResourceTracker
-): DayTwoChoiceRig[] {
-  const plinthMat = tracker.trackMat(
-    new THREE.MeshStandardMaterial({ color: '#0f172a', roughness: 0.35, metalness: 0.65 })
-  );
-  const basePlateMat = tracker.trackMat(
-    new THREE.MeshStandardMaterial({
-      color: '#dce2e8',
-      map: shared.pavingTex,
-      roughness: 0.65,
-      metalness: 0.1,
-    })
-  );
-  const helipadTex = tracker.trackTex(createHelipadMarkTexture());
-  const helipadMat = tracker.trackMat(
-    new THREE.MeshStandardMaterial({ map: helipadTex, roughness: 0.6 })
-  );
-
-  return DAY_TWO_CHOICE_LAYOUT.map((spec) => {
-    const root = new THREE.Group();
-    root.name = `day2-choice-${spec.id}`;
-    root.position.set(spec.x, spec.y, spec.z);
-    root.rotation.y = spec.yaw;
-    root.visible = false;
-
-    const accentHex =
-      spec.order === 1 ? '#f59e0b' : spec.order === 2 ? '#10b981' : '#38bdf8';
-    const ringMat = tracker.trackMat(
-      new THREE.MeshStandardMaterial({
-        color: accentHex,
-        emissive: accentHex,
-        emissiveIntensity: 0.65,
-        roughness: 0.25,
-        metalness: 0.5,
-      })
-    );
-
-    const plinth = new THREE.Mesh(
-      tracker.trackGeo(new THREE.CylinderGeometry(4.85, 5.25, 0.92, 12)),
-      plinthMat
-    );
-    plinth.position.y = 0.46;
-    plinth.castShadow = true;
-    plinth.receiveShadow = true;
-    root.add(plinth);
-
-    const trimRing = new THREE.Mesh(
-      tracker.trackGeo(new THREE.TorusGeometry(4.94, 0.15, 8, 28)).rotateX(Math.PI / 2),
-      ringMat
-    );
-    trimRing.position.y = 0.94;
-    root.add(trimRing);
-
-    const beaconGroup = new THREE.Group();
-    beaconGroup.position.set(0, 0.94, 0);
-    root.add(beaconGroup);
-
-    if (spec.order === 1) {
-      // Option 1: شركة شحن — Logistics Depot + Ribbed Warehouse + Containers + Gantry Crane + Delivery Van
-      const warehouse = new THREE.Mesh(
-        tracker.trackGeo(new THREE.BoxGeometry(4.6, 2.3, 3.2)),
-        basePlateMat
-      );
-      warehouse.position.set(-1.15, 1.15, -0.85);
-      const warehouseRoof = new THREE.Mesh(
-        tracker.trackGeo(new THREE.BoxGeometry(4.8, 0.24, 3.4)),
-        shared.darkSteelMat
-      );
-      warehouseRoof.position.set(-1.15, 2.4, -0.85);
-      beaconGroup.add(warehouse, warehouseRoof);
-
-      const contColors = ['#d97706', '#2563eb', '#0f766e'];
-      contColors.forEach((cHex, i) => {
-        const cm = tracker.trackMat(new THREE.MeshStandardMaterial({ color: cHex, roughness: 0.45 }));
-        const c = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(2.15, 0.96, 1.12)), cm);
-        c.position.set(1.85, 0.48 + (i === 2 ? 0.98 : 0), i === 1 ? 1.45 : -0.1);
-        beaconGroup.add(c);
-      });
-
-      const vanBody = new THREE.Mesh(
-        tracker.trackGeo(new THREE.BoxGeometry(1.7, 0.92, 0.9)),
-        tracker.trackMat(new THREE.MeshStandardMaterial({ color: '#f8fafc', roughness: 0.35 }))
-      );
-      vanBody.position.set(-1.5, 0.52, 1.7);
-      const vanWind = new THREE.Mesh(
-        tracker.trackGeo(new THREE.BoxGeometry(0.45, 0.42, 0.84)),
-        shared.carGlassMat
-      );
-      vanWind.position.set(-0.85, 0.72, 1.7);
-      beaconGroup.add(vanBody, vanWind);
-
-      const craneMat = tracker.trackMat(
-        new THREE.MeshStandardMaterial({ color: '#f59e0b', roughness: 0.36, metalness: 0.52 })
-      );
-      const legL = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(0.32, 4.3, 0.32)), craneMat);
-      legL.position.set(-0.2, 2.15, 1.6);
-      const legR = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(0.32, 4.3, 0.32)), craneMat);
-      legR.position.set(3.2, 2.15, 1.6);
-      const boom = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(4.5, 0.36, 0.46)), craneMat);
-      boom.position.set(1.5, 4.2, 1.6);
-      beaconGroup.add(legL, legR, boom);
-    } else if (spec.order === 2) {
-      // Option 2: مستشفى — Multi-Wing Medical Tower + Helipad + Curved Atrium + Cross Beacon
-      const whiteMat = tracker.trackMat(
-        new THREE.MeshStandardMaterial({ color: '#f8fafc', map: shared.masonryTex, roughness: 0.44 })
-      );
-      const tealGlass = tracker.trackMat(
-        new THREE.MeshStandardMaterial({
-          color: '#0ea5e9',
-          emissive: '#0284c7',
-          emissiveIntensity: 0.38,
-          roughness: 0.16,
-        })
-      );
-      const crossMat = tracker.trackMat(
-        new THREE.MeshStandardMaterial({
-          color: '#ef4444',
-          emissive: '#dc2626',
-          emissiveIntensity: 0.9,
-          roughness: 0.25,
-        })
-      );
-
-      const mainTower = new THREE.Mesh(
-        tracker.trackGeo(new THREE.BoxGeometry(4.5, 4.5, 3.1)),
-        whiteMat
-      );
-      mainTower.position.set(0, 2.25, -0.4);
-      const helipad = new THREE.Mesh(
-        tracker.trackGeo(new THREE.CylinderGeometry(1.35, 1.35, 0.12, 16)),
-        helipadMat
-      );
-      helipad.position.set(0, 4.56, -0.4);
-      const wing = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(6.8, 2.05, 2.65)), whiteMat);
-      wing.position.set(0, 1.02, 1.15);
-      const glassBand = new THREE.Mesh(
-        tracker.trackGeo(new THREE.BoxGeometry(4.6, 2.6, 3.2)),
-        tealGlass
-      );
-      glassBand.position.set(0, 2.4, -0.4);
-      const crossH = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(1.55, 0.44, 0.24)), crossMat);
-      crossH.position.set(0, 3.9, 1.2);
-      const crossV = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(0.44, 1.55, 0.24)), crossMat);
-      crossV.position.set(0, 3.9, 1.2);
-      beaconGroup.add(mainTower, helipad, wing, glassBand, crossH, crossV);
-    } else {
-      // Option 3: نختار من التعليقات — Tiered Amphitheater + Crystal Beacon + Framed Comment Cards
-      const cardMatBlue = tracker.trackMat(
-        new THREE.MeshStandardMaterial({
-          color: '#38bdf8',
-          emissive: '#0284c7',
-          emissiveIntensity: 0.58,
-          roughness: 0.22,
-        })
-      );
-      const cardLineMat = tracker.trackMat(
-        new THREE.MeshStandardMaterial({ color: '#f8fafc', emissive: '#bae6fd', emissiveIntensity: 0.4 })
-      );
-      const stepLower = new THREE.Mesh(
-        tracker.trackGeo(new THREE.CylinderGeometry(2.6, 3.0, 0.6, 12)),
-        basePlateMat
-      );
-      stepLower.position.set(0, 0.3, 0);
-      const podium = new THREE.Mesh(
-        tracker.trackGeo(new THREE.CylinderGeometry(1.4, 1.8, 1.9, 10)),
-        basePlateMat
-      );
-      podium.position.set(0, 1.25, 0);
-      beaconGroup.add(stepLower, podium);
-
-      const orb = new THREE.Mesh(
-        tracker.trackGeo(new THREE.IcosahedronGeometry(0.88, 1)),
-        ringMat
-      );
-      orb.position.set(0, 3.2, 0);
-      beaconGroup.add(orb);
-
-      const bubbleA = new THREE.Mesh(
-        tracker.trackGeo(new THREE.BoxGeometry(2.65, 1.2, 0.2)),
-        cardMatBlue
-      );
-      bubbleA.position.set(-1.35, 2.55, 1.25);
-      bubbleA.rotation.y = 0.25;
-      const lineA = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(1.9, 0.16, 0.24)), cardLineMat);
-      lineA.position.set(0, 0.12, 0);
-      bubbleA.add(lineA);
-
-      const bubbleB = new THREE.Mesh(
-        tracker.trackGeo(new THREE.BoxGeometry(2.35, 1.05, 0.2)),
-        cardMatBlue
-      );
-      bubbleB.position.set(1.45, 3.25, 0.95);
-      bubbleB.rotation.y = -0.25;
-      const lineB = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(1.6, 0.15, 0.24)), cardLineMat);
-      lineB.position.set(0, 0.1, 0);
-      bubbleB.add(lineB);
-
-      beaconGroup.add(bubbleA, bubbleB);
-    }
-
-    const cardTex = tracker.trackTex(createChoiceCardTexture(spec.order));
-    const cardMat = tracker.trackMat(
-      new THREE.MeshBasicMaterial({
-        map: cardTex,
-        transparent: true,
-        opacity: 0.98,
-        side: THREE.DoubleSide,
-        depthWrite: false,
-        toneMapped: false,
-      })
-    );
-    const cardMesh = new THREE.Mesh(
-      tracker.trackGeo(new THREE.PlaneGeometry(8.6, 3.2)),
-      cardMat
-    );
-    cardMesh.position.set(0, 7.2, 0.2);
-    root.add(cardMesh);
-
-    enableCastReceiveShadows(beaconGroup);
-    return { root, ringMat, cardMat, beaconGroup };
-  });
 }
 
 // Re-export timeline arrays used elsewhere

@@ -28,7 +28,7 @@ export type RiverCitySceneId =
   | 'first-neighborhood'
   | 'bridge-problem'
   | 'tomorrow-hook'
-  | 'day-two-choices';
+  | 'river-city-pullback';
 
 export interface RiverCitySceneBeat {
   id: RiverCitySceneId;
@@ -98,23 +98,23 @@ export const RIVER_CITY_FILM_SCENES: readonly RiverCitySceneBeat[] = [
   {
     id: 'bridge-problem',
     startSeconds: 68.5,
-    endSeconds: 76.5,
+    endSeconds: 77.5,
     titleAr: 'أزمة الجسر والإمداد · ٤ أيام',
     captionAr: 'بس أكو مشكلة: بعد أربع أيام، هذا الجسر ما راح يبقى مثل ما هو، والأكل ما راح يوصل',
   },
   {
     id: 'tomorrow-hook',
-    startSeconds: 76.5,
-    endSeconds: 81.5,
+    startSeconds: 77.5,
+    endSeconds: 85.0,
     titleAr: 'خطة الغد',
     captionAr: 'باجر راح أراويكم شنو راح نسوي. تابع، حتى لا يروح بيتك لغيرك',
   },
   {
-    id: 'day-two-choices',
-    startSeconds: 81.5,
+    id: 'river-city-pullback',
+    startSeconds: 85.0,
     endSeconds: RIVER_CITY_FILM_DURATION_SECONDS,
-    titleAr: 'خيارات اليوم الثاني',
-    captionAr: 'شنو نبني باليوم الثاني؟ ١: شركة شحن · ٢: مستشفى · ٣: نختار من التعليقات',
+    titleAr: 'مشهد ختامي · المدينة والنهر',
+    captionAr: 'مدينة النهر والحي الأول بانتظار أصحابها',
   },
 ] as const;
 
@@ -217,16 +217,6 @@ export interface SupplyTruckPose {
   hazardBlink: number; // 0..1
 }
 
-export interface DayTwoChoiceState {
-  id: 'shipping' | 'hospital' | 'comments';
-  order: 1 | 2 | 3;
-  visible: boolean;
-  riseProgress: number; // 0..1
-  activeFocus: number; // 0..1
-  position: Vec3;
-  yaw: number;
-}
-
 export interface RiverCityFilmFrameState {
   timeSeconds: number;
   scene: RiverCitySceneBeat;
@@ -245,12 +235,6 @@ export interface RiverCityFilmFrameState {
   buildingStates: CityBuildingFrameState[];
   vehicles: TrafficVehiclePose[];
   heroHouse: WaterfrontHouseState;
-  badgeOne: {
-    visible: boolean;
-    opacity: number;
-    scale: number;
-    bobOffsetY: number;
-  };
   doorWriting: {
     visible: boolean;
     progress: number; // 0..1 calligraphic sweep without fake username
@@ -266,7 +250,6 @@ export interface RiverCityFilmFrameState {
     barrierYaw: number;
   };
   supplyTrucks: SupplyTruckPose[];
-  dayTwoChoices: DayTwoChoiceState[];
 }
 
 // ---------------------------------------------------------------------------
@@ -480,54 +463,6 @@ export const WATERFRONT_HOUSES: readonly WaterfrontHouseSpec[] = (() => {
 })();
 
 export const HERO_HOUSE_1_SPEC = WATERFRONT_HOUSES[0];
-
-// Day-2 three sculptural choice pedestals anchored in clear South riverside plaza east-south-east of House #10
-const CHOICE_PLAZA_BASE = { x: -34, z: 126 };
-export const DAY_TWO_CHOICE_LAYOUT: readonly {
-  id: 'shipping' | 'hospital' | 'comments';
-  order: 1 | 2 | 3;
-  x: number;
-  y: number;
-  z: number;
-  yaw: number;
-  appearAtSeconds: number;
-  focusStart: number;
-  focusEnd: number;
-}[] = [
-  {
-    id: 'shipping',
-    order: 1,
-    x: CHOICE_PLAZA_BASE.x - 13.5,
-    y: getTerrainGroundHeight(CHOICE_PLAZA_BASE.x - 13.5, CHOICE_PLAZA_BASE.z + 2),
-    z: CHOICE_PLAZA_BASE.z + 2,
-    yaw: 0.14,
-    appearAtSeconds: 82.3,
-    focusStart: 82.45,
-    focusEnd: 84.6,
-  },
-  {
-    id: 'hospital',
-    order: 2,
-    x: CHOICE_PLAZA_BASE.x,
-    y: getTerrainGroundHeight(CHOICE_PLAZA_BASE.x, CHOICE_PLAZA_BASE.z),
-    z: CHOICE_PLAZA_BASE.z,
-    yaw: 0.08,
-    appearAtSeconds: 84.5,
-    focusStart: 84.65,
-    focusEnd: 86.9,
-  },
-  {
-    id: 'comments',
-    order: 3,
-    x: CHOICE_PLAZA_BASE.x + 13.5,
-    y: getTerrainGroundHeight(CHOICE_PLAZA_BASE.x + 13.5, CHOICE_PLAZA_BASE.z + 2),
-    z: CHOICE_PLAZA_BASE.z + 2,
-    yaw: 0.02,
-    appearAtSeconds: 86.8,
-    focusStart: 86.95,
-    focusEnd: 90.0,
-  },
-];
 
 // ---------------------------------------------------------------------------
 // 2. Diverse South Metropolis Architecture (Scene 1–4, cleared by 13.85s)
@@ -1022,7 +957,7 @@ const CAMERA_KEYFRAMES: readonly CameraKeyframe[] = [
     target: { x: -72, y: 6.0, z: 62 },
     fov: 46,
   },
-  // 68.50 - 76.50: Act VIII — Bridge warning barrier & halted food supply trucks
+  // 68.50 - 77.50: Act VIII — Bridge warning barrier & halted food supply trucks
   {
     t: 72.5,
     pos: { x: -24, y: 29, z: 82 },
@@ -1030,32 +965,30 @@ const CAMERA_KEYFRAMES: readonly CameraKeyframe[] = [
     fov: 44,
   },
   {
-    t: 76.5,
+    t: 77.5,
     pos: { x: 2, y: 26, z: 62 },
     target: { x: 20, y: 5.5, z: -36 },
     fov: 44,
   },
-  // 76.50 - 81.50: Act IX — Wide sweep over lit 10-house riverside neighborhood
+  // 77.50 - 85.00: Act IX — Align toward River, Bridge & 10-House City Neighborhood
   {
     t: 81.5,
-    pos: { x: -34, y: 56, z: 194 },
-    target: { x: -76, y: 6.0, z: 68 },
+    pos: { x: -48, y: 39, z: 146 },
+    target: { x: -50, y: 5.2, z: 16 },
     fov: 46,
   },
-  // 81.50 - 90.00: Act X — Day-2 three sculptural choice dioramas
   {
     t: 85.0,
-    pos: { x: -38, y: 22.5, z: 172 },
-    target: { x: -35, y: 6.2, z: 125 },
-    fov: 44,
-  },
-  {
-    t: 90.0,
-    pos: { x: -30, y: 23.5, z: 175 },
-    target: { x: -34, y: 6.5, z: 125 },
-    fov: 45,
+    pos: { x: -62, y: 48, z: 186 },
+    target: { x: -62, y: 5.0, z: 26 },
+    fov: 48,
   },
 ];
+
+const PULLBACK_START_SECONDS = 85.0;
+const PULLBACK_START_POS = { x: -62, y: 48, z: 186 };
+const PULLBACK_TARGET = { x: -62, y: 5.0, z: 26 };
+const PULLBACK_FOV = 48;
 
 /**
  * Computes C1-continuous Bessel / weighted quadratic velocity tangent at keyframe `idx`
@@ -1115,6 +1048,34 @@ function sampleHermiteChannel(
 
 function sampleCameraSpline(t: number, viewportAspect: number): { position: Vec3; target: Vec3; fov: number } {
   const clamped = Math.max(0, Math.min(RIVER_CITY_FILM_DURATION_SECONDS, t));
+  const aspect = Number.isFinite(viewportAspect) && viewportAspect > 0.2 ? viewportAspect : 16 / 9;
+  const portraitBlend = clamp01((1.15 - aspect) / 0.58);
+
+  // Final 5 seconds (85.0 -> 90.0s): strict zero-rotation straight backward dolly facing City & River
+  if (clamped >= PULLBACK_START_SECONDS) {
+    const u = clamp01((clamped - PULLBACK_START_SECONDS) / (RIVER_CITY_FILM_DURATION_SECONDS - PULLBACK_START_SECONDS));
+    const dx = PULLBACK_START_POS.x - PULLBACK_TARGET.x;
+    const dy = PULLBACK_START_POS.y - PULLBACK_TARGET.y;
+    const dz = PULLBACK_START_POS.z - PULLBACK_TARGET.z;
+    const baseDist = Math.hypot(dx, dy, dz) || 1;
+    const dirX = dx / baseDist;
+    const dirY = dy / baseDist;
+    const dirZ = dz / baseDist;
+
+    const pullDist = 140 * (0.28 * u + 0.72 * u * u);
+    const totalDist = (baseDist + pullDist) * (1 + portraitBlend * 0.34);
+
+    return {
+      position: {
+        x: PULLBACK_TARGET.x + dirX * totalDist,
+        y: PULLBACK_TARGET.y + dirY * totalDist,
+        z: PULLBACK_TARGET.z + dirZ * totalDist,
+      },
+      target: { ...PULLBACK_TARGET },
+      fov: PULLBACK_FOV + portraitBlend * 8.0,
+    };
+  }
+
   let idx = 0;
   for (let i = 0; i < CAMERA_KEYFRAMES.length - 1; i++) {
     if (clamped >= CAMERA_KEYFRAMES[i].t) idx = i;
@@ -1123,7 +1084,6 @@ function sampleCameraSpline(t: number, viewportAspect: number): { position: Vec3
   const k2 = CAMERA_KEYFRAMES[Math.min(CAMERA_KEYFRAMES.length - 1, idx + 1)];
 
   const span = Math.max(1e-4, k2.t - k1.t);
-  // Linear u inside time-scaled Hermite preserves continuous non-zero velocity across keyframes
   const u = clamp01((clamped - k1.t) / span);
 
   const px = sampleHermiteChannel(idx, u, span, (k) => k.pos.x);
@@ -1136,20 +1096,16 @@ function sampleCameraSpline(t: number, viewportAspect: number): { position: Vec3
 
   const baseFov = sampleHermiteChannel(idx, u, span, (k) => k.fov);
 
-  // Portrait / Shorts framing adaptation (9:16): pull back cleanly (wider in Day-2 group shot) and expand vertical FOV
-  const aspect = Number.isFinite(viewportAspect) && viewportAspect > 0.2 ? viewportAspect : 16 / 9;
-  const portraitBlend = clamp01((1.15 - aspect) / 0.58);
-  const wideFinaleBlend = smoothstep(81.0, 83.0, clamped);
-  const pullbackFactor = 1 + portraitBlend * (0.34 + wideFinaleBlend * 0.28);
+  const pullbackFactor = 1 + portraitBlend * 0.34;
   const pos = {
     x: tx + (px - tx) * pullbackFactor,
     y: Math.max(
       getTerrainGroundHeight(px, pz) + 2.5,
-      ty + (py - ty) * (1 + portraitBlend * (0.16 + wideFinaleBlend * 0.22))
+      ty + (py - ty) * (1 + portraitBlend * 0.16)
     ),
     z: tz + (pz - tz) * pullbackFactor,
   };
-  const fov = baseFov + portraitBlend * (8.0 + wideFinaleBlend * 3.0);
+  const fov = baseFov + portraitBlend * 8.0;
 
   return {
     position: pos,
@@ -1255,10 +1211,10 @@ export function evaluateRiverCityFilmTimeline(
   const cityPresence = CITY_BUILDINGS.length > 0 ? citySum / CITY_BUILDINGS.length : 0;
 
   // Hero House #1 stays permanently grounded as the sole surviving house
-  // Interior warm lamp blooms on "وتصير أول ساكن بيها" (51.8s+) and pulses warmly during Act IX ("تابع، حتى لا يروح بيتك لغيرك", 77-81s)
+  // Interior warm lamp blooms on "وتصير أول ساكن بيها" (51.8s+) and pulses warmly during Act IX (77.5-82.5s)
   const ownerWelcome = smoothstep(51.5, 53.8, t);
   const followHighlight =
-    smoothstep(77.0, 78.2, t) * (1 - smoothstep(80.8, 82.0, t));
+    smoothstep(77.5, 78.7, t) * (1 - smoothstep(81.5, 83.0, t));
   const heroHouse: WaterfrontHouseState = {
     id: HERO_HOUSE_1_SPEC.id,
     index: 1,
@@ -1269,17 +1225,6 @@ export function evaluateRiverCityFilmTimeline(
     riseProgress: 1,
     interiorGlow: clamp01(0.28 + ownerWelcome * 0.72),
     highlightPulse: clamp01(followHighlight * (0.6 + 0.4 * Math.sin(t * 4.6))),
-  };
-
-  // House Badge "1 / البيت رقم ١" — pops at 41.4s ("هذا البيت رقم واحد"), fades smoothly before door close-up (~46.8s)
-  const badgeIn = smoothstep(41.4, 42.3, t);
-  const badgeOut = 1 - smoothstep(45.8, 46.8, t);
-  const badgeOpacity = clamp01(badgeIn * badgeOut);
-  const badgeOne = {
-    visible: badgeOpacity > 0.01,
-    opacity: badgeOpacity,
-    scale: badgeIn < 1 ? easeOutBack(badgeIn) : 1,
-    bobOffsetY: Math.sin(t * 2.5) * 0.14,
   };
 
   // Door Nameplate Calligraphy — writes smoothly across 47.2 -> 52.8s during continuous camera glide
@@ -1314,9 +1259,9 @@ export function evaluateRiverCityFilmTimeline(
     };
   });
 
-  // Bridge Warning ("بعد أربع أيام، هذا الجسر ما راح يبقى مثل ما هو، والأكل ما راح يوصل", 68.5 -> 81.5s)
+  // Bridge Warning ("بعد أربع أيام، هذا الجسر ما راح يبقى مثل ما هو، والأكل ما راح يوصل", 68.5 -> 77.5s)
   const warnIn = smoothstep(69.5, 71.2, t);
-  const warnOut = 1 - smoothstep(80.8, 82.2, t);
+  const warnOut = 1 - smoothstep(79.5, 81.2, t);
   const cautionIntensity = clamp01(warnIn * warnOut);
   const barrierDrop = easeOutCubic(smoothstep(71.0, 72.4, t)) * warnOut;
   const cutoffPulse =
@@ -1335,9 +1280,9 @@ export function evaluateRiverCityFilmTimeline(
     barrierYaw: MAIN_BRIDGE.rotationY,
   };
 
-  // Food Supply Trucks approaching bridge from North Highway & halting cleanly at blocked barrier (68.5 -> 81.5s)
+  // Food Supply Trucks approaching bridge from North Highway & halting cleanly at blocked barrier
   const truckWindowIn = smoothstep(68.2, 69.1, t);
-  const truckWindowOut = 1 - smoothstep(80.8, 82.0, t);
+  const truckWindowOut = 1 - smoothstep(79.5, 81.2, t);
   const trucksActive = truckWindowIn * truckWindowOut > 0.01;
   const hwVecX = NORTH_HIGHWAY_END.x - NORTH_HIGHWAY_START.x;
   const hwVecZ = NORTH_HIGHWAY_END.z - NORTH_HIGHWAY_START.z;
@@ -1370,28 +1315,6 @@ export function evaluateRiverCityFilmTimeline(
     };
   });
 
-  // Day-2 Three Choice Diorama Pedestals ("واحد: شركة شحن. اثنين: مستشفى. ثلاثة: نختار من التعليقات")
-  const dayTwoChoices: DayTwoChoiceState[] = DAY_TWO_CHOICE_LAYOUT.map((item) => {
-    const rise = easeOutBack(smoothstep(item.appearAtSeconds, item.appearAtSeconds + 0.85, t));
-    const visible = t >= item.appearAtSeconds - 0.05;
-    const focusOn =
-      smoothstep(item.focusStart, item.focusStart + 0.35, t) *
-      (1 - smoothstep(item.focusEnd - 0.2, item.focusEnd + 0.35, t));
-    return {
-      id: item.id,
-      order: item.order,
-      visible,
-      riseProgress: clamp01(rise),
-      activeFocus: clamp01(focusOn),
-      position: {
-        x: item.x,
-        y: item.y - (1 - clamp01(rise)) * 5.2,
-        z: item.z,
-      },
-      yaw: item.yaw,
-    };
-  });
-
   return {
     timeSeconds: t,
     scene,
@@ -1406,11 +1329,9 @@ export function evaluateRiverCityFilmTimeline(
     buildingStates,
     vehicles,
     heroHouse,
-    badgeOne,
     doorWriting,
     waterfrontHouses,
     bridgeWarning,
     supplyTrucks,
-    dayTwoChoices,
   };
 }

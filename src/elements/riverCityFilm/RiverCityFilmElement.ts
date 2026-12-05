@@ -23,7 +23,6 @@ import {
 } from '../shared/riverCityFilm/RiverCityFilmTimeline';
 import {
   BridgeWarningRig,
-  DayTwoChoiceRig,
   FilmVehicleRig,
   HeroHouseRig,
   InstancedCityRig,
@@ -32,7 +31,6 @@ import {
   SupplyTruckRig,
   ThreatAtmosphereRig,
   buildBridgeWarningRig,
-  buildDayTwoChoiceRigs,
   buildHeroHouseRig,
   buildInstancedCityBatches,
   buildSupplyTruckRig,
@@ -73,7 +71,6 @@ export function createRiverCityFilmElement(manifest: ElementManifest): ElementIn
   let threatRig: ThreatAtmosphereRig | null = null;
   let bridgeWarningRig: BridgeWarningRig | null = null;
   const supplyTruckRigs: SupplyTruckRig[] = [];
-  let dayTwoChoiceRigs: DayTwoChoiceRig[] = [];
 
   let elementCtx: ElementContext | null = null;
   let mode: PlaybackMode = 'idle';
@@ -233,14 +230,6 @@ export function createRiverCityFilmElement(manifest: ElementManifest): ElementIn
       ringMat.opacity = hh.highlightPulse * 0.85;
       heroHouseRig.highlightRing.visible = hh.highlightPulse > 0.02;
 
-      // Floating "1 / البيت رقم ١" badge
-      heroHouseRig.badgeGroup.visible = state.badgeOne.visible;
-      if (state.badgeOne.visible) {
-        heroHouseRig.badgeGroup.position.y = 6.75 + state.badgeOne.bobOffsetY;
-        heroHouseRig.badgeGroup.scale.setScalar(state.badgeOne.scale);
-        heroHouseRig.badgeMat.opacity = state.badgeOne.opacity;
-      }
-
       // RTL Door Nameplate Calligraphy ("اسمك هنا")
       heroHouseRig.doorPlaqueGroup.visible = state.doorWriting.visible;
       if (state.doorWriting.visible) {
@@ -309,34 +298,16 @@ export function createRiverCityFilmElement(manifest: ElementManifest): ElementIn
       }
     }
 
-    // 7. Day-2 Three Choice Diorama Pedestals
-    for (let i = 0; i < dayTwoChoiceRigs.length; i++) {
-      const rig = dayTwoChoiceRigs[i];
-      const cState = state.dayTwoChoices[i];
-      if (!cState || !cState.visible) {
-        rig.root.visible = false;
-        continue;
-      }
-      rig.root.visible = true;
-      rig.root.position.set(cState.position.x, cState.position.y, cState.position.z);
-      const popScale = 0.85 + 0.15 * cState.riseProgress + cState.activeFocus * 0.08;
-      rig.root.scale.setScalar(popScale);
-      rig.ringMat.emissiveIntensity = 0.5 + cState.activeFocus * 1.4;
-      rig.cardMat.opacity = Math.min(1, cState.riseProgress * 1.25);
-    }
-
     root.userData.riverCityFilmState = {
       timeSeconds: Number(state.timeSeconds.toFixed(3)),
       sceneId: state.scene.id,
       sceneTitleAr: state.scene.titleAr,
       cityPresence: Number(state.cityPresence.toFixed(3)),
       trafficFade: Number(state.trafficFade.toFixed(3)),
-      badgeOneVisible: state.badgeOne.visible,
       doorWriteProgress: Number(state.doorWriting.progress.toFixed(3)),
       waterfrontHousesVisibleCount:
         1 + state.waterfrontHouses.filter((h) => h.visible).length,
       bridgeWarningActive: state.bridgeWarning.active,
-      dayTwoChoicesVisibleCount: state.dayTwoChoices.filter((c) => c.visible).length,
       mode,
     };
 
@@ -399,11 +370,9 @@ export function createRiverCityFilmElement(manifest: ElementManifest): ElementIn
       sceneTitleAr: RIVER_CITY_FILM_SCENES[0].titleAr,
       cityPresence: 0,
       trafficFade: 0,
-      badgeOneVisible: false,
       doorWriteProgress: 0,
       waterfrontHousesVisibleCount: 0,
       bridgeWarningActive: false,
-      dayTwoChoicesVisibleCount: 0,
       mode: 'idle',
     };
   };
@@ -536,12 +505,6 @@ export function createRiverCityFilmElement(manifest: ElementManifest): ElementIn
         truckRig.root.visible = false;
         supplyTruckRigs.push(truckRig);
         worldStageGroup.add(truckRig.root);
-      }
-
-      // Day-2 Three Choice Pedestals
-      dayTwoChoiceRigs = buildDayTwoChoiceRigs(shared, tracker);
-      for (const rig of dayTwoChoiceRigs) {
-        worldStageGroup.add(rig.root);
       }
 
       worldStageGroup.visible = false;
@@ -696,7 +659,6 @@ export function createRiverCityFilmElement(manifest: ElementManifest): ElementIn
       neighborRigs.length = 0;
       neighborAccentLights = [];
       supplyTruckRigs.length = 0;
-      dayTwoChoiceRigs = [];
       heroHouseRig = null;
       threatRig = null;
       bridgeWarningRig = null;
@@ -719,7 +681,7 @@ const riverCityFilmDefinition: ElementModuleDefinition = {
   name: 'River City Survival Film — قصة مدينة النهر (90s)',
   label: 'فيلم مدينة النهر السينمائي (90ث)',
   description:
-    '90-second 3D cinematic story without overlay montage: detailed South skyline and bidirectional street traffic, extended city vanish & empty-city reveal leaving Hero House #1, continuous fluid camera swoop to floating badge #1 and RTL door nameplate calligraphy ("اسمك هنا"), smooth pullback as 9 arranged riverfront villas emerge with realistic architectural lighting, Grand Bridge warning with halted food supply trucks, and sequential Day-2 choice dioramas.',
+    '90-second 3D cinematic story: modern South skyline and bidirectional street traffic, extended city vanish & empty-city reveal leaving Hero House #1, continuous fluid camera swoop to Hero House #1 and RTL door nameplate calligraphy ("اسمك هنا"), smooth pullback as 9 arranged riverfront villas emerge with realistic architectural lighting, Grand Bridge warning with halted food supply trucks, and a 5-second straight backward vista pullback over the city and river.',
   region: 'south',
   defaultVariant: 'narrative-montage',
   variants: ['narrative-montage'],
