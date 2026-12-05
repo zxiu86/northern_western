@@ -12,7 +12,7 @@ import {
   offsetAlongBridge,
 } from '../../../data/worldConfig';
 
-export const RIVER_CITY_FILM_DURATION_SECONDS = 49.5;
+export const RIVER_CITY_FILM_DURATION_SECONDS = 90.0;
 export const RIVER_CITY_AUDIO_DURATION_SECONDS = 49.162438;
 export const RIVER_CITY_AUDIO_URL =
   '/assets/aistudio/_________________________________be315690.mp3';
@@ -42,76 +42,76 @@ export const RIVER_CITY_FILM_SCENES: readonly RiverCitySceneBeat[] = [
   {
     id: 'city-alive',
     startSeconds: 0.0,
-    endSeconds: 2.2,
+    endSeconds: 8.5,
     titleAr: 'مدينة نابضة بالحياة',
     captionAr: 'هاي المدينة اللي تشوفها',
   },
   {
     id: 'seven-days-warning',
-    startSeconds: 2.2,
-    endSeconds: 4.71,
+    startSeconds: 8.5,
+    endSeconds: 14.5,
     titleAr: 'عدّ تنازلي · ٧ أيام',
     captionAr: 'بعد سبع أيام راح تختفي',
   },
   {
     id: 'unknown-kingdom',
-    startSeconds: 4.71,
-    endSeconds: 10.31,
+    startSeconds: 14.5,
+    endSeconds: 21.0,
     titleAr: 'تهديد المملكة المجهولة',
     captionAr: 'مو لأنها ضعيفة، لأن مملكة مجهولة قررت تمحيها من الوجود',
   },
   {
     id: 'city-empties',
-    startSeconds: 10.31,
-    endSeconds: 14.61,
+    startSeconds: 21.0,
+    endSeconds: 34.5,
     titleAr: 'مدينة فارغة',
     captionAr: 'بس للأسف، المدينة فارغة، ما بيها ولا واحد',
   },
   {
     id: 'lone-house',
-    startSeconds: 14.61,
-    endSeconds: 17.54,
+    startSeconds: 34.5,
+    endSeconds: 41.5,
     titleAr: 'بيت واحد ينتظر صاحبه',
     captionAr: 'بس بيها بيت واحد، ينتظر صاحبه',
   },
   {
     id: 'house-number-one',
-    startSeconds: 17.54,
-    endSeconds: 19.83,
+    startSeconds: 41.5,
+    endSeconds: 47.0,
     titleAr: 'البيت رقم واحد',
     captionAr: 'هذا البيت رقم واحد',
   },
   {
     id: 'door-nameplate',
-    startSeconds: 19.83,
-    endSeconds: 25.52,
+    startSeconds: 47.0,
+    endSeconds: 55.5,
     titleAr: 'اسمك على الباب · أول ساكن',
     captionAr: 'إذا علقت باسمك هسه، راح ينكتب اسمك على بابه، وتصير أول ساكن بيها',
   },
   {
     id: 'first-neighborhood',
-    startSeconds: 25.52,
-    endSeconds: 30.75,
+    startSeconds: 55.5,
+    endSeconds: 68.5,
     titleAr: 'أول حي وأقرب ١٠ بيوت للنهر',
     captionAr: 'وأول عشر بيوت، راح يصيرون أول حي بالمدينة، وأقرب بيوت للنهر',
   },
   {
     id: 'bridge-problem',
-    startSeconds: 30.75,
-    endSeconds: 37.0,
+    startSeconds: 68.5,
+    endSeconds: 76.5,
     titleAr: 'أزمة الجسر والإمداد · ٤ أيام',
     captionAr: 'بس أكو مشكلة: بعد أربع أيام، هذا الجسر ما راح يبقى مثل ما هو، والأكل ما راح يوصل',
   },
   {
     id: 'tomorrow-hook',
-    startSeconds: 37.0,
-    endSeconds: 42.27,
+    startSeconds: 76.5,
+    endSeconds: 81.5,
     titleAr: 'خطة الغد',
     captionAr: 'باجر راح أراويكم شنو راح نسوي. تابع، حتى لا يروح بيتك لغيرك',
   },
   {
     id: 'day-two-choices',
-    startSeconds: 42.27,
+    startSeconds: 81.5,
     endSeconds: RIVER_CITY_FILM_DURATION_SECONDS,
     titleAr: 'خيارات اليوم الثاني',
     captionAr: 'شنو نبني باليوم الثاني؟ ١: شركة شحن · ٢: مستشفى · ٣: نختار من التعليقات',
@@ -410,10 +410,10 @@ function isClearSouthPlot(
 // 1. Hero House #1 + 9 Neighbor Waterfront Houses (10 Houses Nearest the River)
 // ---------------------------------------------------------------------------
 
-const HERO_HOUSE_RAW = { x: -102, z: 76, yaw: 0.24 };
+const HERO_HOUSE_RAW = { x: -102, z: 76, yaw: -0.156 };
 
-// Carefully curated curved waterfront neighborhood hugging the South river bank
-// immediately west and east of the central waterfront vista, all unobstructed by roads/bridge.
+// Harmonious 2x5 riverfront crescent (5 front-row villas hugging the river promenade + 5 aligned avenue villas behind)
+// with a cohesive warm limestone / sandstone / sage / slate architectural palette.
 const NEIGHBOR_CANDIDATES: Array<{
   x: number;
   z: number;
@@ -424,15 +424,19 @@ const NEIGHBOR_CANDIDATES: Array<{
   accentHex: string;
   roofHex: string;
 }> = [
-  { x: -129, z: 70, yaw: 0.22, archetype: 1, scale: 0.96, wallHex: '#eadfd0', accentHex: '#b45309', roofHex: '#8c3b27' },
-  { x: -75, z: 80, yaw: 0.16, archetype: 2, scale: 0.98, wallHex: '#f1ebe2', accentHex: '#475569', roofHex: '#64748b' },
-  { x: -156, z: 65, yaw: 0.26, archetype: 3, scale: 1.0, wallHex: '#e4d5bf', accentHex: '#7c5338', roofHex: '#9a4732' },
-  { x: -183, z: 63, yaw: 0.24, archetype: 0, scale: 0.95, wallHex: '#efe7dc', accentHex: '#9c7853', roofHex: '#785a40' },
-  { x: -209, z: 67, yaw: 0.2, archetype: 1, scale: 0.97, wallHex: '#dfd3c3', accentHex: '#334155', roofHex: '#52606d' },
-  { x: -138, z: 97, yaw: 0.2, archetype: 2, scale: 0.94, wallHex: '#ede3d5', accentHex: '#9a3412', roofHex: '#a3482d' },
-  { x: -165, z: 92, yaw: 0.25, archetype: 3, scale: 0.96, wallHex: '#e7dccb', accentHex: '#57534e', roofHex: '#6b655e' },
-  { x: -192, z: 90, yaw: 0.22, archetype: 0, scale: 0.95, wallHex: '#f3ede4', accentHex: '#854d0e', roofHex: '#8b4933' },
-  { x: -72, z: 108, yaw: 0.14, archetype: 1, scale: 0.95, wallHex: '#e6d8c5', accentHex: '#3f4a59', roofHex: '#6a727e' },
+  // Row 1 adjacent flanks (emerge first around Hero House #1)
+  { x: -130, z: 70, yaw: -0.127, archetype: 1, scale: 0.98, wallHex: '#f1eae0', accentHex: '#6b5344', roofHex: '#7d4431' },
+  { x: -74,  z: 82, yaw: -0.182, archetype: 2, scale: 0.98, wallHex: '#e7dccb', accentHex: '#4b5563', roofHex: '#64748b' },
+  // Row 1 outer riverfront villas
+  { x: -158, z: 66, yaw: -0.096, archetype: 3, scale: 0.97, wallHex: '#e4ded3', accentHex: '#785a40', roofHex: '#8d4833' },
+  { x: -186, z: 62, yaw: -0.067, archetype: 0, scale: 0.97, wallHex: '#ede6d9', accentHex: '#475569', roofHex: '#687788' },
+  // Row 2 avenue-facing inner villas (directly behind Row 1 with even 26m courtyard separation)
+  { x: -102, z: 102, yaw: -0.156, archetype: 3, scale: 0.96, wallHex: '#e8e2d5', accentHex: '#5b4e42', roofHex: '#745946' },
+  { x: -130, z: 96,  yaw: -0.127, archetype: 0, scale: 0.96, wallHex: '#f0ece4', accentHex: '#475569', roofHex: '#64748b' },
+  { x: -74,  z: 108, yaw: -0.182, archetype: 1, scale: 0.96, wallHex: '#e3d5c0', accentHex: '#7c5338', roofHex: '#8a4632' },
+  // Row 2 outer avenue villas
+  { x: -158, z: 92, yaw: -0.096, archetype: 2, scale: 0.95, wallHex: '#e5e8df', accentHex: '#475569', roofHex: '#5c6b7d' },
+  { x: -186, z: 88, yaw: -0.067, archetype: 1, scale: 0.95, wallHex: '#ece3d5', accentHex: '#6c584c', roofHex: '#7a4534' },
 ];
 
 export const WATERFRONT_HOUSES: readonly WaterfrontHouseSpec[] = (() => {
@@ -446,9 +450,9 @@ export const WATERFRONT_HOUSES: readonly WaterfrontHouseSpec[] = (() => {
       z: HERO_HOUSE_RAW.z,
       yaw: HERO_HOUSE_RAW.yaw,
       scale: 1.04,
-      wallHex: '#e8dccb',
+      wallHex: '#eee6da',
       accentHex: '#b45309',
-      roofHex: '#8c3f2b',
+      roofHex: '#85422f',
       emergeAtSeconds: 0.0, // Hero House #1 stands throughout
     },
   ];
@@ -467,8 +471,8 @@ export const WATERFRONT_HOUSES: readonly WaterfrontHouseSpec[] = (() => {
       wallHex: cand.wallHex,
       accentHex: cand.accentHex,
       roofHex: cand.roofHex,
-      // Stagger emergence cleanly across "وأول عشر بيوت، راح يصيرون أول حي بالمدينة، وأقرب بيوت للنهر" (25.55s -> 29.45s)
-      emergeAtSeconds: 25.55 + idx * 0.36,
+      // Stagger emergence cleanly across Act VII pullback (56.0s -> 63.6s)
+      emergeAtSeconds: 56.0 + idx * 0.85,
     });
   });
 
@@ -497,9 +501,9 @@ export const DAY_TWO_CHOICE_LAYOUT: readonly {
     y: getTerrainGroundHeight(CHOICE_PLAZA_BASE.x - 13.5, CHOICE_PLAZA_BASE.z + 2),
     z: CHOICE_PLAZA_BASE.z + 2,
     yaw: 0.14,
-    appearAtSeconds: 43.75,
-    focusStart: 43.82,
-    focusEnd: 45.25,
+    appearAtSeconds: 82.3,
+    focusStart: 82.45,
+    focusEnd: 84.6,
   },
   {
     id: 'hospital',
@@ -508,9 +512,9 @@ export const DAY_TWO_CHOICE_LAYOUT: readonly {
     y: getTerrainGroundHeight(CHOICE_PLAZA_BASE.x, CHOICE_PLAZA_BASE.z),
     z: CHOICE_PLAZA_BASE.z,
     yaw: 0.08,
-    appearAtSeconds: 45.18,
-    focusStart: 45.25,
-    focusEnd: 46.95,
+    appearAtSeconds: 84.5,
+    focusStart: 84.65,
+    focusEnd: 86.9,
   },
   {
     id: 'comments',
@@ -519,9 +523,9 @@ export const DAY_TWO_CHOICE_LAYOUT: readonly {
     y: getTerrainGroundHeight(CHOICE_PLAZA_BASE.x + 13.5, CHOICE_PLAZA_BASE.z + 2),
     z: CHOICE_PLAZA_BASE.z + 2,
     yaw: 0.02,
-    appearAtSeconds: 46.88,
-    focusStart: 46.95,
-    focusEnd: 49.5,
+    appearAtSeconds: 86.8,
+    focusStart: 86.95,
+    focusEnd: 90.0,
   },
 ];
 
@@ -911,167 +915,202 @@ interface CameraKeyframe {
 }
 
 const CAMERA_KEYFRAMES: readonly CameraKeyframe[] = [
-  // 0.00 - 2.20: «هاي المدينة اللي تشوفها» — cinematic golden-sunset sweep through dense South supertalls & homes
+  // 0.00 - 8.50: Act I — Cinematic golden-sunset sweep clearing all tall skyscrapers smoothly
   {
     t: 0.0,
-    pos: { x: -232, y: 92, z: 312 },
-    target: { x: 45, y: 26, z: 140 },
+    pos: { x: -248, y: 108, z: 368 },
+    target: { x: 26, y: 30, z: 152 },
     fov: 46,
   },
   {
-    t: 2.2,
-    pos: { x: -112, y: 104, z: 338 },
-    target: { x: 86, y: 30, z: 120 },
+    t: 5.0,
+    pos: { x: -102, y: 122, z: 388 },
+    target: { x: 64, y: 30, z: 142 },
     fov: 46,
   },
-  // 2.20 - 4.71: «بعد سبع أيام راح تختفي» — soaring downtown skyline as glowing sunset sky deepens
+  // 8.50 - 21.00: Act II — 7-day countdown & unknown kingdom mood over the towering South skyline
   {
-    t: 4.71,
-    pos: { x: 64, y: 120, z: 344 },
-    target: { x: 24, y: 24, z: 65 },
-    fov: 47,
-  },
-  // 4.71 - 10.31: «مو لأنها ضعيفة، لأن مملكة مجهولة قررت تمحيها من الوجود»
-  {
-    t: 7.9,
-    pos: { x: 162, y: 118, z: 272 },
-    target: { x: 0, y: 22, z: 55 },
+    t: 10.5,
+    pos: { x: 74, y: 132, z: 364 },
+    target: { x: 18, y: 24, z: 102 },
     fov: 47,
   },
   {
-    t: 10.31,
-    pos: { x: 128, y: 116, z: 238 },
-    target: { x: -42, y: 14, z: 110 },
+    t: 16.0,
+    pos: { x: 176, y: 134, z: 286 },
+    target: { x: -24, y: 20, z: 92 },
+    fov: 47,
+  },
+  {
+    t: 21.0,
+    pos: { x: 108, y: 120, z: 234 },
+    target: { x: -62, y: 14, z: 102 },
     fov: 46,
   },
-  // 10.31 - 14.61: «بس للأسف، المدينة فارغة، ما بيها ولا واحد» — sweeping view as buildings & traffic vanish
+  // 21.00 - 34.50: Act III — Extended city vanish (21.8 -> 30.0s) + generous empty-city vista pause (30.0 -> 34.5s)
   {
-    t: 12.2,
-    pos: { x: 24, y: 98, z: 215 },
-    target: { x: -75, y: 8, z: 105 },
+    t: 25.5,
+    pos: { x: 12, y: 92, z: 206 },
+    target: { x: -84, y: 10, z: 96 },
     fov: 45,
   },
   {
-    t: 14.1,
-    pos: { x: -48, y: 54, z: 168 },
-    target: { x: -102, y: 4, z: 76 },
+    t: 30.0,
+    pos: { x: -42, y: 74, z: 186 },
+    target: { x: -98, y: 6.5, z: 82 },
+    fov: 45,
+  },
+  {
+    t: 34.5,
+    pos: { x: -68, y: 52, z: 158 },
+    target: { x: -102, y: 5.0, z: 76 },
     fov: 44,
   },
-  // 14.61 - 17.54: «بس بيها بيت واحد، ينتظر صاحبه» — warm riverside reveal of Hero House #1 with river & bridge behind
+  // 34.50 - 55.50: Act IV–VI — Unbroken, fluid swoop toward Hero House #1 -> Crest #1 -> Door Plaque ("اسمك هنا")
   {
-    t: 16.2,
-    pos: { x: -84, y: 18.5, z: 114 },
-    target: { x: -102, y: 4.6, z: 76 },
-    fov: 42,
+    t: 38.0,
+    pos: { x: -86, y: 26, z: 126 },
+    target: { x: -102, y: 4.8, z: 76 },
+    fov: 43,
   },
-  // 17.54 - 19.83: «هذا البيت رقم واحد» — Hero House #1 + floating #1 crest
   {
-    t: 18.6,
-    pos: { x: -91.5, y: 12.5, z: 101.5 },
-    target: { x: -102, y: 5.5, z: 76 },
+    t: 41.5,
+    pos: { x: -96, y: 13.8, z: 105 },
+    target: { x: -102.5, y: 5.4, z: 76.5 },
     fov: 41,
   },
   {
-    t: 19.83,
-    pos: { x: -94.2, y: 9.8, z: 97.5 },
-    target: { x: -102.3, y: 4.4, z: 77.5 },
-    fov: 40,
-  },
-  // 19.83 - 25.52: «إذا علقت باسمك هسه، راح ينكتب اسمك على بابه، وتصير أول ساكن بيها» — front-door nameplate close-up
-  {
-    t: 21.8,
-    pos: { x: -100.2, y: 5.1, z: 86.4 },
-    target: { x: -102.6, y: 4.35, z: 78.9 },
-    fov: 37,
-  },
-  {
-    t: 23.85,
-    pos: { x: -98.8, y: 5.5, z: 87.8 },
-    target: { x: -102.2, y: 4.3, z: 78.2 },
+    t: 45.0,
+    pos: { x: -101.8, y: 8.6, z: 94.5 },
+    target: { x: -103.2, y: 4.7, z: 77.8 },
     fov: 39,
   },
   {
-    t: 25.4,
-    pos: { x: -89.5, y: 14.5, z: 105.0 },
-    target: { x: -104, y: 4.5, z: 77 },
-    fov: 43,
-  },
-  // 25.52 - 30.75: «وأول عشر بيوت، راح يصيرون أول حي بالمدينة، وأقرب بيوت للنهر» — pull back framing all 10 houses & river
-  {
-    t: 27.9,
-    pos: { x: -102, y: 48, z: 162 },
-    target: { x: -134, y: 5, z: 80 },
-    fov: 45,
+    t: 48.2,
+    pos: { x: -103.8, y: 5.4, z: 86.8 },
+    target: { x: -103.5, y: 4.5, z: 78.4 },
+    fov: 37,
   },
   {
-    t: 30.6,
-    pos: { x: -124, y: 58, z: 184 },
-    target: { x: -126, y: 5, z: 76 },
-    fov: 46,
+    t: 52.8,
+    pos: { x: -105.8, y: 5.7, z: 87.6 },
+    target: { x: -103.3, y: 4.4, z: 78.2 },
+    fov: 38,
   },
-  // 30.75 - 37.00: «بس أكو مشكلة: بعد أربع أيام، هذا الجسر ما راح يبقى مثل ما هو، والأكل ما راح يوصل»
+  // 55.50 - 68.50: Act VII — Continuous pullback & rise as 9 neighbor waterfront houses emerge in harmony
   {
-    t: 32.8,
-    pos: { x: -46, y: 42, z: 146 },
-    target: { x: 18, y: 8, z: 10 },
-    fov: 45,
-  },
-  {
-    t: 35.4,
-    pos: { x: -16, y: 23.5, z: 52 },
-    target: { x: 22, y: 5.5, z: -42 },
-    fov: 44,
+    t: 55.5,
+    pos: { x: -97.5, y: 13.5, z: 104.5 },
+    target: { x: -108, y: 4.6, z: 78 },
+    fov: 42,
   },
   {
-    t: 36.9,
-    pos: { x: 2, y: 27.5, z: 68 },
-    target: { x: 20, y: 5.5, z: -34 },
-    fov: 44,
-  },
-  // 37.00 - 42.27: «باجر راح أراويكم شنو راح نسوي. تابع، حتى لا يروح بيتك لغيرك»
-  {
-    t: 39.6,
-    pos: { x: -34, y: 62, z: 196 },
-    target: { x: -72, y: 6, z: 62 },
+    t: 59.5,
+    pos: { x: -112, y: 36, z: 156 },
+    target: { x: -128, y: 5.0, z: 84 },
     fov: 46,
   },
   {
-    t: 42.27,
-    pos: { x: -34, y: 31, z: 184 },
-    target: { x: -34, y: 6.5, z: 124 },
-    fov: 45,
+    t: 64.5,
+    pos: { x: -130, y: 64, z: 206 },
+    target: { x: -130, y: 5.0, z: 85 },
+    fov: 48,
   },
-  // 42.27 - 49.50: «شنو نبني باليوم الثاني؟ ١: شركة شحن · ٢: مستشفى · ٣: نختار من التعليقات»
   {
-    t: 44.5,
-    pos: { x: -39, y: 21.0, z: 170 },
-    target: { x: -36, y: 6.2, z: 125 },
+    t: 68.5,
+    pos: { x: -94, y: 52, z: 184 },
+    target: { x: -72, y: 6.0, z: 62 },
+    fov: 46,
+  },
+  // 68.50 - 76.50: Act VIII — Bridge warning barrier & halted food supply trucks
+  {
+    t: 72.5,
+    pos: { x: -24, y: 29, z: 82 },
+    target: { x: 18, y: 6.0, z: -26 },
     fov: 44,
   },
   {
-    t: 46.8,
-    pos: { x: -34, y: 21.5, z: 171 },
-    target: { x: -34, y: 6.5, z: 125 },
+    t: 76.5,
+    pos: { x: 2, y: 26, z: 62 },
+    target: { x: 20, y: 5.5, z: -36 },
+    fov: 44,
+  },
+  // 76.50 - 81.50: Act IX — Wide sweep over lit 10-house riverside neighborhood
+  {
+    t: 81.5,
+    pos: { x: -34, y: 56, z: 194 },
+    target: { x: -76, y: 6.0, z: 68 },
+    fov: 46,
+  },
+  // 81.50 - 90.00: Act X — Day-2 three sculptural choice dioramas
+  {
+    t: 85.0,
+    pos: { x: -38, y: 22.5, z: 172 },
+    target: { x: -35, y: 6.2, z: 125 },
     fov: 44,
   },
   {
-    t: 49.5,
-    pos: { x: -30, y: 23.0, z: 174 },
+    t: 90.0,
+    pos: { x: -30, y: 23.5, z: 175 },
     target: { x: -34, y: 6.5, z: 125 },
     fov: 45,
   },
 ];
 
-function catmullRomValue(p0: number, p1: number, p2: number, p3: number, u: number): number {
+/**
+ * Computes C1-continuous Bessel / weighted quadratic velocity tangent at keyframe `idx`
+ * in world-units per second so uneven keyframe intervals never stop, freeze, or overshoot.
+ */
+function keyframeSlopeAt(
+  idx: number,
+  pick: (k: CameraKeyframe) => number
+): number {
+  const n = CAMERA_KEYFRAMES.length;
+  if (n < 2) return 0;
+  if (idx <= 0) {
+    const dt = Math.max(1e-4, CAMERA_KEYFRAMES[1].t - CAMERA_KEYFRAMES[0].t);
+    return (pick(CAMERA_KEYFRAMES[1]) - pick(CAMERA_KEYFRAMES[0])) / dt;
+  }
+  if (idx >= n - 1) {
+    const dt = Math.max(1e-4, CAMERA_KEYFRAMES[n - 1].t - CAMERA_KEYFRAMES[n - 2].t);
+    return (pick(CAMERA_KEYFRAMES[n - 1]) - pick(CAMERA_KEYFRAMES[n - 2])) / dt;
+  }
+  const dtL = Math.max(1e-4, CAMERA_KEYFRAMES[idx].t - CAMERA_KEYFRAMES[idx - 1].t);
+  const dtR = Math.max(1e-4, CAMERA_KEYFRAMES[idx + 1].t - CAMERA_KEYFRAMES[idx].t);
+  const slopeL = (pick(CAMERA_KEYFRAMES[idx]) - pick(CAMERA_KEYFRAMES[idx - 1])) / dtL;
+  const slopeR = (pick(CAMERA_KEYFRAMES[idx + 1]) - pick(CAMERA_KEYFRAMES[idx])) / dtR;
+  return (dtR * slopeL + dtL * slopeR) / (dtL + dtR);
+}
+
+function hermiteValue(
+  p1: number,
+  p2: number,
+  m1: number,
+  m2: number,
+  u: number
+): number {
   const u2 = u * u;
   const u3 = u2 * u;
-  return (
-    0.5 *
-    (2 * p1 +
-      (-p0 + p2) * u +
-      (2 * p0 - 5 * p1 + 4 * p2 - p3) * u2 +
-      (-p0 + 3 * p1 - 3 * p2 + p3) * u3)
-  );
+  const h00 = 2 * u3 - 3 * u2 + 1;
+  const h10 = u3 - 2 * u2 + u;
+  const h01 = -2 * u3 + 3 * u2;
+  const h11 = u3 - u2;
+  return h00 * p1 + h10 * m1 + h01 * p2 + h11 * m2;
+}
+
+function sampleHermiteChannel(
+  idx: number,
+  u: number,
+  span: number,
+  pick: (k: CameraKeyframe) => number
+): number {
+  const k1 = CAMERA_KEYFRAMES[idx];
+  const k2 = CAMERA_KEYFRAMES[Math.min(CAMERA_KEYFRAMES.length - 1, idx + 1)];
+  const p1 = pick(k1);
+  const p2 = pick(k2);
+  const v1 = keyframeSlopeAt(idx, pick) * span;
+  const v2 = keyframeSlopeAt(Math.min(CAMERA_KEYFRAMES.length - 1, idx + 1), pick) * span;
+  return hermiteValue(p1, p2, v1, v2, u);
 }
 
 function sampleCameraSpline(t: number, viewportAspect: number): { position: Vec3; target: Vec3; fov: number } {
@@ -1082,28 +1121,25 @@ function sampleCameraSpline(t: number, viewportAspect: number): { position: Vec3
   }
   const k1 = CAMERA_KEYFRAMES[idx];
   const k2 = CAMERA_KEYFRAMES[Math.min(CAMERA_KEYFRAMES.length - 1, idx + 1)];
-  const k0 = CAMERA_KEYFRAMES[Math.max(0, idx - 1)];
-  const k3 = CAMERA_KEYFRAMES[Math.min(CAMERA_KEYFRAMES.length - 1, idx + 2)];
 
   const span = Math.max(1e-4, k2.t - k1.t);
-  const rawU = clamp01((clamped - k1.t) / span);
-  // Subtle S-curve ease across beat boundaries keeps camera motion silky without jarring snaps
-  const u = rawU * rawU * (3 - 2 * rawU);
+  // Linear u inside time-scaled Hermite preserves continuous non-zero velocity across keyframes
+  const u = clamp01((clamped - k1.t) / span);
 
-  const px = catmullRomValue(k0.pos.x, k1.pos.x, k2.pos.x, k3.pos.x, u);
-  const py = catmullRomValue(k0.pos.y, k1.pos.y, k2.pos.y, k3.pos.y, u);
-  const pz = catmullRomValue(k0.pos.z, k1.pos.z, k2.pos.z, k3.pos.z, u);
+  const px = sampleHermiteChannel(idx, u, span, (k) => k.pos.x);
+  const py = sampleHermiteChannel(idx, u, span, (k) => k.pos.y);
+  const pz = sampleHermiteChannel(idx, u, span, (k) => k.pos.z);
 
-  const tx = catmullRomValue(k0.target.x, k1.target.x, k2.target.x, k3.target.x, u);
-  const ty = catmullRomValue(k0.target.y, k1.target.y, k2.target.y, k3.target.y, u);
-  const tz = catmullRomValue(k0.target.z, k1.target.z, k2.target.z, k3.target.z, u);
+  const tx = sampleHermiteChannel(idx, u, span, (k) => k.target.x);
+  const ty = sampleHermiteChannel(idx, u, span, (k) => k.target.y);
+  const tz = sampleHermiteChannel(idx, u, span, (k) => k.target.z);
 
-  const baseFov = lerp(k1.fov, k2.fov, u);
+  const baseFov = sampleHermiteChannel(idx, u, span, (k) => k.fov);
 
   // Portrait / Shorts framing adaptation (9:16): pull back cleanly (wider in Day-2 group shot) and expand vertical FOV
   const aspect = Number.isFinite(viewportAspect) && viewportAspect > 0.2 ? viewportAspect : 16 / 9;
   const portraitBlend = clamp01((1.15 - aspect) / 0.58);
-  const wideFinaleBlend = smoothstep(42.0, 43.2, clamped);
+  const wideFinaleBlend = smoothstep(81.0, 83.0, clamped);
   const pullbackFactor = 1 + portraitBlend * (0.34 + wideFinaleBlend * 0.28);
   const pos = {
     x: tx + (px - tx) * pullbackFactor,
@@ -1142,8 +1178,10 @@ export function evaluateCityVanishState(
   ringNorm: number,
   t: number
 ): CityBuildingFrameState {
-  const startVanish = 11.05 + (1 - ringNorm) * 1.65; // outer rings ~11.05s, inner ~12.70s
-  const endVanish = startVanish + 1.12; // finishes at latest 13.82s < 13.93s
+  // Extended poetic outer-to-inner city vanish: outer rings start 21.8s, inner ~27.0s, 100% cleared by 30.0s
+  // leaving 4.5s (30.0 -> 34.5s) to clearly see the empty riverfront before approaching Hero House #1.
+  const startVanish = 21.8 + (1 - ringNorm) * 5.2;
+  const endVanish = startVanish + 3.0;
   const vanish = smoothstep(startVanish, endVanish, t);
   const keep = 1 - vanish;
   if (keep <= 0.004) {
@@ -1151,7 +1189,7 @@ export function evaluateCityVanishState(
   }
   return {
     visible: true,
-    scaleFactor: lerp(0.86, 1.0, easeOutCubic(keep)),
+    scaleFactor: lerp(0.84, 1.0, easeOutCubic(keep)),
     sinkY: -vanish * vanish * 9.5,
     opacity: keep,
   };
@@ -1167,15 +1205,15 @@ export function evaluateRiverCityFilmTimeline(
   const scene = getSceneAtTime(t);
   const camera = sampleCameraSpline(t, viewportAspect);
 
-  // Atmospheric threat mood: climbs smoothly on "بعد سبع أيام راح تختفي... مملكة مجهولة",
-  // peaks gently around 7.5-10.3s, clears cleanly before Hero House #1 standalone reveal (15.6s)
-  const threatRise = smoothstep(2.15, 7.6, t);
-  const threatEase = 1 - smoothstep(12.8, 15.6, t);
+  // Atmospheric threat mood: climbs smoothly on Act II ("بعد سبع أيام راح تختفي... مملكة مجهولة"),
+  // peaks around 15-21s, fades cleanly before the lone Hero House #1 reveal (34.5s)
+  const threatRise = smoothstep(8.2, 16.2, t);
+  const threatEase = 1 - smoothstep(28.5, 34.0, t);
   const threatIntensity = clamp01(threatRise * threatEase);
 
-  // Traffic active in Act I-II, decelerates & fades gracefully on "بس للأسف، المدينة فارغة" (10.31 -> 11.55s)
-  const trafficFade = 1 - smoothstep(10.32, 11.55, t);
-  const trafficTime = Math.min(t, 11.55) - Math.max(0, t - 10.32) * 0.42;
+  // Traffic active throughout Act I-II, decelerates & fades gracefully across 21.0 -> 24.4s
+  const trafficFade = 1 - smoothstep(21.0, 24.4, t);
+  const trafficTime = Math.min(t, 24.4) - Math.max(0, t - 21.0) * 0.42;
 
   const vehicles: TrafficVehiclePose[] = TRAFFIC_VEHICLE_SPECS.map((spec) => {
     const path = SAMPLED_ROADS.get(spec.roadId);
@@ -1206,8 +1244,8 @@ export function evaluateRiverCityFilmTimeline(
     };
   });
 
-  // South City buildings vanish cleanly in outer-to-inner poetic wave across 11.10s -> 13.86s
-  // Guaranteeing 100% cleared by 13.93s ("ما بيها ولا واحد")
+  // South City buildings vanish cleanly in outer-to-inner poetic wave across 21.8 -> 30.0s
+  // Guaranteeing 100% cleared by 30.1s while camera glides across the empty city until 34.5s
   let citySum = 0;
   const buildingStates: CityBuildingFrameState[] = CITY_BUILDINGS.map((b) => {
     const state = evaluateCityVanishState(b.ringNorm, t);
@@ -1217,10 +1255,10 @@ export function evaluateRiverCityFilmTimeline(
   const cityPresence = CITY_BUILDINGS.length > 0 ? citySum / CITY_BUILDINGS.length : 0;
 
   // Hero House #1 stays permanently grounded as the sole surviving house
-  // Interior warm lamp blooms on "وتصير أول ساكن بيها" (23.35s+) and gently pulses on "تابع، حتى لا يروح بيتك لغيرك" (39-42s)
-  const ownerWelcome = smoothstep(23.25, 24.45, t);
+  // Interior warm lamp blooms on "وتصير أول ساكن بيها" (51.8s+) and pulses warmly during Act IX ("تابع، حتى لا يروح بيتك لغيرك", 77-81s)
+  const ownerWelcome = smoothstep(51.5, 53.8, t);
   const followHighlight =
-    smoothstep(38.8, 39.8, t) * (1 - smoothstep(41.8, 42.6, t));
+    smoothstep(77.0, 78.2, t) * (1 - smoothstep(80.8, 82.0, t));
   const heroHouse: WaterfrontHouseState = {
     id: HERO_HOUSE_1_SPEC.id,
     index: 1,
@@ -1229,34 +1267,34 @@ export function evaluateRiverCityFilmTimeline(
     yaw: HERO_HOUSE_1_SPEC.yaw,
     scale: HERO_HOUSE_1_SPEC.scale,
     riseProgress: 1,
-    interiorGlow: clamp01(0.18 + ownerWelcome * 0.82),
-    highlightPulse: clamp01(followHighlight * (0.6 + 0.4 * Math.sin(t * 5.2))),
+    interiorGlow: clamp01(0.28 + ownerWelcome * 0.72),
+    highlightPulse: clamp01(followHighlight * (0.6 + 0.4 * Math.sin(t * 4.6))),
   };
 
-  // House Badge "1 / البيت رقم ١" — pops at 17.50s ("هذا البيت رقم واحد"), fades cleanly before door close-up (~20.3s)
-  const badgeIn = smoothstep(17.48, 18.08, t);
-  const badgeOut = 1 - smoothstep(19.55, 20.3, t);
+  // House Badge "1 / البيت رقم ١" — pops at 41.4s ("هذا البيت رقم واحد"), fades smoothly before door close-up (~46.8s)
+  const badgeIn = smoothstep(41.4, 42.3, t);
+  const badgeOut = 1 - smoothstep(45.8, 46.8, t);
   const badgeOpacity = clamp01(badgeIn * badgeOut);
   const badgeOne = {
     visible: badgeOpacity > 0.01,
     opacity: badgeOpacity,
     scale: badgeIn < 1 ? easeOutBack(badgeIn) : 1,
-    bobOffsetY: Math.sin(t * 2.8) * 0.14,
+    bobOffsetY: Math.sin(t * 2.5) * 0.14,
   };
 
-  // Door Nameplate Calligraphy — reveals smoothly on "إذا علقت باسمك هسه، راح ينكتب اسمك على بابه" (19.83 -> 23.6s)
-  const doorPlateAppear = smoothstep(19.65, 20.1, t);
-  const doorPlateHide = 1 - smoothstep(31.2, 32.0, t);
-  const doorWriteProgress = smoothstep(20.05, 23.5, t);
+  // Door Nameplate Calligraphy — writes smoothly across 47.2 -> 52.8s during continuous camera glide
+  const doorPlateAppear = smoothstep(46.8, 47.5, t);
+  const doorPlateHide = 1 - smoothstep(66.5, 68.0, t);
+  const doorWriteProgress = smoothstep(47.3, 52.6, t);
   const doorWriting = {
     visible: doorPlateAppear * doorPlateHide > 0.01,
     progress: doorWriteProgress,
     glow: clamp01(doorPlateAppear * doorPlateHide * (0.45 + 0.55 * doorWriteProgress)),
   };
 
-  // Neighboring 9 Waterfront Houses (Total 10 houses nearest the river) — emerge 25.55 -> 29.8s
+  // Neighboring 9 Waterfront Houses (Total 10 houses nearest the river) — emerge smoothly 56.0 -> 64.5s as camera pulls away
   const waterfrontHouses: WaterfrontHouseState[] = WATERFRONT_HOUSES.slice(1).map((spec) => {
-    const riseRaw = smoothstep(spec.emergeAtSeconds, spec.emergeAtSeconds + 0.92, t);
+    const riseRaw = smoothstep(spec.emergeAtSeconds, spec.emergeAtSeconds + 1.4, t);
     const eased = easeOutCubic(riseRaw);
     const visible = riseRaw > 0.005;
     return {
@@ -1265,24 +1303,24 @@ export function evaluateRiverCityFilmTimeline(
       visible,
       position: {
         x: spec.x,
-        y: spec.y - (1 - eased) * 7.5,
+        y: spec.y - (1 - eased) * 6.5,
         z: spec.z,
       },
       yaw: spec.yaw,
       scale: spec.scale,
       riseProgress: eased,
-      interiorGlow: clamp01(0.35 + eased * 0.55),
+      interiorGlow: clamp01(0.42 + eased * 0.52),
       highlightPulse: clamp01(followHighlight * 0.45),
     };
   });
 
-  // Bridge Warning ("بعد أربع أيام، هذا الجسر ما راح يبقى مثل ما هو، والأكل ما راح يوصل", 30.75 -> 42.2s)
-  const warnIn = smoothstep(31.6, 33.1, t);
-  const warnOut = 1 - smoothstep(42.2, 43.3, t);
+  // Bridge Warning ("بعد أربع أيام، هذا الجسر ما راح يبقى مثل ما هو، والأكل ما راح يوصل", 68.5 -> 81.5s)
+  const warnIn = smoothstep(69.5, 71.2, t);
+  const warnOut = 1 - smoothstep(80.8, 82.2, t);
   const cautionIntensity = clamp01(warnIn * warnOut);
-  const barrierDrop = easeOutCubic(smoothstep(32.95, 33.9, t)) * warnOut;
+  const barrierDrop = easeOutCubic(smoothstep(71.0, 72.4, t)) * warnOut;
   const cutoffPulse =
-    cautionIntensity * (0.55 + 0.45 * Math.sin((t - 32.5) * 6.5));
+    cautionIntensity * (0.55 + 0.45 * Math.sin((t - 70.5) * 6.2));
   const northApproachPt = offsetAlongBridge(MAIN_BRIDGE, 'north', 6.5, 0);
   const bridgeWarning = {
     active: cautionIntensity > 0.01,
@@ -1297,9 +1335,9 @@ export function evaluateRiverCityFilmTimeline(
     barrierYaw: MAIN_BRIDGE.rotationY,
   };
 
-  // Food Supply Trucks approaching bridge from North Highway & halting cleanly at blocked barrier (30.8 -> 42.5s)
-  const truckWindowIn = smoothstep(30.6, 31.3, t);
-  const truckWindowOut = 1 - smoothstep(42.2, 43.2, t);
+  // Food Supply Trucks approaching bridge from North Highway & halting cleanly at blocked barrier (68.5 -> 81.5s)
+  const truckWindowIn = smoothstep(68.2, 69.1, t);
+  const truckWindowOut = 1 - smoothstep(80.8, 82.0, t);
   const trucksActive = truckWindowIn * truckWindowOut > 0.01;
   const hwVecX = NORTH_HIGHWAY_END.x - NORTH_HIGHWAY_START.x;
   const hwVecZ = NORTH_HIGHWAY_END.z - NORTH_HIGHWAY_START.z;
@@ -1311,7 +1349,7 @@ export function evaluateRiverCityFilmTimeline(
   const laneRightX = -toSouthDirZ * 3.4;
   const laneRightZ = toSouthDirX * 3.4;
 
-  const supplyApproach = easeOutCubic(smoothstep(31.0, 35.15, t)); // reaches barrier right as "والأكل ما راح يوصل" speaks!
+  const supplyApproach = easeOutCubic(smoothstep(68.8, 74.5, t));
   const truckStopDists = [21, 37];
   const supplyTrucks: SupplyTruckPose[] = truckStopDists.map((stopDist, idx) => {
     const startDist = stopDist + 76;
@@ -1321,7 +1359,7 @@ export function evaluateRiverCityFilmTimeline(
     const pz = pt.z + laneRightZ;
     const py = getTerrainGroundHeight(px, pz) + 0.26;
     const travelled = startDist - distFromNorthEnd;
-    const hazardActive = t >= 34.8 ? (Math.sin(t * 8.0 + idx) > 0 ? 1 : 0.15) : 0;
+    const hazardActive = t >= 74.0 ? (Math.sin(t * 7.8 + idx) > 0 ? 1 : 0.15) : 0;
     return {
       id: `supply-truck-${idx + 1}`,
       visible: trucksActive,
@@ -1334,11 +1372,11 @@ export function evaluateRiverCityFilmTimeline(
 
   // Day-2 Three Choice Diorama Pedestals ("واحد: شركة شحن. اثنين: مستشفى. ثلاثة: نختار من التعليقات")
   const dayTwoChoices: DayTwoChoiceState[] = DAY_TWO_CHOICE_LAYOUT.map((item) => {
-    const rise = easeOutBack(smoothstep(item.appearAtSeconds, item.appearAtSeconds + 0.72, t));
+    const rise = easeOutBack(smoothstep(item.appearAtSeconds, item.appearAtSeconds + 0.85, t));
     const visible = t >= item.appearAtSeconds - 0.05;
     const focusOn =
-      smoothstep(item.focusStart, item.focusStart + 0.25, t) *
-      (1 - smoothstep(item.focusEnd - 0.15, item.focusEnd + 0.25, t));
+      smoothstep(item.focusStart, item.focusStart + 0.35, t) *
+      (1 - smoothstep(item.focusEnd - 0.2, item.focusEnd + 0.35, t));
     return {
       id: item.id,
       order: item.order,

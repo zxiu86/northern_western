@@ -45,16 +45,14 @@ import {
 type PlaybackMode = 'idle' | 'playing' | 'paused' | 'completed';
 
 /**
- * RiverCityFilmElement — "قصة مدينة النهر — River City Narrative Film" (49.5s)
+ * RiverCityFilmElement — "قصة مدينة النهر — River City Narrative Film" (90s)
  * ---------------------------------------------------------------------------
- * Synchronized 1:1 with the Iraqi Arabic voiceover (`49.16s`):
- *  - Act I   (0.00–2.20s): Vibrant South metropolis, varied skyscrapers, mid-rises, villas & live bidirectional traffic.
- *  - Act II  (2.20–10.31s): 7-day vanishing threat & unknown kingdom atmosphere.
- *  - Act III (10.31–14.61s): Traffic & city vanish smoothly outer-to-inner leaving ONLY Hero House #1.
- *  - Act IV–VI (14.61–25.52s): Hero House #1 reveal -> "1" crest -> RTL door calligraphy ("اسمك هنا") -> warm inhabitant glow.
- *  - Act VII (25.52–30.75s): 9 additional varied riverfront houses emerge, forming the First 10-House Neighborhood nearest the river.
- *  - Act VIII–IX (30.75–42.27s): Grand Central Bridge warning barrier & halted food supply convoy + follow hook.
- *  - Act X   (42.27–49.50s): Three sculptural Day-2 options synchronized with audio ("١ شركة شحن · ٢ مستشفى · ٣ نختار من التعليقات").
+ * 90-second 3D cinematic film without HUD montage:
+ *  - Act I–II (0.00–21.00s): Detailed realistic South metropolis, sunset skyscrapers, mid-rises, villas & live traffic.
+ *  - Act III  (21.00–34.50s): Extended outer-to-inner city vanish (21.8->30.0s) + clear empty-city reveal leaving ONLY Hero House #1.
+ *  - Act IV–VI (34.50–55.50s): Unbroken, continuous camera swoop toward Hero House #1 -> Crest #1 -> RTL door calligraphy ("اسمك هنا").
+ *  - Act VII  (55.50–68.50s): Smooth pullback as 9 neighboring waterfront villas emerge in a harmonious 2x5 riverside crescent.
+ *  - Act VIII–X (68.50–90.00s): Grand Bridge warning & halted food supply convoy + Day-2 sculptural choice dioramas.
  */
 export function createRiverCityFilmElement(manifest: ElementManifest): ElementInstance {
   const tracker = new ElementResourceTracker();
@@ -71,6 +69,7 @@ export function createRiverCityFilmElement(manifest: ElementManifest): ElementIn
   const trafficRigs: FilmVehicleRig[] = [];
   let heroHouseRig: HeroHouseRig | null = null;
   const neighborRigs: NeighborHouseRig[] = [];
+  let neighborAccentLights: THREE.PointLight[] = [];
   let threatRig: ThreatAtmosphereRig | null = null;
   let bridgeWarningRig: BridgeWarningRig | null = null;
   const supplyTruckRigs: SupplyTruckRig[] = [];
@@ -182,11 +181,12 @@ export function createRiverCityFilmElement(manifest: ElementManifest): ElementIn
     }
 
     if (shared) {
-      const winEmissive = 0.45 + state.threatAtmosphere.intensity * 0.46 + nightBoost;
+      const winEmissive = 0.52 + state.threatAtmosphere.intensity * 0.48 + nightBoost;
       for (let i = 0; i < shared.windowMats.length; i++) {
         shared.windowMats[i].emissiveIntensity = winEmissive;
       }
-      shared.lampGlowMat.emissiveIntensity = 1.45 + state.threatAtmosphere.intensity * 0.4 + nightBoost * 0.85;
+      shared.lampGlowMat.emissiveIntensity = 1.5 + state.threatAtmosphere.intensity * 0.4 + nightBoost * 0.85;
+      shared.wallWashMat.opacity = Math.min(0.95, 0.58 + state.heroHouse.interiorGlow * 0.25 + nightBoost * 0.4);
     }
 
     // 2. Bidirectional Traffic
@@ -223,10 +223,11 @@ export function createRiverCityFilmElement(manifest: ElementManifest): ElementIn
       const hh = state.heroHouse;
       heroHouseRig.root.visible = hh.visible;
       heroHouseRig.windowGlowMat.emissiveIntensity =
-        0.15 + hh.interiorGlow * 1.15 + nightBoost;
+        0.24 + hh.interiorGlow * 1.15 + nightBoost;
       heroHouseRig.porchLanternMat.emissiveIntensity =
-        0.75 + hh.interiorGlow * 1.1 + nightBoost;
-      heroHouseRig.porchLight.intensity = 0.9 + hh.interiorGlow * 1.8;
+        0.85 + hh.interiorGlow * 1.15 + nightBoost;
+      heroHouseRig.porchLight.intensity = 1.1 + hh.interiorGlow * 1.7 + nightBoost * 0.6;
+      heroHouseRig.courtyardLight.intensity = 0.6 + hh.interiorGlow * 1.15 + nightBoost * 0.5;
 
       const ringMat = heroHouseRig.highlightRing.material as THREE.MeshBasicMaterial;
       ringMat.opacity = hh.highlightPulse * 0.85;
@@ -256,6 +257,7 @@ export function createRiverCityFilmElement(manifest: ElementManifest): ElementIn
     }
 
     // 5. Neighboring 9 Waterfront Houses (First 10-House Neighborhood nearest the river)
+    let neighborPresence = 0;
     for (let i = 0; i < neighborRigs.length; i++) {
       const rig = neighborRigs[i];
       const nState = state.waterfrontHouses[i];
@@ -265,7 +267,12 @@ export function createRiverCityFilmElement(manifest: ElementManifest): ElementIn
       }
       rig.root.visible = true;
       rig.root.position.set(nState.position.x, nState.position.y, nState.position.z);
-      rig.windowGlowMat.emissiveIntensity = 0.3 + nState.interiorGlow * 0.75 + nightBoost;
+      rig.windowGlowMat.emissiveIntensity = 0.36 + nState.interiorGlow * 0.82 + nightBoost;
+      rig.porchLightMat.emissiveIntensity = 0.85 + nState.interiorGlow * 0.9 + nightBoost;
+      neighborPresence = Math.max(neighborPresence, nState.riseProgress);
+    }
+    for (let i = 0; i < neighborAccentLights.length; i++) {
+      neighborAccentLights[i].intensity = neighborPresence * (1.25 + nightBoost * 0.7);
     }
 
     // 6. Bridge Warning & Blocked Food Supply Convoy
@@ -512,6 +519,14 @@ export function createRiverCityFilmElement(manifest: ElementManifest): ElementIn
         worldStageGroup.add(nRig.root);
       }
 
+      // Two warm calibrated neighborhood accent PointLights (keeping total active PointLights <= 4)
+      const westHoodLight = new THREE.PointLight(0xffc978, 0, 56, 1.5);
+      westHoodLight.position.set(-158, 9.5, 78);
+      const eastHoodLight = new THREE.PointLight(0xffc978, 0, 52, 1.5);
+      eastHoodLight.position.set(-88, 9.5, 95);
+      neighborAccentLights = [westHoodLight, eastHoodLight];
+      worldStageGroup.add(westHoodLight, eastHoodLight);
+
       // Bridge Warning Barrier & Supply Convoy Trucks
       bridgeWarningRig = buildBridgeWarningRig(tracker);
       worldStageGroup.add(bridgeWarningRig.group);
@@ -679,6 +694,7 @@ export function createRiverCityFilmElement(manifest: ElementManifest): ElementIn
       instancedCityRig = null;
       trafficRigs.length = 0;
       neighborRigs.length = 0;
+      neighborAccentLights = [];
       supplyTruckRigs.length = 0;
       dayTwoChoiceRigs = [];
       heroHouseRig = null;
@@ -700,10 +716,10 @@ export function createRiverCityFilmElement(manifest: ElementManifest): ElementIn
 const riverCityFilmDefinition: ElementModuleDefinition = {
   id: 'river-city-film-01',
   type: 'river-city-film',
-  name: 'River City Survival Film — قصة مدينة النهر (49.5s)',
-  label: 'فيلم مدينة النهر المتزامن مع التعليق (49.5ث)',
+  name: 'River City Survival Film — قصة مدينة النهر (90s)',
+  label: 'فيلم مدينة النهر السينمائي (90ث)',
   description:
-    'Complete 49.5s 3D cinema montage synchronized to the Iraqi Arabic narration: bustling diverse South skyline and bidirectional street traffic, 7-day vanishing threat, smooth outer-to-inner clearing leaving Hero House #1, floating badge #1, RTL door nameplate calligraphy ("اسمك هنا"), emergence of the first 10-house waterfront neighborhood, Grand Bridge warning with halted food supply trucks, and sequential Day-2 choice dioramas.',
+    '90-second 3D cinematic story without overlay montage: detailed South skyline and bidirectional street traffic, extended city vanish & empty-city reveal leaving Hero House #1, continuous fluid camera swoop to floating badge #1 and RTL door nameplate calligraphy ("اسمك هنا"), smooth pullback as 9 arranged riverfront villas emerge with realistic architectural lighting, Grand Bridge warning with halted food supply trucks, and sequential Day-2 choice dioramas.',
   region: 'south',
   defaultVariant: 'narrative-montage',
   variants: ['narrative-montage'],

@@ -695,12 +695,8 @@ export default function App() {
       autoPlay = false
     ) => {
       if (target.id === 'river-city-film-01') {
-        const snap = MontageRegistry.getSnapshot();
-        if (
-          snap.activeMontageId === 'financial-story-hud' &&
-          snap.montages.some((m) => m.id === 'river-city-story-hud')
-        ) {
-          MontageRegistry.setActiveMontageId('river-city-story-hud');
+        if (MontageRegistry.getSnapshot().activeMontageId !== null) {
+          MontageRegistry.setActiveMontageId(null);
         }
       }
       applyLivePlayerUpdate((prev) => selectLivePlayerTarget(prev, target, autoPlay));
@@ -722,6 +718,9 @@ export default function App() {
 
   const handlePlayElementFromAdmin = useCallback(
     (el: ElementSummary) => {
+      if (el.id === 'river-city-film-01' && MontageRegistry.getSnapshot().activeMontageId !== null) {
+        MontageRegistry.setActiveMontageId(null);
+      }
       const isDir = Boolean(el.interaction?.isCameraDirector);
       applyLivePlayerUpdate((prev) =>
         selectLivePlayerTarget(

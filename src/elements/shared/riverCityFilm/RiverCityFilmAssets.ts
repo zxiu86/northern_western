@@ -35,64 +35,77 @@ function createWindowFacadeTexture(variant: number): THREE.Texture {
     return makeSolidFallbackTexture(62, 84, 110);
   }
 
-  const bases = ['#25364a', '#354150', '#203145', '#423934', '#2c3d4f', '#384654'];
-  const mullions = ['#64748b', '#877667', '#4b5a6b', '#93816f', '#52606d', '#738290'];
-  const sunsetReflect = ['#4c6d8e', '#5a7896', '#67849e', '#7b8094'];
-  const warmGlows = ['#ffd485', '#ffdf9e', '#fbbf5a', '#fef3c7'];
+  const bases = ['#162231', '#222b36', '#141f2d', '#29231f', '#1a2736', '#212b36'];
+  const mullions = ['#4e5d6e', '#6f6154', '#3d4c5c', '#7c6c5c', '#455360', '#5e6c7a'];
+  const skyReflectTop = ['#466685', '#54718e', '#5d7791', '#677080', '#41617d', '#576d80'];
+  const skyReflectBot = ['#182636', '#1e2c3d', '#1a2838', '#272630', '#162433', '#1e2a38'];
+  const warmGlows = ['#ffd68a', '#ffe3a8', '#f7be5e', '#fef0c7'];
 
   ctx.fillStyle = bases[variant % bases.length];
   ctx.fillRect(0, 0, 512, 512);
 
-  const cols = 6;
-  const rows = 12;
+  const cols = 8;
+  const rows = 16;
   const cw = 512 / cols;
   const rh = 512 / rows;
 
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < cols; c++) {
-      const seed = (r * 17 + c * 11 + variant * 23) % 19;
-      const gx = c * cw + 6;
-      const gy = r * rh + 4;
-      const gw = cw - 12;
-      const gh = rh - 8;
+      const seed = (r * 17 + c * 11 + variant * 23) % 23;
+      const gx = c * cw + 4;
+      const gy = r * rh + 3;
+      const gw = cw - 8;
+      const gh = rh - 6;
 
-      if (seed === 2 || seed === 5 || seed === 9 || seed === 13 || seed === 16) {
-        // Warm sunset interior lamp glow with subtle vertical gradient
+      if (seed === 2 || seed === 7 || seed === 12 || seed === 17 || seed === 21) {
+        // Warm dusk interior glow with ceiling shadow and vertical blind ribs
         const wg = ctx.createLinearGradient(gx, gy, gx, gy + gh);
-        wg.addColorStop(0, warmGlows[seed % warmGlows.length]);
-        wg.addColorStop(1, '#e89d42');
+        wg.addColorStop(0, '#a86924');
+        wg.addColorStop(0.3, warmGlows[seed % warmGlows.length]);
+        wg.addColorStop(1, '#c47b2e');
         ctx.fillStyle = wg;
         ctx.fillRect(gx, gy, gw, gh);
-        // Subtle interior curtain/blinds highlight
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.22)';
-        ctx.fillRect(gx + 2, gy + 2, gw * 0.45, gh * 0.35);
+        ctx.fillStyle = 'rgba(255, 252, 240, 0.24)';
+        ctx.fillRect(gx + 2, gy + gh * 0.25, gw * 0.42, gh * 0.48);
+        ctx.fillStyle = 'rgba(26, 18, 12, 0.24)';
+        ctx.fillRect(gx + gw * 0.72, gy, gw * 0.28, gh);
       } else {
-        // Sunset reflection tinted glazing
+        // Reflective sunset curtain-wall glazing with subtle horizon reflection band
         const rg = ctx.createLinearGradient(gx, gy, gx, gy + gh);
-        rg.addColorStop(0, sunsetReflect[(seed + variant) % sunsetReflect.length]);
-        rg.addColorStop(1, '#26384d');
+        rg.addColorStop(0, skyReflectTop[(seed + variant) % skyReflectTop.length]);
+        rg.addColorStop(0.58, skyReflectBot[(seed + variant) % skyReflectBot.length]);
+        rg.addColorStop(1, '#121c29');
         ctx.fillStyle = rg;
         ctx.fillRect(gx, gy, gw, gh);
-        // Subtle golden horizon catchlight
-        if (seed % 3 === 0) {
-          ctx.fillStyle = 'rgba(255, 178, 107, 0.22)';
-          ctx.fillRect(gx, gy + gh * 0.55, gw, gh * 0.45);
+        if (seed % 4 === 0) {
+          ctx.fillStyle = 'rgba(255, 185, 110, 0.2)';
+          ctx.fillRect(gx, gy + gh * 0.56, gw, gh * 0.34);
         }
+        // Faint interior ceiling slab silhouette
+        ctx.fillStyle = 'rgba(10, 14, 22, 0.34)';
+        ctx.fillRect(gx, gy, gw, 4);
       }
+      // Thin center window mullion bar
+      ctx.fillStyle = 'rgba(15, 21, 30, 0.48)';
+      ctx.fillRect(gx + gw * 0.5 - 0.8, gy, 1.6, gh);
     }
-    // Horizontal spandrel beam + shadow lip
+    // Horizontal architectural spandrel beam + shadow lip + highlight edge
     ctx.fillStyle = mullions[variant % mullions.length];
     ctx.fillRect(0, r * rh, 512, 5);
-    ctx.fillStyle = 'rgba(10, 14, 22, 0.35)';
-    ctx.fillRect(0, r * rh + 5, 512, 2);
+    ctx.fillStyle = 'rgba(255, 244, 224, 0.14)';
+    ctx.fillRect(0, r * rh, 512, 1.2);
+    ctx.fillStyle = 'rgba(8, 12, 20, 0.48)';
+    ctx.fillRect(0, r * rh + 5, 512, 1.5);
   }
 
-  // Vertical curtain-wall mullions
+  // Vertical curtain-wall mullions with crisp depth highlight
   for (let c = 0; c < cols; c++) {
     ctx.fillStyle = mullions[variant % mullions.length];
-    ctx.fillRect(c * cw, 0, 6, 512);
-    ctx.fillStyle = 'rgba(255, 232, 200, 0.14)';
-    ctx.fillRect(c * cw + 6, 0, 2, 512);
+    ctx.fillRect(c * cw, 0, 5, 512);
+    ctx.fillStyle = 'rgba(255, 236, 208, 0.14)';
+    ctx.fillRect(c * cw + 5, 0, 1.5, 512);
+    ctx.fillStyle = 'rgba(8, 12, 20, 0.38)';
+    ctx.fillRect(c * cw - 1, 0, 1.2, 512);
   }
 
   const tex = new THREE.CanvasTexture(canvas as unknown as HTMLCanvasElement);
@@ -113,7 +126,7 @@ function createMasonryWallTexture(): THREE.Texture {
     return makeSolidFallbackTexture(230, 222, 208);
   }
 
-  ctx.fillStyle = '#ece6dc';
+  ctx.fillStyle = '#ede7dd';
   ctx.fillRect(0, 0, 512, 512);
 
   const rows = 16;
@@ -125,17 +138,61 @@ function createMasonryWallTexture(): THREE.Texture {
     const offset = r % 2 === 1 ? cw * 0.5 : 0;
     for (let c = -1; c <= cols; c++) {
       const hash = Math.abs(Math.sin((r * 19 + c * 31) * 12.9898) * 43758.5453) % 1;
-      const shade = 228 + Math.floor(hash * 22);
-      ctx.fillStyle = `rgb(${shade}, ${shade - 4}, ${shade - 10})`;
+      const shade = 224 + Math.floor(hash * 24);
+      ctx.fillStyle = `rgb(${shade}, ${shade - 4}, ${shade - 9})`;
       ctx.fillRect(c * cw + offset + 1.5, r * rh + 1.5, cw - 3, rh - 3);
+      // Subtle travertine mineral vein
+      ctx.fillStyle = 'rgba(175, 162, 145, 0.14)';
+      ctx.fillRect(c * cw + offset + 4, r * rh + rh * 0.45, cw * 0.65, 2);
     }
     // Fine ashlar mortar shadow seam
-    ctx.fillStyle = 'rgba(92, 80, 68, 0.14)';
+    ctx.fillStyle = 'rgba(92, 80, 68, 0.16)';
     ctx.fillRect(0, r * rh, 512, 1.5);
   }
 
   const tex = new THREE.CanvasTexture(canvas as unknown as HTMLCanvasElement);
   tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(2, 2);
+  tex.generateMipmaps = true;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function createMasonryBumpTexture(): THREE.Texture {
+  const canvas = createCanvas2D(256, 256);
+  const ctx = getCanvas2DContext(canvas);
+  if (!canvas || !ctx) {
+    const fallback = new THREE.DataTexture(new Uint8Array([140, 140, 140, 255]), 1, 1, THREE.RGBAFormat);
+    fallback.colorSpace = THREE.NoColorSpace;
+    fallback.needsUpdate = true;
+    return fallback;
+  }
+
+  ctx.fillStyle = '#9e9e9e';
+  ctx.fillRect(0, 0, 256, 256);
+
+  const rows = 16;
+  const cols = 8;
+  const rh = 256 / rows;
+  const cw = 256 / cols;
+  for (let r = 0; r < rows; r++) {
+    const offset = r % 2 === 1 ? cw * 0.5 : 0;
+    for (let c = -1; c <= cols; c++) {
+      const hash = Math.abs(Math.sin((r * 29 + c * 17) * 12.9898) * 43758.5453) % 1;
+      const v = 148 + Math.floor(hash * 42);
+      ctx.fillStyle = `rgb(${v},${v},${v})`;
+      ctx.fillRect(c * cw + offset + 1, r * rh + 1, cw - 2, rh - 2);
+    }
+    ctx.fillStyle = '#5c5c5c';
+    ctx.fillRect(0, r * rh, 256, 1.5);
+  }
+
+  const tex = new THREE.CanvasTexture(canvas as unknown as HTMLCanvasElement);
+  tex.colorSpace = THREE.NoColorSpace;
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(2, 2);
@@ -163,10 +220,10 @@ function createRoofTileTexture(): THREE.Texture {
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < cols; c++) {
       const hash = ((r * 7 + c * 13) % 9) / 9;
-      const v = 198 + Math.round(hash * 38);
-      ctx.fillStyle = `rgb(${v}, ${v - 8}, ${v - 14})`;
+      const v = 196 + Math.round(hash * 40);
+      ctx.fillStyle = `rgb(${v}, ${v - 7}, ${v - 13})`;
       ctx.fillRect(c * cw + 1, r * rh + 1, cw - 2, rh - 2);
-      ctx.fillStyle = 'rgba(30, 20, 14, 0.18)';
+      ctx.fillStyle = 'rgba(30, 20, 14, 0.22)';
       ctx.fillRect(c * cw, r * rh + rh - 2, cw, 2);
     }
   }
@@ -204,6 +261,61 @@ function createPlazaPavingTexture(): THREE.Texture {
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(3, 3);
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function createWallWashTexture(): THREE.Texture {
+  const canvas = createCanvas2D(128, 256);
+  const ctx = getCanvas2DContext(canvas);
+  if (!canvas || !ctx) {
+    return makeSolidFallbackTexture(255, 214, 145, 200);
+  }
+  ctx.clearRect(0, 0, 128, 256);
+  ctx.save();
+  ctx.translate(64, 128);
+  ctx.scale(0.84, 1.85);
+  const grad = ctx.createRadialGradient(0, 0, 2, 0, 0, 56);
+  grad.addColorStop(0.0, 'rgba(255, 222, 160, 0.78)');
+  grad.addColorStop(0.32, 'rgba(255, 192, 108, 0.34)');
+  grad.addColorStop(0.7, 'rgba(255, 166, 70, 0.08)');
+  grad.addColorStop(1.0, 'rgba(255, 150, 50, 0.0)');
+  ctx.fillStyle = grad;
+  ctx.beginPath();
+  ctx.arc(0, 0, 56, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  const tex = new THREE.CanvasTexture(canvas as unknown as HTMLCanvasElement);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function createHouseInteriorGlowTexture(): THREE.Texture {
+  const canvas = createCanvas2D(256, 256);
+  const ctx = getCanvas2DContext(canvas);
+  if (!canvas || !ctx) {
+    return makeSolidFallbackTexture(255, 205, 120, 255);
+  }
+  const grad = ctx.createLinearGradient(0, 0, 0, 256);
+  grad.addColorStop(0.0, '#78481d');
+  grad.addColorStop(0.32, '#ffd88f');
+  grad.addColorStop(0.75, '#f6b352');
+  grad.addColorStop(1.0, '#9a5a24');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 256, 256);
+
+  // Subtle vertical sheer curtain folds for realistic lived-in interior depth
+  ctx.fillStyle = 'rgba(255, 248, 225, 0.22)';
+  ctx.fillRect(14, 10, 48, 236);
+  ctx.fillRect(194, 10, 48, 236);
+  ctx.fillStyle = 'rgba(60, 32, 12, 0.16)';
+  ctx.fillRect(62, 10, 10, 236);
+  ctx.fillRect(184, 10, 10, 236);
+
+  const tex = new THREE.CanvasTexture(canvas as unknown as HTMLCanvasElement);
+  tex.colorSpace = THREE.SRGBColorSpace;
   tex.needsUpdate = true;
   return tex;
 }
@@ -450,8 +562,13 @@ function createCargoContainerTexture(): THREE.Texture {
 
 export interface RiverCitySharedResources {
   masonryTex: THREE.Texture;
+  masonryBumpTex: THREE.Texture;
   roofTileTex: THREE.Texture;
   pavingTex: THREE.Texture;
+  wallWashTex: THREE.Texture;
+  interiorGlowTex: THREE.Texture;
+  wallWashMat: THREE.MeshBasicMaterial;
+  windowGlassOverlayMat: THREE.MeshStandardMaterial;
   windowMats: THREE.MeshStandardMaterial[];
   wallBaseMat: THREE.MeshStandardMaterial;
   roofBaseMat: THREE.MeshStandardMaterial;
@@ -475,8 +592,32 @@ export interface RiverCitySharedResources {
 
 export function createRiverCitySharedResources(tracker: ElementResourceTracker): RiverCitySharedResources {
   const masonryTex = tracker.trackTex(createMasonryWallTexture());
+  const masonryBumpTex = tracker.trackTex(createMasonryBumpTexture());
   const roofTileTex = tracker.trackTex(createRoofTileTexture());
   const pavingTex = tracker.trackTex(createPlazaPavingTexture());
+  const wallWashTex = tracker.trackTex(createWallWashTexture());
+  const interiorGlowTex = tracker.trackTex(createHouseInteriorGlowTexture());
+
+  const wallWashMat = tracker.trackMat(
+    new THREE.MeshBasicMaterial({
+      map: wallWashTex,
+      transparent: true,
+      opacity: 0.72,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    })
+  );
+
+  const windowGlassOverlayMat = tracker.trackMat(
+    new THREE.MeshStandardMaterial({
+      color: '#93b4d0',
+      roughness: 0.1,
+      metalness: 0.55,
+      transparent: true,
+      opacity: 0.34,
+    })
+  );
 
   const windowMats = [0, 1, 2, 3, 4, 5].map((i) => {
     const tex = tracker.trackTex(createWindowFacadeTexture(i));
@@ -485,11 +626,11 @@ export function createRiverCitySharedResources(tracker: ElementResourceTracker):
       new THREE.MeshStandardMaterial({
         color: '#ffffff',
         map: tex,
-        emissive: '#ffbe66',
+        emissive: '#ffbd63',
         emissiveMap: tex,
-        emissiveIntensity: 0.45, // Warm dusk sunset glow right at opening frames
-        roughness: 0.24,
-        metalness: 0.42,
+        emissiveIntensity: 0.4, // Balanced sunset reflection vs warm interior offices
+        roughness: 0.16,
+        metalness: 0.52,
       })
     );
   });
@@ -499,7 +640,9 @@ export function createRiverCitySharedResources(tracker: ElementResourceTracker):
     new THREE.MeshStandardMaterial({
       color: '#ffffff',
       map: masonryTex,
-      roughness: 0.78,
+      bumpMap: masonryBumpTex,
+      bumpScale: 0.04,
+      roughness: 0.8,
       metalness: 0.04,
     })
   );
@@ -508,6 +651,8 @@ export function createRiverCitySharedResources(tracker: ElementResourceTracker):
     new THREE.MeshStandardMaterial({
       color: '#ffffff',
       map: roofTileTex,
+      bumpMap: masonryBumpTex,
+      bumpScale: 0.05,
       roughness: 0.82,
       metalness: 0.06,
     })
@@ -517,27 +662,36 @@ export function createRiverCitySharedResources(tracker: ElementResourceTracker):
     new THREE.MeshStandardMaterial({
       color: '#d4cfc7',
       map: pavingTex,
+      bumpMap: masonryBumpTex,
+      bumpScale: 0.03,
       roughness: 0.86,
       metalness: 0.05,
     })
   );
 
   const trimMat = tracker.trackMat(
-    new THREE.MeshStandardMaterial({ color: '#5c6673', roughness: 0.36, metalness: 0.56 })
+    new THREE.MeshStandardMaterial({ color: '#5c6673', roughness: 0.36, metalness: 0.52 })
   );
   const darkSteelMat = tracker.trackMat(
-    new THREE.MeshStandardMaterial({ color: '#27313d', roughness: 0.32, metalness: 0.68 })
+    new THREE.MeshStandardMaterial({ color: '#27313d', roughness: 0.32, metalness: 0.62 })
   );
   const podiumMat = tracker.trackMat(
-    new THREE.MeshStandardMaterial({ color: '#8f98a3', map: pavingTex, roughness: 0.82, metalness: 0.1 })
+    new THREE.MeshStandardMaterial({
+      color: '#939ca6',
+      map: pavingTex,
+      bumpMap: masonryBumpTex,
+      bumpScale: 0.035,
+      roughness: 0.8,
+      metalness: 0.1,
+    })
   );
   const glassMat = tracker.trackMat(
     new THREE.MeshStandardMaterial({
       color: '#5a7f9e',
       roughness: 0.14,
-      metalness: 0.66,
+      metalness: 0.58,
       emissive: '#3d5170',
-      emissiveIntensity: 0.28,
+      emissiveIntensity: 0.3,
     })
   );
 
@@ -555,7 +709,7 @@ export function createRiverCitySharedResources(tracker: ElementResourceTracker):
     new THREE.MeshStandardMaterial({
       color: '#fff4d4',
       emissive: '#ffbc54',
-      emissiveIntensity: 1.45,
+      emissiveIntensity: 1.5,
       roughness: 0.2,
     })
   );
@@ -564,10 +718,10 @@ export function createRiverCitySharedResources(tracker: ElementResourceTracker):
     new THREE.MeshStandardMaterial({ color: '#14171c', roughness: 0.88 })
   );
   const rimMat = tracker.trackMat(
-    new THREE.MeshStandardMaterial({ color: '#cbd5e1', roughness: 0.24, metalness: 0.84 })
+    new THREE.MeshStandardMaterial({ color: '#cbd5e1', roughness: 0.24, metalness: 0.78 })
   );
   const carGlassMat = tracker.trackMat(
-    new THREE.MeshStandardMaterial({ color: '#182436', roughness: 0.12, metalness: 0.72 })
+    new THREE.MeshStandardMaterial({ color: '#182436', roughness: 0.12, metalness: 0.65 })
   );
   const headlightMat = tracker.trackMat(
     new THREE.MeshStandardMaterial({
@@ -587,7 +741,7 @@ export function createRiverCitySharedResources(tracker: ElementResourceTracker):
   const carPalette = ['#f8fafc', '#1e293b', '#991b1b', '#1d4ed8', '#64748b', '#b45309', '#0f766e'];
   const carPaintMats = carPalette.map((hex) =>
     tracker.trackMat(
-      new THREE.MeshStandardMaterial({ color: hex, roughness: 0.22, metalness: 0.62 })
+      new THREE.MeshStandardMaterial({ color: hex, roughness: 0.22, metalness: 0.56 })
     )
   );
 
@@ -613,8 +767,13 @@ export function createRiverCitySharedResources(tracker: ElementResourceTracker):
 
   return {
     masonryTex,
+    masonryBumpTex,
     roofTileTex,
     pavingTex,
+    wallWashTex,
+    interiorGlowTex,
+    wallWashMat,
+    windowGlassOverlayMat,
     windowMats,
     wallBaseMat,
     roofBaseMat,
@@ -708,176 +867,200 @@ function buildPrototypeParts(
   if (category === 'skyscraper') {
     const arch = archetype % 8;
     if (arch === 0) {
-      // 0: Stepped Art-Deco Limestone & Bronze Setback Supertall + Spire
-      addProtoBox(g, 14.8, 4.6, 14.8, 0, 2.3, 0, shared.podiumMat);
-      addProtoBox(g, 12.0, 23.0, 12.0, 0, 16.1, 0, winMat, true);
-      addProtoBox(g, 12.6, 1.2, 12.6, 0, 28.0, 0, shared.wallBaseMat);
-      addProtoBox(g, 9.0, 15.0, 9.0, 0, 36.1, 0, winMat, true);
-      addProtoBox(g, 9.5, 0.9, 9.5, 0, 44.0, 0, shared.wallBaseMat);
-      addProtoBox(g, 5.8, 8.2, 5.8, 0, 48.5, 0, shared.wallBaseMat);
+      // 0: Stepped Art-Deco Limestone & Bronze Setback Supertall + Colonnade + Spire
+      addProtoBox(g, 15.2, 0.45, 15.2, 0, 0.22, 0, shared.plinthBaseMat);
+      addProtoBox(g, 14.6, 4.4, 14.6, 0, 2.5, 0, shared.podiumMat);
+      addProtoBox(g, 15.1, 0.36, 15.1, 0, 4.8, 0, shared.trimMat);
+      addProtoBox(g, 12.0, 23.0, 12.0, 0, 16.4, 0, winMat, true);
+      addProtoBox(g, 12.6, 1.2, 12.6, 0, 28.3, 0, shared.wallBaseMat);
+      addProtoBox(g, 9.0, 15.0, 9.0, 0, 36.4, 0, winMat, true);
+      addProtoBox(g, 9.5, 0.9, 9.5, 0, 44.3, 0, shared.wallBaseMat);
+      addProtoBox(g, 5.8, 8.2, 5.8, 0, 48.8, 0, shared.wallBaseMat);
+      addProtoBox(g, 2.2, 1.4, 2.2, 0, 53.6, 0, shared.lampGlowMat);
       const spire = new THREE.Mesh(new THREE.ConeGeometry(0.95, 8.5, 8), shared.darkSteelMat);
-      spire.position.set(0, 56.8, 0);
+      spire.position.set(0, 57.6, 0);
       g.add(spire);
     } else if (arch === 1) {
-      // 1: Tapered Curtain-Wall Atrium Skyscraper + Twin Stone Fins
-      addProtoBox(g, 14.4, 4.2, 12.4, 0, 2.1, 0, shared.darkSteelMat);
-      addProtoBox(g, 11.4, 30.0, 9.8, 0, 19.2, 0, shared.glassMat);
-      addProtoBox(g, 12.2, 31.2, 1.3, 0, 19.8, 4.7, shared.wallBaseMat);
-      addProtoBox(g, 12.2, 31.2, 1.3, 0, 19.8, -4.7, shared.wallBaseMat);
-      addProtoBox(g, 8.4, 9.6, 7.2, 0, 39.0, 0, winMat, true);
-      addProtoBox(g, 0.9, 5.5, 7.8, -4.3, 44.5, 0, shared.wallBaseMat);
-      addProtoBox(g, 0.9, 5.5, 7.8, 4.3, 44.5, 0, shared.wallBaseMat);
+      // 1: Tapered Curtain-Wall Atrium Skyscraper + Architectural Stone Piers + Glass Crown Lantern
+      addProtoBox(g, 15.2, 0.4, 13.4, 0, 0.2, 0, shared.plinthBaseMat);
+      addProtoBox(g, 14.4, 4.2, 12.4, 0, 2.4, 0, shared.darkSteelMat);
+      addProtoBox(g, 15.0, 0.35, 3.0, 0, 3.9, 6.2, shared.trimMat);
+      addProtoBox(g, 11.4, 30.0, 9.8, 0, 19.5, 0, shared.glassMat);
+      addProtoBox(g, 12.0, 30.4, 1.1, 0, 19.7, 4.7, shared.wallBaseMat);
+      addProtoBox(g, 12.0, 30.4, 1.1, 0, 19.7, -4.7, shared.wallBaseMat);
+      addProtoBox(g, 8.6, 8.8, 7.4, 0, 38.9, 0, winMat, true);
+      addProtoBox(g, 9.2, 0.7, 8.0, 0, 43.6, 0, shared.trimMat);
+      addProtoBox(g, 5.4, 2.8, 5.4, 0, 45.3, 0, shared.glassMat);
+      addProtoBox(g, 5.9, 0.45, 5.9, 0, 46.9, 0, shared.trimMat);
     } else if (arch === 2) {
-      // 2: Octagonal Executive Spire Tower
-      addProtoBox(g, 14.8, 4.4, 14.8, 0, 2.2, 0, shared.wallBaseMat);
+      // 2: Octagonal Executive Spire Tower + Lobby Canopy
+      addProtoBox(g, 15.2, 0.4, 15.2, 0, 0.2, 0, shared.plinthBaseMat);
+      addProtoBox(g, 14.8, 4.4, 14.8, 0, 2.5, 0, shared.wallBaseMat);
       const cylGeo = new THREE.CylinderGeometry(5.5, 6.9, 36, 8);
       scaleBoxUVs(cylGeo, 5, 3);
       const cyl = new THREE.Mesh(cylGeo, winMat);
-      cyl.position.set(0, 22.4, 0);
+      cyl.position.set(0, 22.7, 0);
       g.add(cyl);
       const crown = new THREE.Mesh(new THREE.CylinderGeometry(2.0, 5.4, 8.5, 8), shared.glassMat);
-      crown.position.set(0, 44.6, 0);
+      crown.position.set(0, 44.9, 0);
       g.add(crown);
       const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.42, 7.0, 6), shared.darkSteelMat);
-      mast.position.set(0, 52.0, 0);
+      mast.position.set(0, 52.3, 0);
       g.add(mast);
     } else if (arch === 3) {
-      // 3: Cantilevered Residential Sky-Balcony High-Rise
-      addProtoBox(g, 15.0, 4.4, 11.6, 0, 2.2, 0, shared.podiumMat);
-      addProtoBox(g, 12.2, 33.0, 9.4, 0, 20.9, 0, winMat, true);
-      for (let fy = 9.5; fy <= 36; fy += 5.3) {
-        addProtoBox(g, 13.6, 0.58, 10.8, 0, fy, 0, shared.wallBaseMat);
+      // 3: Cantilevered Residential Sky-Balcony High-Rise + Crown Penthouse
+      addProtoBox(g, 15.4, 0.4, 12.4, 0, 0.2, 0, shared.plinthBaseMat);
+      addProtoBox(g, 15.0, 4.4, 11.6, 0, 2.5, 0, shared.podiumMat);
+      addProtoBox(g, 12.2, 33.0, 9.4, 0, 21.2, 0, winMat, true);
+      for (let fy = 9.8; fy <= 36.5; fy += 5.3) {
+        addProtoBox(g, 13.7, 0.58, 10.9, 0, fy, 0, shared.wallBaseMat);
       }
-      addProtoBox(g, 10.4, 2.4, 7.8, 0, 38.6, 0, shared.wallBaseMat);
-      addProtoBox(g, 6.8, 2.8, 5.2, 0, 41.2, 0, shared.glassMat);
+      addProtoBox(g, 10.4, 2.4, 7.8, 0, 38.9, 0, shared.wallBaseMat);
+      addProtoBox(g, 6.8, 2.8, 5.2, 0, 41.5, 0, shared.glassMat);
+      addProtoBox(g, 7.4, 0.5, 5.8, 0, 43.1, 0, shared.trimMat);
     } else if (arch === 4) {
       // 4: Twin-Slab Skybridge Corporate Complex
-      addProtoBox(g, 15.6, 4.2, 12.8, 0, 2.1, 0, shared.wallBaseMat);
-      addProtoBox(g, 5.4, 36.0, 9.6, -4.2, 22.2, 0, winMat, true);
-      addProtoBox(g, 5.4, 30.0, 9.6, 4.2, 19.2, 0, shared.glassMat);
-      addProtoBox(g, 4.2, 4.6, 6.8, 0, 25.0, 0, shared.trimMat);
-      addProtoBox(g, 4.8, 3.8, 7.6, -4.2, 42.1, 0, shared.wallBaseMat);
+      addProtoBox(g, 16.0, 0.4, 13.6, 0, 0.2, 0, shared.plinthBaseMat);
+      addProtoBox(g, 15.6, 4.2, 12.8, 0, 2.4, 0, shared.wallBaseMat);
+      addProtoBox(g, 5.4, 36.0, 9.6, -4.2, 22.5, 0, winMat, true);
+      addProtoBox(g, 5.4, 30.0, 9.6, 4.2, 19.5, 0, shared.glassMat);
+      addProtoBox(g, 4.2, 4.6, 6.8, 0, 25.3, 0, shared.trimMat);
+      addProtoBox(g, 4.8, 3.8, 7.6, -4.2, 42.4, 0, shared.wallBaseMat);
+      addProtoBox(g, 4.8, 1.8, 6.8, 4.2, 35.4, 0, shared.trimMat);
     } else if (arch === 5) {
       // 5: Chamfered Hexagonal Crystal Beacon Tower
-      addProtoBox(g, 13.8, 5.0, 13.8, 0, 2.5, 0, shared.wallBaseMat);
+      addProtoBox(g, 14.4, 0.4, 14.4, 0, 0.2, 0, shared.plinthBaseMat);
+      addProtoBox(g, 13.8, 5.0, 13.8, 0, 2.8, 0, shared.wallBaseMat);
       const body = new THREE.Mesh(new THREE.CylinderGeometry(6.3, 7.1, 27, 6), shared.glassMat);
-      body.position.set(0, 18.5, 0);
+      body.position.set(0, 18.8, 0);
       g.add(body);
       const upperGeo = new THREE.CylinderGeometry(4.5, 5.9, 13.5, 6);
       scaleBoxUVs(upperGeo, 4, 2);
       const upper = new THREE.Mesh(upperGeo, winMat);
-      upper.position.set(0, 38.7, 0);
+      upper.position.set(0, 39.0, 0);
       g.add(upper);
       const cap = new THREE.Mesh(new THREE.ConeGeometry(4.4, 6.2, 6), shared.trimMat);
-      cap.position.set(0, 48.5, 0);
+      cap.position.set(0, 48.8, 0);
       g.add(cap);
     } else if (arch === 6) {
-      // 6: Neoclassical Pilaster Financial Tower + Helipad Crown
-      addProtoBox(g, 14.6, 4.8, 14.6, 0, 2.4, 0, shared.wallBaseMat);
-      addProtoBox(g, 11.8, 32.0, 11.8, 0, 20.8, 0, winMat, true);
+      // 6: Neoclassical Pilaster Financial Tower + Crown
+      addProtoBox(g, 15.2, 0.4, 15.2, 0, 0.2, 0, shared.plinthBaseMat);
+      addProtoBox(g, 14.6, 4.8, 14.6, 0, 2.7, 0, shared.wallBaseMat);
+      addProtoBox(g, 11.8, 32.0, 11.8, 0, 21.1, 0, winMat, true);
       for (const sx of [-5.8, 5.8]) {
         for (const sz of [-5.8, 5.8]) {
-          addProtoBox(g, 1.3, 35.0, 1.3, sx, 20.0, sz, shared.wallBaseMat);
+          addProtoBox(g, 1.3, 35.0, 1.3, sx, 20.3, sz, shared.wallBaseMat);
         }
       }
-      addProtoBox(g, 12.8, 1.8, 12.8, 0, 37.8, 0, shared.wallBaseMat);
-      addProtoBox(g, 8.8, 3.8, 8.8, 0, 40.6, 0, shared.glassMat);
+      addProtoBox(g, 12.8, 1.8, 12.8, 0, 38.1, 0, shared.wallBaseMat);
+      addProtoBox(g, 8.8, 3.8, 8.8, 0, 40.9, 0, shared.glassMat);
+      addProtoBox(g, 9.4, 0.55, 9.4, 0, 43.0, 0, shared.trimMat);
     } else {
       // 7: Terraced Biophilic Supertall with Sky-Garden Greenery
-      addProtoBox(g, 14.8, 4.4, 13.6, 0, 2.2, 0, shared.podiumMat);
-      addProtoBox(g, 12.4, 18.0, 11.4, -0.5, 13.4, 0, winMat, true);
-      addProtoBox(g, 12.8, 0.8, 11.8, -0.5, 22.8, 0, shared.wallBaseMat);
-      addProtoBox(g, 4.2, 0.9, 10.6, 3.8, 23.6, 0, shared.foliageMat);
-      addProtoBox(g, 9.0, 17.5, 8.8, -1.6, 31.8, 0, shared.glassMat);
-      addProtoBox(g, 9.4, 0.8, 9.2, -1.6, 41.0, 0, shared.wallBaseMat);
-      addProtoBox(g, 5.8, 8.5, 6.2, -1.6, 45.6, 0, winMat, true);
+      addProtoBox(g, 15.4, 0.4, 14.4, 0, 0.2, 0, shared.plinthBaseMat);
+      addProtoBox(g, 14.8, 4.4, 13.6, 0, 2.5, 0, shared.podiumMat);
+      addProtoBox(g, 12.4, 18.0, 11.4, -0.5, 13.7, 0, winMat, true);
+      addProtoBox(g, 12.8, 0.8, 11.8, -0.5, 23.1, 0, shared.wallBaseMat);
+      addProtoBox(g, 4.2, 0.9, 10.6, 3.8, 23.9, 0, shared.foliageMat);
+      addProtoBox(g, 9.0, 17.5, 8.8, -1.6, 32.1, 0, shared.glassMat);
+      addProtoBox(g, 9.4, 0.8, 9.2, -1.6, 41.3, 0, shared.wallBaseMat);
+      addProtoBox(g, 3.2, 0.7, 7.6, 2.2, 42.0, 0, shared.foliageMat);
+      addProtoBox(g, 5.8, 8.5, 6.2, -1.6, 45.9, 0, winMat, true);
     }
   } else if (category === 'midrise') {
     const arch = archetype % 6;
     if (arch === 0) {
-      addProtoBox(g, 12.8, 3.6, 10.4, 0, 1.8, 0, shared.podiumMat);
-      addProtoBox(g, 11.4, 11.4, 9.2, 0, 9.3, 0, winMat, true);
-      addProtoBox(g, 12.2, 0.9, 9.9, 0, 15.4, 0, shared.wallBaseMat);
-      addProtoBox(g, 12.4, 0.65, 10.1, 0, 16.2, 0, shared.roofBaseMat);
+      addProtoBox(g, 13.4, 0.35, 11.0, 0, 0.17, 0, shared.plinthBaseMat);
+      addProtoBox(g, 12.8, 3.6, 10.4, 0, 2.1, 0, shared.podiumMat);
+      addProtoBox(g, 11.4, 11.4, 9.2, 0, 9.6, 0, winMat, true);
+      addProtoBox(g, 12.2, 0.9, 9.9, 0, 15.7, 0, shared.wallBaseMat);
+      addProtoBox(g, 12.4, 0.65, 10.1, 0, 16.5, 0, shared.roofBaseMat);
+      addProtoBox(g, 3.6, 1.4, 3.4, 1.8, 17.5, -0.8, shared.trimMat);
     } else if (arch === 1) {
-      addProtoBox(g, 12.8, 0.3, 12.4, 0, 0.15, 0, shared.plinthBaseMat);
-      addProtoBox(g, 12.2, 13.5, 5.2, 0, 6.9, -2.6, shared.wallBaseMat);
-      addProtoBox(g, 5.2, 11.5, 11.6, -3.5, 5.9, 0.5, winMat, true);
+      addProtoBox(g, 13.0, 0.35, 12.6, 0, 0.17, 0, shared.plinthBaseMat);
+      addProtoBox(g, 12.2, 13.5, 5.2, 0, 7.0, -2.6, shared.wallBaseMat);
+      addProtoBox(g, 5.2, 11.5, 11.6, -3.5, 6.0, 0.5, winMat, true);
       const roof = new THREE.Mesh(createGableRoofGeometry(5.8, 1.8, 12.6), shared.roofBaseMat);
       roof.rotation.y = Math.PI / 2;
-      roof.position.set(0, 13.65, -2.6);
+      roof.position.set(0, 13.75, -2.6);
       g.add(roof);
     } else if (arch === 2) {
-      addProtoBox(g, 12.8, 6.4, 11.2, 0, 3.2, 0, shared.wallBaseMat);
-      addProtoBox(g, 10.0, 6.4, 8.8, 0, 9.6, -0.6, winMat, true);
-      addProtoBox(g, 7.2, 5.0, 6.2, 0, 15.3, -1.2, shared.glassMat);
-      addProtoBox(g, 7.6, 0.6, 6.6, 0, 18.1, -1.2, shared.trimMat);
+      addProtoBox(g, 13.2, 0.35, 11.6, 0, 0.17, 0, shared.plinthBaseMat);
+      addProtoBox(g, 12.8, 6.4, 11.2, 0, 3.5, 0, shared.wallBaseMat);
+      addProtoBox(g, 10.0, 6.4, 8.8, 0, 9.9, -0.6, winMat, true);
+      addProtoBox(g, 7.2, 5.0, 6.2, 0, 15.6, -1.2, shared.glassMat);
+      addProtoBox(g, 7.8, 0.6, 6.8, 0, 18.4, -1.2, shared.trimMat);
     } else if (arch === 3) {
-      addProtoBox(g, 12.0, 12.8, 9.6, 0, 6.4, 0, shared.glassMat);
-      addProtoBox(g, 12.5, 1.2, 10.1, 0, 0.6, 0, shared.darkSteelMat);
-      addProtoBox(g, 12.5, 0.9, 10.1, 0, 13.2, 0, shared.wallBaseMat);
-      addProtoBox(g, 5.0, 2.4, 4.6, 0, 14.8, 0, shared.trimMat);
+      addProtoBox(g, 12.8, 0.35, 10.4, 0, 0.17, 0, shared.plinthBaseMat);
+      addProtoBox(g, 12.0, 12.8, 9.6, 0, 6.7, 0, shared.glassMat);
+      addProtoBox(g, 12.5, 1.2, 10.1, 0, 0.9, 0, shared.darkSteelMat);
+      addProtoBox(g, 12.5, 0.9, 10.1, 0, 13.5, 0, shared.wallBaseMat);
+      addProtoBox(g, 5.0, 2.4, 4.6, 0, 15.1, 0, shared.trimMat);
     } else if (arch === 4) {
-      addProtoBox(g, 10.8, 16.5, 10.8, 0, 8.25, 0, winMat, true);
-      addProtoBox(g, 11.5, 1.3, 11.5, 0, 17.1, 0, shared.wallBaseMat);
-      addProtoBox(g, 11.6, 0.9, 11.6, 0, 0.45, 0, shared.podiumMat);
+      addProtoBox(g, 12.0, 0.35, 12.0, 0, 0.17, 0, shared.plinthBaseMat);
+      addProtoBox(g, 11.6, 0.9, 11.6, 0, 0.75, 0, shared.podiumMat);
+      addProtoBox(g, 10.8, 16.5, 10.8, 0, 8.6, 0, winMat, true);
+      addProtoBox(g, 11.6, 1.3, 11.6, 0, 17.5, 0, shared.wallBaseMat);
+      addProtoBox(g, 3.8, 1.5, 3.8, -1.5, 18.9, 1.0, shared.trimMat);
     } else {
-      addProtoBox(g, 12.4, 0.4, 10.8, 0, 0.2, 0, shared.plinthBaseMat);
+      addProtoBox(g, 12.6, 0.4, 11.0, 0, 0.2, 0, shared.plinthBaseMat);
       addProtoBox(g, 11.4, 11.2, 9.4, 0, 6.0, 0, winMat, true);
       for (let px = -5.0; px <= 5.0; px += 2.5) {
         addProtoBox(g, 0.65, 11.4, 0.7, px, 6.1, 4.9, shared.wallBaseMat);
       }
-      addProtoBox(g, 12.6, 0.85, 10.6, 0, 12.0, 0, shared.roofBaseMat);
+      addProtoBox(g, 12.8, 0.85, 10.8, 0, 12.0, 0, shared.roofBaseMat);
     }
   } else {
     // 6 Varied Residential House & Villa Archetypes sitting on paved courtyard plinths
     const arch = archetype % 6;
     if (arch === 0) {
-      // 0: Mediterranean Courtyard Villa with Hipped Terracotta Roof + Chimney + Shrubs
-      addProtoBox(g, 11.2, 0.28, 9.6, 0, 0.14, 0, shared.plinthBaseMat);
+      // 0: Mediterranean Courtyard Villa with Hipped Terracotta Roof + Chimney + Perimeter Trim
+      addProtoBox(g, 11.4, 0.28, 9.8, 0, 0.14, 0, shared.plinthBaseMat);
       addProtoBox(g, 9.0, 3.9, 7.6, 0, 2.2, -0.2, shared.wallBaseMat);
-      const roof = new THREE.Mesh(new THREE.ConeGeometry(6.8, 2.7, 4), shared.roofBaseMat);
+      addProtoBox(g, 9.5, 0.24, 8.1, 0, 4.2, -0.2, shared.trimMat);
+      const roof = new THREE.Mesh(new THREE.ConeGeometry(7.0, 2.7, 4), shared.roofBaseMat);
       roof.rotation.y = Math.PI / 4;
-      roof.position.set(0, 5.45, -0.2);
+      roof.position.set(0, 5.55, -0.2);
       g.add(roof);
-      addProtoBox(g, 0.85, 1.6, 0.85, 2.4, 5.2, -1.6, shared.wallBaseMat);
+      addProtoBox(g, 0.85, 1.6, 0.85, 2.4, 5.3, -1.6, shared.wallBaseMat);
       addProtoBox(g, 1.6, 2.2, 0.24, 0, 1.35, 3.65, shared.darkSteelMat);
       addProtoBox(g, 2.2, 1.45, 0.2, -2.5, 2.1, 3.65, winMat);
       addProtoBox(g, 2.2, 1.45, 0.2, 2.5, 2.1, 3.65, winMat);
     } else if (arch === 1) {
       // 1: Modern Two-Tier Villa with Cantilevered Canopy
-      addProtoBox(g, 11.2, 0.28, 9.8, 0, 0.14, 0, shared.plinthBaseMat);
+      addProtoBox(g, 11.4, 0.28, 10.0, 0, 0.14, 0, shared.plinthBaseMat);
       addProtoBox(g, 8.6, 4.2, 7.8, -0.7, 2.35, 0, shared.wallBaseMat);
       addProtoBox(g, 4.8, 3.1, 5.6, 2.2, 5.9, -0.8, shared.wallBaseMat);
-      addProtoBox(g, 9.2, 0.45, 8.4, -0.7, 4.65, 0, shared.trimMat);
-      addProtoBox(g, 5.4, 0.42, 6.2, 2.2, 7.65, -0.8, shared.roofBaseMat);
+      addProtoBox(g, 9.4, 0.45, 8.6, -0.7, 4.65, 0, shared.trimMat);
+      addProtoBox(g, 5.6, 0.42, 6.4, 2.2, 7.65, -0.8, shared.roofBaseMat);
       addProtoBox(g, 3.2, 2.2, 0.22, -0.8, 2.1, 3.95, winMat);
       addProtoBox(g, 2.6, 1.6, 0.22, 2.2, 5.8, 2.05, shared.glassMat);
     } else if (arch === 2) {
-      // 2: Two-Story Urban Family Townhome + Gabled Roof
-      addProtoBox(g, 10.8, 0.28, 9.2, 0, 0.14, 0, shared.plinthBaseMat);
+      // 2: Two-Story Urban Family Townhome + Overhanging Gabled Roof
+      addProtoBox(g, 11.0, 0.28, 9.4, 0, 0.14, 0, shared.plinthBaseMat);
       addProtoBox(g, 9.2, 6.5, 7.2, 0, 3.5, 0, shared.wallBaseMat);
-      const roof = new THREE.Mesh(createGableRoofGeometry(7.9, 2.3, 9.8), shared.roofBaseMat);
+      addProtoBox(g, 9.8, 0.26, 7.8, 0, 6.75, 0, shared.trimMat);
+      const roof = new THREE.Mesh(createGableRoofGeometry(8.1, 2.4, 10.1), shared.roofBaseMat);
       roof.rotation.y = Math.PI / 2;
-      roof.position.set(0, 6.75, 0);
+      roof.position.set(0, 6.85, 0);
       g.add(roof);
       addProtoBox(g, 3.2, 2.0, 0.2, -2.0, 2.2, 3.66, winMat);
       addProtoBox(g, 3.2, 2.0, 0.2, 2.0, 4.8, 3.66, winMat);
       addProtoBox(g, 1.5, 2.2, 0.24, 1.9, 1.35, 3.66, shared.darkSteelMat);
     } else if (arch === 3) {
       // 3: L-Wing Garden Villa with Pergola Patio
-      addProtoBox(g, 11.0, 0.28, 9.4, 0, 0.14, 0, shared.plinthBaseMat);
+      addProtoBox(g, 11.2, 0.28, 9.6, 0, 0.14, 0, shared.plinthBaseMat);
       addProtoBox(g, 9.0, 3.8, 4.6, 0, 2.15, -1.8, shared.wallBaseMat);
       addProtoBox(g, 4.4, 3.6, 4.4, -2.3, 2.05, 2.3, shared.wallBaseMat);
-      addProtoBox(g, 9.5, 0.45, 5.1, 0, 4.25, -1.8, shared.roofBaseMat);
-      addProtoBox(g, 4.9, 0.45, 4.9, -2.3, 4.05, 2.3, shared.roofBaseMat);
+      addProtoBox(g, 9.6, 0.45, 5.2, 0, 4.25, -1.8, shared.roofBaseMat);
+      addProtoBox(g, 5.0, 0.45, 5.0, -2.3, 4.05, 2.3, shared.roofBaseMat);
       addProtoBox(g, 3.6, 1.7, 0.2, 2.0, 2.1, 0.55, shared.glassMat);
       addProtoBox(g, 2.2, 1.7, 0.2, -2.3, 2.1, 4.55, winMat);
     } else if (arch === 4) {
       // 4: Twin-Gable Sunlit Residence + Veranda Pillars
-      addProtoBox(g, 10.6, 0.28, 9.4, 0, 0.14, 0, shared.plinthBaseMat);
+      addProtoBox(g, 10.8, 0.28, 9.6, 0, 0.14, 0, shared.plinthBaseMat);
       addProtoBox(g, 9.2, 3.9, 7.2, 0, 2.2, -0.4, shared.wallBaseMat);
-      const roof = new THREE.Mesh(createGableRoofGeometry(9.9, 2.4, 7.8), shared.roofBaseMat);
+      const roof = new THREE.Mesh(createGableRoofGeometry(10.1, 2.5, 8.0), shared.roofBaseMat);
       roof.position.set(0, 4.15, -0.4);
       g.add(roof);
       addProtoBox(g, 0.35, 3.5, 0.35, -3.9, 1.95, 3.7, shared.trimMat);
@@ -886,11 +1069,11 @@ function buildPrototypeParts(
       addProtoBox(g, 2.6, 1.6, 0.2, -2.3, 2.0, 3.25, winMat);
       addProtoBox(g, 2.6, 1.6, 0.2, 2.3, 2.0, 3.25, winMat);
     } else {
-      // 5: Compact Stepped Duplex Townhouse (Great for tight block wedges)
-      addProtoBox(g, 9.2, 0.26, 8.2, 0, 0.13, 0, shared.plinthBaseMat);
+      // 5: Compact Stepped Duplex Townhouse
+      addProtoBox(g, 9.4, 0.26, 8.4, 0, 0.13, 0, shared.plinthBaseMat);
       addProtoBox(g, 7.6, 3.8, 6.4, 0, 2.15, 0, shared.wallBaseMat);
       addProtoBox(g, 5.0, 2.9, 4.8, -0.8, 5.45, -0.4, shared.wallBaseMat);
-      addProtoBox(g, 5.6, 0.45, 5.4, -0.8, 7.1, -0.4, shared.roofBaseMat);
+      addProtoBox(g, 5.7, 0.45, 5.5, -0.8, 7.1, -0.4, shared.roofBaseMat);
       addProtoBox(g, 2.8, 1.8, 0.2, 1.0, 2.1, 3.25, winMat);
       addProtoBox(g, 2.4, 1.5, 0.2, -0.8, 5.3, 2.05, winMat);
     }
@@ -1223,7 +1406,7 @@ export function buildInstancedCityBatches(
       }
 
       group.visible = true;
-      const isSteadyFull = timeSeconds <= 11.04 && cityPresence >= 0.999;
+      const isSteadyFull = timeSeconds <= 21.75 && cityPresence >= 0.999;
       if (isSteadyFull && steadyFullUploaded) {
         return; // Zero-cost steady state across Act I-II!
       }
@@ -1519,6 +1702,7 @@ export interface HeroHouseRig {
   windowGlowMat: THREE.MeshStandardMaterial;
   porchLanternMat: THREE.MeshStandardMaterial;
   porchLight: THREE.PointLight;
+  courtyardLight: THREE.PointLight;
   highlightRing: THREE.Mesh;
   badgeGroup: THREE.Group;
   badgeMat: THREE.MeshBasicMaterial;
@@ -1548,47 +1732,72 @@ export function buildHeroHouseRig(
     new THREE.MeshStandardMaterial({
       color: spec.wallHex,
       map: shared.masonryTex,
+      bumpMap: shared.masonryBumpTex,
+      bumpScale: 0.045,
       roughness: 0.78,
       metalness: 0.04,
     })
   );
   const corniceMat = tracker.trackMat(
-    new THREE.MeshStandardMaterial({ color: '#d4c3ad', roughness: 0.72 })
+    new THREE.MeshStandardMaterial({ color: '#ddd0bd', roughness: 0.7, metalness: 0.05 })
   );
   const stoneMat = tracker.trackMat(
-    new THREE.MeshStandardMaterial({ color: '#6b6d72', map: shared.masonryTex, roughness: 0.88 })
+    new THREE.MeshStandardMaterial({
+      color: '#737478',
+      map: shared.masonryTex,
+      bumpMap: shared.masonryBumpTex,
+      bumpScale: 0.075,
+      roughness: 0.88,
+    })
   );
   const concreteMat = tracker.trackMat(
-    new THREE.MeshStandardMaterial({ color: '#c4c0ba', map: shared.pavingTex, roughness: 0.86 })
+    new THREE.MeshStandardMaterial({
+      color: '#c7c1b9',
+      map: shared.pavingTex,
+      bumpMap: shared.masonryBumpTex,
+      bumpScale: 0.03,
+      roughness: 0.84,
+    })
   );
   const grassMat = tracker.trackMat(
-    new THREE.MeshStandardMaterial({ color: '#4d7c24', roughness: 0.94 })
+    new THREE.MeshStandardMaterial({ color: '#456f24', roughness: 0.94 })
   );
   const shrubMat = tracker.trackMat(
-    new THREE.MeshStandardMaterial({ color: '#3f6e26', roughness: 0.88 })
+    new THREE.MeshStandardMaterial({ color: '#396324', roughness: 0.88 })
+  );
+  const cypressMat = tracker.trackMat(
+    new THREE.MeshStandardMaterial({ color: '#2f5623', roughness: 0.86 })
   );
   const roofMat = tracker.trackMat(
-    new THREE.MeshStandardMaterial({ color: spec.roofHex, map: shared.roofTileTex, roughness: 0.84 })
+    new THREE.MeshStandardMaterial({
+      color: spec.roofHex,
+      map: shared.roofTileTex,
+      bumpMap: shared.masonryBumpTex,
+      bumpScale: 0.05,
+      roughness: 0.82,
+    })
   );
   const frameDarkMat = tracker.trackMat(
-    new THREE.MeshStandardMaterial({ color: '#262932', roughness: 0.46, metalness: 0.25 })
+    new THREE.MeshStandardMaterial({ color: '#232730', roughness: 0.38, metalness: 0.42 })
   );
   const doorWoodMat = tracker.trackMat(
-    new THREE.MeshStandardMaterial({ color: '#5c341b', roughness: 0.56 })
+    new THREE.MeshStandardMaterial({ color: '#5c341b', roughness: 0.54 })
   );
   const timberMat = tracker.trackMat(
-    new THREE.MeshStandardMaterial({ color: '#7a4928', roughness: 0.65 })
+    new THREE.MeshStandardMaterial({ color: '#7a4928', roughness: 0.62 })
   );
   const brassMat = tracker.trackMat(
-    new THREE.MeshStandardMaterial({ color: '#d97706', roughness: 0.24, metalness: 0.84 })
+    new THREE.MeshStandardMaterial({ color: '#d97706', roughness: 0.24, metalness: 0.78 })
   );
   const windowGlowMat = tracker.trackMat(
     new THREE.MeshStandardMaterial({
-      color: '#3b4e63',
+      color: '#ffffff',
+      map: shared.interiorGlowTex,
       emissive: '#ffbf5e',
-      emissiveIntensity: 0.22,
-      roughness: 0.16,
-      metalness: 0.4,
+      emissiveMap: shared.interiorGlowTex,
+      emissiveIntensity: 0.28,
+      roughness: 0.24,
+      metalness: 0.1,
     })
   );
   const porchLanternMat = tracker.trackMat(
@@ -1618,91 +1827,145 @@ export function buildHeroHouseRig(
     return m;
   };
 
-  // Lot & stone-paved courtyard plinth
-  box(15.4, 0.28, 11.8, concreteMat, 0, 0.14, 0.7);
-  box(2.35, 0.07, 9.8, grassMat, -6.2, 0.29, 0.2);
-  box(2.35, 0.07, 9.8, grassMat, 6.2, 0.29, 0.2);
+  const addWallWash = (x: number, y: number, z: number, ry = 0, w = 1.2, h = 2.1) => {
+    const plane = new THREE.Mesh(
+      tracker.trackGeo(new THREE.PlaneGeometry(w, h)),
+      shared.wallWashMat
+    );
+    plane.position.set(x, y, z);
+    plane.rotation.y = ry;
+    houseGroup.add(plane);
+  };
 
-  // Ornamental sculpted garden shrubs flanking front lawn (clear of door sightline)
-  const shrubGeo = tracker.trackGeo(new THREE.IcosahedronGeometry(0.62, 1));
+  // Lot, flagstone courtyard plinth & front stepped path
+  box(16.0, 0.28, 12.6, concreteMat, 0, 0.14, 0.8);
+  box(2.55, 0.07, 10.4, grassMat, -6.4, 0.29, 0.4);
+  box(2.55, 0.07, 10.4, grassMat, 6.4, 0.29, 0.4);
+  box(3.3, 0.05, 3.2, stoneMat, -1.05, 0.305, 6.1);
+
+  // Ornamental shrubs & Mediterranean cypress trees flanking the garden (clear of door sightline)
+  const shrubGeo = tracker.trackGeo(new THREE.IcosahedronGeometry(0.58, 1));
   for (const [sx, sz, sScale] of [
-    [-6.1, 3.8, 1.0],
-    [-6.2, 1.4, 0.85],
-    [6.1, 3.8, 1.0],
-    [6.2, 1.4, 0.85],
+    [-6.2, 4.1, 1.0],
+    [-6.3, 1.6, 0.85],
+    [6.2, 4.1, 1.0],
+    [6.3, 1.6, 0.85],
+    [0.95, 4.2, 0.65],
+    [4.6, 4.3, 0.72],
   ] as const) {
     const shrub = new THREE.Mesh(shrubGeo, shrubMat);
-    shrub.position.set(sx, 0.72, sz);
+    shrub.position.set(sx, 0.68, sz);
     shrub.scale.setScalar(sScale);
     shrub.castShadow = true;
     houseGroup.add(shrub);
   }
+  const addCypress = (cx: number, cz: number, hScale = 1) => {
+    const trunk = new THREE.Mesh(
+      tracker.trackGeo(new THREE.CylinderGeometry(0.11, 0.16, 1.2 * hScale, 6)),
+      shared.barkMat
+    );
+    trunk.position.set(cx, 0.3 + 0.6 * hScale, cz);
+    const canopy = new THREE.Mesh(
+      tracker.trackGeo(new THREE.ConeGeometry(0.75 * hScale, 3.4 * hScale, 8)),
+      cypressMat
+    );
+    canopy.position.set(cx, 0.9 * hScale + 1.7 * hScale, cz);
+    canopy.castShadow = true;
+    houseGroup.add(trunk, canopy);
+  };
+  addCypress(-6.5, -2.9, 1.05);
+  addCypress(6.5, -2.6, 0.95);
 
-  // Courtyard low garden wall + pier caps + open front portal
-  box(0.24, 0.84, 9.9, wallMat, -7.5, 0.68, 0.2);
-  box(0.24, 0.84, 9.9, wallMat, 7.5, 0.68, 0.2);
-  box(4.6, 0.84, 0.24, wallMat, -5.2, 0.68, 5.05);
-  box(4.6, 0.84, 0.24, wallMat, 5.2, 0.68, 5.05);
-  box(0.42, 0.96, 0.42, corniceMat, -2.95, 0.74, 5.05);
-  box(0.42, 0.96, 0.42, corniceMat, 2.95, 0.74, 5.05);
+  // Courtyard low perimeter wall + travertine pier caps + open entry portal
+  box(0.24, 0.84, 10.5, wallMat, -7.8, 0.68, 0.4);
+  box(0.24, 0.84, 10.5, wallMat, 7.8, 0.68, 0.4);
+  box(0.32, 0.12, 10.6, corniceMat, -7.8, 1.14, 0.4);
+  box(0.32, 0.12, 10.6, corniceMat, 7.8, 1.14, 0.4);
+  box(4.8, 0.84, 0.24, wallMat, -5.4, 0.68, 5.55);
+  box(4.8, 0.84, 0.24, wallMat, 5.4, 0.68, 5.55);
+  box(4.9, 0.12, 0.32, corniceMat, -5.4, 1.14, 5.55);
+  box(4.9, 0.12, 0.32, corniceMat, 5.4, 1.14, 5.55);
+  box(0.46, 1.04, 0.46, corniceMat, -2.95, 0.78, 5.55);
+  box(0.46, 1.04, 0.46, corniceMat, 2.95, 0.78, 5.55);
 
-  // Main Two-Wing Architectural Residence
-  box(9.8, 0.26, 9.0, concreteMat, 0, 0.39, 0);
-  box(5.8, 3.9, 6.8, wallMat, -2.0, 2.45, -1.1);
-  box(4.0, 3.9, 8.65, wallMat, 2.9, 2.45, -0.18);
-  box(3.25, 3.6, 0.14, stoneMat, 2.9, 2.3, 4.18); // Textured stone accent pier
+  // Main Two-Wing Architectural Residence + Split-Stone Accent Cladding
+  box(10.0, 0.28, 9.2, stoneMat, 0, 0.4, 0);
+  box(5.9, 3.95, 6.9, wallMat, -2.0, 2.48, -1.1);
+  box(4.1, 3.95, 8.75, wallMat, 2.9, 2.48, -0.18);
+  box(3.35, 3.7, 0.18, stoneMat, 2.9, 2.38, 4.22);
+  box(5.95, 0.38, 0.16, stoneMat, -2.0, 0.66, 2.36);
 
   // Entry stoop stairs leading to front door
-  box(3.7, 0.1, 0.4, concreteMat, -1.05, 0.46, 4.65);
-  box(3.7, 0.1, 0.4, concreteMat, -1.05, 0.36, 5.0);
+  box(3.8, 0.11, 0.44, concreteMat, -1.05, 0.46, 4.65);
+  box(3.8, 0.11, 0.44, concreteMat, -1.05, 0.35, 5.05);
 
   // Shaded entry portico canopy, architectural cornice & timber pergola rafters
-  box(6.05, 0.42, 2.6, wallMat, -2.05, 3.62, 3.55);
-  box(6.18, 0.14, 2.7, corniceMat, -2.05, 3.88, 3.55);
-  box(0.38, 2.92, 0.38, wallMat, -4.74, 1.96, 4.62);
-  box(0.38, 2.92, 0.38, wallMat, 0.68, 1.96, 4.62);
-  for (let rx = -4.2; rx <= 0.2; rx += 0.88) {
-    box(0.12, 0.12, 2.8, timberMat, rx, 3.98, 3.55);
+  box(6.15, 0.38, 2.65, wallMat, -2.05, 3.65, 3.55);
+  box(6.28, 0.16, 2.78, corniceMat, -2.05, 3.91, 3.55);
+  box(0.38, 2.95, 0.38, stoneMat, -4.74, 1.98, 4.62);
+  box(0.38, 2.95, 0.38, stoneMat, 0.68, 1.98, 4.62);
+  for (let rx = -4.2; rx <= 0.2; rx += 0.74) {
+    box(0.11, 0.13, 2.84, timberMat, rx, 4.02, 3.55);
   }
 
-  // Roof, tiled parapet crowns & architectural chimney
-  box(9.6, 0.22, 8.8, roofMat, 0, 4.4, -0.2);
-  box(5.95, 0.38, 0.26, corniceMat, -2.0, 4.6, 2.25);
-  box(4.15, 0.5, 8.75, corniceMat, 2.9, 4.65, -0.18);
-  box(0.85, 1.1, 0.85, stoneMat, 3.1, 5.05, -2.4);
+  // Stepped Rooftop, tiled parapet crowns, terrace glass railing & architectural chimney
+  box(9.8, 0.24, 9.0, roofMat, 0, 4.46, -0.2);
+  box(6.05, 0.42, 0.28, corniceMat, -2.0, 4.66, 2.3);
+  box(4.25, 0.52, 8.85, corniceMat, 2.9, 4.72, -0.18);
+  box(5.4, 0.56, 0.08, shared.windowGlassOverlayMat, -2.0, 5.02, 2.28);
+  box(0.88, 1.25, 0.88, stoneMat, 3.1, 5.15, -2.4);
+  box(1.02, 0.14, 1.02, corniceMat, 3.1, 5.82, -2.4);
 
-  // Framed windows across all facades
+  // Layered Architectural Windows (Aluminum Frame + Warm Interior + Tinted Reflective Glass Pane)
   const addWin = (w: number, h: number, x: number, y: number, z: number, ry = 0) => {
     const wg = new THREE.Group();
     wg.position.set(x, y, z);
     wg.rotation.y = ry;
+    box(w + 0.12, h + 0.12, 0.12, corniceMat, 0, 0, -0.02, wg);
     box(w, h, 0.1, frameDarkMat, 0, 0, 0, wg);
-    box(w - 0.16, h - 0.16, 0.12, windowGlowMat, 0, 0, 0.02, wg);
-    box(0.06, h - 0.12, 0.14, frameDarkMat, 0, 0, 0.02, wg);
+    box(w - 0.16, h - 0.16, 0.08, windowGlowMat, 0, 0, 0.02, wg);
+    const glass = new THREE.Mesh(
+      tracker.trackGeo(new THREE.PlaneGeometry(w - 0.16, h - 0.16)),
+      shared.windowGlassOverlayMat
+    );
+    glass.position.set(0, 0, 0.075);
+    wg.add(glass);
+    box(0.06, h - 0.12, 0.14, frameDarkMat, 0, 0, 0.03, wg);
     houseGroup.add(wg);
   };
-  addWin(1.4, 1.5, -3.55, 1.95, 2.32, 0);
-  addWin(2.15, 1.65, 2.9, 1.98, 4.26, 0);
-  addWin(1.5, 1.5, 4.92, 1.95, 0.4, Math.PI / 2);
-  addWin(1.5, 1.5, 4.92, 1.95, -2.4, Math.PI / 2);
-  addWin(1.5, 1.5, -4.92, 1.95, 0.6, -Math.PI / 2);
+  addWin(1.45, 1.55, -3.55, 1.98, 2.36, 0);
+  addWin(2.25, 1.72, 2.9, 2.02, 4.32, 0);
+  addWin(1.55, 1.55, 4.98, 1.98, 0.4, Math.PI / 2);
+  addWin(1.55, 1.55, 4.98, 1.98, -2.4, Math.PI / 2);
+  addWin(1.55, 1.55, -4.98, 1.98, 0.6, -Math.PI / 2);
 
-  // Prominent Front Wooden Door (local x = -1.05, z = 2.32, facing +Z)
-  box(1.98, 2.26, 0.12, frameDarkMat, -1.05, 1.63, 2.32);
-  box(1.78, 2.12, 0.09, doorWoodMat, -1.05, 1.61, 2.35);
-  box(0.06, 0.36, 0.08, brassMat, -0.46, 1.52, 2.41);
+  // Prominent Front Wooden Door with transom & sidelight trim (local x = -1.05, z = 2.35, facing +Z)
+  box(2.08, 2.34, 0.14, frameDarkMat, -1.05, 1.66, 2.35);
+  box(1.82, 2.16, 0.1, doorWoodMat, -1.05, 1.62, 2.38);
+  box(0.32, 1.5, 0.04, windowGlowMat, -1.45, 1.72, 2.44);
+  box(0.06, 0.4, 0.08, brassMat, -0.45, 1.54, 2.45);
 
-  // Flanking warm architectural porch sconces clear of center door nameplate sightline
-  const sconceGeo = tracker.trackGeo(new THREE.BoxGeometry(0.18, 0.36, 0.16));
+  // Warm architectural sconces + wall-wash halos flanking doorway & east stone pier
+  const sconceGeo = tracker.trackGeo(new THREE.BoxGeometry(0.18, 0.38, 0.16));
   const sconceL = new THREE.Mesh(sconceGeo, porchLanternMat);
-  sconceL.position.set(-2.28, 2.02, 2.38);
+  sconceL.position.set(-2.28, 2.04, 2.42);
   const sconceR = new THREE.Mesh(sconceGeo, porchLanternMat);
-  sconceR.position.set(0.18, 2.02, 2.38);
-  houseGroup.add(sconceL, sconceR);
+  sconceR.position.set(0.18, 2.04, 2.42);
+  const sconceEast = new THREE.Mesh(sconceGeo, porchLanternMat);
+  sconceEast.position.set(4.32, 2.15, 4.32);
+  houseGroup.add(sconceL, sconceR, sconceEast);
 
-  const porchLight = new THREE.PointLight(0xffcb77, 1.3, 14, 1.6);
-  porchLight.position.set(-1.05, 3.15, 3.55);
-  houseGroup.add(porchLight);
+  addWallWash(-2.28, 1.95, 2.45, 0, 1.05, 1.95);
+  addWallWash(0.18, 1.95, 2.45, 0, 1.05, 1.95);
+  addWallWash(4.32, 2.05, 4.36, 0, 1.1, 2.05);
+  addWallWash(-4.74, 2.0, 4.84, 0, 0.34, 1.65);
+  addWallWash(0.68, 2.0, 4.84, 0, 0.34, 1.65);
+
+  const porchLight = new THREE.PointLight(0xffcb77, 1.5, 18, 1.5);
+  porchLight.position.set(-1.05, 3.15, 3.65);
+  const courtyardLight = new THREE.PointLight(0xffb85c, 0.95, 22, 1.6);
+  courtyardLight.position.set(1.8, 2.6, 5.2);
+  houseGroup.add(porchLight, courtyardLight);
 
   // Subtle golden ownership highlight ring at ground level
   const ringMat = tracker.trackMat(
@@ -1746,7 +2009,7 @@ export function buildHeroHouseRig(
 
   // Front Door Nameplate & RTL Calligraphic Stroke Reveal Shader
   const doorPlaqueGroup = new THREE.Group();
-  doorPlaqueGroup.position.set(-1.05, 2.98, 2.44);
+  doorPlaqueGroup.position.set(-1.05, 2.98, 2.48);
   doorPlaqueGroup.visible = false;
   houseGroup.add(doorPlaqueGroup);
 
@@ -1832,6 +2095,7 @@ export function buildHeroHouseRig(
     windowGlowMat,
     porchLanternMat,
     porchLight,
+    courtyardLight,
     highlightRing,
     badgeGroup,
     badgeMat,
@@ -1864,36 +2128,72 @@ export function buildWaterfrontNeighborHouseRig(
   root.visible = false;
 
   const wallMat = tracker.trackMat(
-    new THREE.MeshStandardMaterial({ color: spec.wallHex, map: shared.masonryTex, roughness: 0.8 })
+    new THREE.MeshStandardMaterial({
+      color: spec.wallHex,
+      map: shared.masonryTex,
+      bumpMap: shared.masonryBumpTex,
+      bumpScale: 0.042,
+      roughness: 0.78,
+    })
   );
   const accentMat = tracker.trackMat(
-    new THREE.MeshStandardMaterial({ color: spec.accentHex, roughness: 0.62 })
+    new THREE.MeshStandardMaterial({
+      color: spec.accentHex,
+      map: shared.masonryTex,
+      bumpMap: shared.masonryBumpTex,
+      bumpScale: 0.055,
+      roughness: 0.64,
+    })
+  );
+  const corniceMat = tracker.trackMat(
+    new THREE.MeshStandardMaterial({ color: '#e2d8ca', roughness: 0.68 })
   );
   const roofMat = tracker.trackMat(
-    new THREE.MeshStandardMaterial({ color: spec.roofHex, map: shared.roofTileTex, roughness: 0.86 })
+    new THREE.MeshStandardMaterial({
+      color: spec.roofHex,
+      map: shared.roofTileTex,
+      bumpMap: shared.masonryBumpTex,
+      bumpScale: 0.05,
+      roughness: 0.82,
+    })
   );
   const plinthMat = tracker.trackMat(
-    new THREE.MeshStandardMaterial({ color: '#c4beb4', map: shared.pavingTex, roughness: 0.86 })
+    new THREE.MeshStandardMaterial({
+      color: '#c7c1b7',
+      map: shared.pavingTex,
+      bumpMap: shared.masonryBumpTex,
+      bumpScale: 0.03,
+      roughness: 0.85,
+    })
+  );
+  const grassMat = tracker.trackMat(
+    new THREE.MeshStandardMaterial({ color: '#466f24', roughness: 0.94 })
   );
   const shrubMat = tracker.trackMat(
-    new THREE.MeshStandardMaterial({ color: '#4c7c2b', roughness: 0.9 })
+    new THREE.MeshStandardMaterial({ color: '#3b6625', roughness: 0.88 })
   );
   const woodMat = tracker.trackMat(
-    new THREE.MeshStandardMaterial({ color: '#4a2b18', roughness: 0.62 })
+    new THREE.MeshStandardMaterial({ color: '#5b361e', roughness: 0.56 })
+  );
+  const frameDarkMat = tracker.trackMat(
+    new THREE.MeshStandardMaterial({ color: '#242933', roughness: 0.36, metalness: 0.44 })
   );
   const windowGlowMat = tracker.trackMat(
     new THREE.MeshStandardMaterial({
-      color: '#2c3d4f',
+      color: '#ffffff',
+      map: shared.interiorGlowTex,
       emissive: '#ffbe5c',
-      emissiveIntensity: 0.58,
-      roughness: 0.18,
+      emissiveMap: shared.interiorGlowTex,
+      emissiveIntensity: 0.62,
+      roughness: 0.22,
+      metalness: 0.08,
     })
   );
   const porchLightMat = tracker.trackMat(
     new THREE.MeshStandardMaterial({
       color: '#fff4d6',
       emissive: '#ffd27a',
-      emissiveIntensity: 1.15,
+      emissiveIntensity: 1.25,
     })
   );
 
@@ -1903,53 +2203,129 @@ export function buildWaterfrontNeighborHouseRig(
     m.castShadow = true;
     m.receiveShadow = true;
     root.add(m);
+    return m;
   };
 
-  add(13.8, 0.28, 10.8, plinthMat, 0, 0.14, 0.3);
-  // Courtyard garden wall strips + ornamental corner shrubs
-  add(0.2, 0.68, 9.6, wallMat, -6.75, 0.62, 0.3);
-  add(0.2, 0.68, 9.6, wallMat, 6.75, 0.62, 0.3);
-  const sGeo = tracker.trackGeo(new THREE.IcosahedronGeometry(0.58, 1));
-  const s1 = new THREE.Mesh(sGeo, shrubMat);
-  s1.position.set(-5.5, 0.72, 4.4);
-  const s2 = new THREE.Mesh(sGeo, shrubMat);
-  s2.position.set(5.5, 0.72, 4.4);
-  root.add(s1, s2);
+  const addLayeredWin = (w: number, h: number, x: number, y: number, z: number, ry = 0) => {
+    const wg = new THREE.Group();
+    wg.position.set(x, y, z);
+    wg.rotation.y = ry;
+    const trim = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(w + 0.14, h + 0.14, 0.1)), corniceMat);
+    trim.position.z = -0.02;
+    const frame = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(w, h, 0.1)), frameDarkMat);
+    const glow = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(w - 0.16, h - 0.16, 0.08)), windowGlowMat);
+    glow.position.z = 0.02;
+    const glass = new THREE.Mesh(tracker.trackGeo(new THREE.PlaneGeometry(w - 0.16, h - 0.16)), shared.windowGlassOverlayMat);
+    glass.position.z = 0.075;
+    const mullion = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(0.06, h - 0.12, 0.13)), frameDarkMat);
+    mullion.position.z = 0.02;
+    wg.add(trim, frame, glow, glass, mullion);
+    root.add(wg);
+  };
+
+  const addDoor = (x: number, z: number) => {
+    add(1.75, 2.25, 0.14, frameDarkMat, x, 1.38, z);
+    add(1.52, 2.1, 0.1, woodMat, x, 1.34, z + 0.03);
+    add(0.32, 0.38, 0.06, windowGlowMat, x, 2.02, z + 0.07);
+    add(0.18, 0.36, 0.14, porchLightMat, x - 1.1, 1.98, z + 0.08);
+    add(0.18, 0.36, 0.14, porchLightMat, x + 1.1, 1.98, z + 0.08);
+    for (const sx of [x - 1.1, x + 1.1]) {
+      const wash = new THREE.Mesh(tracker.trackGeo(new THREE.PlaneGeometry(1.1, 2.0)), shared.wallWashMat);
+      wash.position.set(sx, 1.9, z + 0.12);
+      root.add(wash);
+    }
+  };
+
+  // Courtyard plinth, manicured side lawn strips, front perimeter wall with pier caps, shrubs & cypress tree
+  add(14.8, 0.28, 11.4, plinthMat, 0, 0.14, 0.35);
+  add(2.0, 0.06, 9.8, grassMat, -6.1, 0.29, 0.3);
+  add(2.0, 0.06, 9.8, grassMat, 6.1, 0.29, 0.3);
+  add(0.22, 0.72, 10.2, wallMat, -7.25, 0.64, 0.35);
+  add(0.22, 0.72, 10.2, wallMat, 7.25, 0.64, 0.35);
+  add(0.3, 0.1, 10.3, corniceMat, -7.25, 1.03, 0.35);
+  add(0.3, 0.1, 10.3, corniceMat, 7.25, 1.03, 0.35);
+  add(4.0, 0.72, 0.22, wallMat, -5.25, 0.64, 5.35);
+  add(4.0, 0.72, 0.22, wallMat, 5.25, 0.64, 5.35);
+  add(0.38, 0.9, 0.38, corniceMat, -3.2, 0.72, 5.35);
+  add(0.38, 0.9, 0.38, corniceMat, 3.2, 0.72, 5.35);
+
+  const sGeo = tracker.trackGeo(new THREE.IcosahedronGeometry(0.54, 1));
+  for (const [sx, sz] of [
+    [-5.8, 4.4],
+    [5.8, 4.4],
+    [-5.9, 1.8],
+  ] as const) {
+    const sh = new THREE.Mesh(sGeo, shrubMat);
+    sh.position.set(sx, 0.66, sz);
+    sh.castShadow = true;
+    root.add(sh);
+  }
+  const treeTrunk = new THREE.Mesh(tracker.trackGeo(new THREE.CylinderGeometry(0.1, 0.14, 1.1, 6)), shared.barkMat);
+  treeTrunk.position.set(5.9, 0.84, -2.5);
+  const treeCrown = new THREE.Mesh(tracker.trackGeo(new THREE.ConeGeometry(0.72, 3.0, 7)), shrubMat);
+  treeCrown.position.set(5.9, 2.55, -2.5);
+  treeCrown.castShadow = true;
+  root.add(treeTrunk, treeCrown);
 
   if (spec.archetype === 0) {
-    add(9.2, 3.85, 7.6, wallMat, 0, 2.05, -0.2);
-    const roof = new THREE.Mesh(tracker.trackGeo(new THREE.ConeGeometry(6.9, 2.4, 4)), roofMat);
+    // 0: Mediterranean Courtyard Villa with Hipped Overhanging Roof, Columns & Chimney
+    add(9.4, 3.9, 7.8, wallMat, 0, 2.1, -0.2);
+    add(9.8, 0.3, 8.2, accentMat, 0, 0.42, -0.2);
+    add(10.1, 0.22, 8.5, corniceMat, 0, 4.12, -0.2);
+    const roof = new THREE.Mesh(tracker.trackGeo(new THREE.ConeGeometry(7.35, 2.45, 4)), roofMat);
     roof.rotation.y = Math.PI / 4;
-    roof.position.set(0, 5.18, -0.2);
+    roof.position.set(0, 5.4, -0.2);
     root.add(roof);
-    add(1.6, 2.15, 0.14, woodMat, 0, 1.34, 3.64);
-    add(2.4, 1.45, 0.12, windowGlowMat, -2.6, 1.88, 3.64);
-    add(2.4, 1.45, 0.12, windowGlowMat, 2.6, 1.88, 3.64);
+    add(0.76, 1.15, 0.76, accentMat, 2.4, 5.15, -1.6);
+    add(4.2, 0.26, 1.4, corniceMat, 0, 3.35, 4.15);
+    add(0.28, 3.0, 0.28, corniceMat, -1.7, 1.78, 4.6);
+    add(0.28, 3.0, 0.28, corniceMat, 1.7, 1.78, 4.6);
+    addDoor(0, 3.72);
+    addLayeredWin(2.2, 1.5, -2.85, 2.02, 3.72);
+    addLayeredWin(2.2, 1.5, 2.85, 2.02, 3.72);
+    addLayeredWin(1.5, 1.45, 4.72, 2.0, -0.2, Math.PI / 2);
   } else if (spec.archetype === 1) {
-    add(10.0, 3.65, 8.0, wallMat, -0.4, 1.96, -0.2);
-    add(5.6, 2.85, 5.4, wallMat, 1.6, 5.15, -1.0);
-    add(10.6, 0.36, 8.6, accentMat, -0.4, 3.92, -0.2);
-    add(6.2, 0.36, 6.0, roofMat, 1.6, 6.65, -1.0);
-    add(1.5, 2.12, 0.14, woodMat, -2.6, 1.34, 3.84);
-    add(3.2, 2.1, 0.12, windowGlowMat, 1.4, 1.88, 3.84);
-    add(3.0, 1.7, 0.12, windowGlowMat, 1.6, 5.08, 1.74);
+    // 1: Modern Two-Tier Cantilever Villa with Timber Pergola & Upper Glass Terrace
+    add(10.2, 3.75, 8.0, wallMat, -0.3, 2.04, -0.2);
+    add(3.6, 3.5, 0.16, accentMat, -2.8, 2.0, 3.82);
+    add(5.8, 2.9, 5.6, wallMat, 1.6, 5.26, -1.0);
+    add(10.8, 0.34, 8.6, corniceMat, -0.3, 4.02, -0.2);
+    add(6.4, 0.34, 6.2, roofMat, 1.6, 6.82, -1.0);
+    add(4.2, 0.55, 0.08, shared.windowGlassOverlayMat, -2.6, 4.46, 3.8);
+    for (let px = -4.2; px <= -1.2; px += 0.75) {
+      add(0.1, 0.12, 1.9, woodMat, px, 3.75, 4.5);
+    }
+    addDoor(-2.6, 3.84);
+    addLayeredWin(3.1, 2.05, 1.55, 2.0, 3.84);
+    addLayeredWin(2.9, 1.68, 1.6, 5.22, 1.84);
   } else if (spec.archetype === 2) {
-    add(6.2, 4.15, 7.8, wallMat, -2.1, 2.21, -0.2);
-    add(4.8, 3.45, 7.0, accentMat, 2.4, 1.86, 0.2);
-    add(6.7, 0.42, 8.3, roofMat, -2.1, 4.38, -0.2);
-    add(1.5, 2.12, 0.14, woodMat, 2.4, 1.34, 3.74);
-    add(2.6, 1.7, 0.12, windowGlowMat, -2.1, 2.1, 3.74);
+    // 2: Twin-Pavilion Riverfront Residence with Stone Wing & Overhanging Eaves
+    add(6.4, 4.2, 7.8, wallMat, -2.0, 2.26, -0.2);
+    add(4.8, 3.5, 7.0, accentMat, 2.5, 1.92, 0.15);
+    add(7.0, 0.36, 8.5, roofMat, -2.0, 4.48, -0.2);
+    add(5.4, 0.3, 7.6, corniceMat, 2.5, 3.8, 0.15);
+    addDoor(2.5, 3.68);
+    addLayeredWin(2.6, 1.8, -2.0, 2.15, 3.74);
+    addLayeredWin(1.8, 0.9, -2.0, 3.65, 3.74);
+    addLayeredWin(1.5, 1.5, 4.92, 1.95, 0.15, Math.PI / 2);
   } else {
-    add(10.2, 3.75, 7.6, wallMat, 0, 2.01, -0.3);
-    add(10.8, 0.52, 8.7, roofMat, 0, 4.1, -0.1);
-    add(0.35, 3.6, 0.35, accentMat, -4.6, 1.95, 4.0);
-    add(0.35, 3.6, 0.35, accentMat, 4.6, 1.95, 4.0);
-    add(1.6, 2.15, 0.14, woodMat, 0, 1.34, 3.54);
-    add(2.2, 1.5, 0.12, windowGlowMat, -2.8, 1.95, 3.54);
-    add(2.2, 1.5, 0.12, windowGlowMat, 2.8, 1.95, 3.54);
+    // 3: Colonnade Garden Villa with Gabled Roof, Stone Piers & Veranda Rafters
+    add(10.2, 3.8, 7.6, wallMat, 0, 2.06, -0.3);
+    add(10.9, 0.24, 8.8, corniceMat, 0, 4.02, -0.1);
+    const gRoof = new THREE.Mesh(createGableRoofGeometry(8.8, 2.15, 11.0), roofMat);
+    gRoof.rotation.y = Math.PI / 2;
+    gRoof.position.set(0, 4.12, -0.1);
+    root.add(gRoof);
+    add(0.36, 3.6, 0.36, accentMat, -4.6, 1.96, 4.05);
+    add(0.36, 3.6, 0.36, accentMat, 4.6, 1.96, 4.05);
+    for (let px = -3.8; px <= 3.8; px += 0.95) {
+      add(0.11, 0.12, 1.3, woodMat, px, 3.78, 3.9);
+    }
+    addDoor(0, 3.54);
+    addLayeredWin(2.2, 1.5, -2.9, 2.0, 3.54);
+    addLayeredWin(2.2, 1.5, 2.9, 2.0, 3.54);
   }
 
-  add(0.36, 0.36, 0.36, porchLightMat, 0, 3.02, 3.88);
   enableCastReceiveShadows(root);
 
   return { root, windowGlowMat, porchLightMat };

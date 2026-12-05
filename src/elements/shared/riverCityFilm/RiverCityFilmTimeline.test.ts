@@ -81,7 +81,7 @@ test('City architecture contains densely packed multi-archetype South buildings 
   }
 });
 
-test('First 10 waterfront houses and Day-2 pedestals stay strictly on buildable South waterfront', () => {
+test('First 10 waterfront houses and Day-2 pedestals stay strictly on buildable South waterfront without overlaps', () => {
   assert.equal(WATERFRONT_HOUSES.length, 10);
   assert.equal(HERO_HOUSE_1_SPEC.index, 1);
 
@@ -97,6 +97,18 @@ test('First 10 waterfront houses and Day-2 pedestals stay strictly on buildable 
       true,
       `Waterfront house #${h.index} at (${h.x}, ${h.z}) collides with roads/infra`
     );
+  }
+
+  for (let i = 0; i < WATERFRONT_HOUSES.length; i++) {
+    for (let j = i + 1; j < WATERFRONT_HOUSES.length; j++) {
+      const a = WATERFRONT_HOUSES[i];
+      const b = WATERFRONT_HOUSES[j];
+      const dist = Math.hypot(a.x - b.x, a.z - b.z);
+      assert.ok(
+        dist >= 24.0,
+        `Waterfront houses #${a.index} and #${b.index} are too close (${dist.toFixed(1)}m < 24m)`
+      );
+    }
   }
 
   assert.equal(DAY_TWO_CHOICE_LAYOUT.length, 3);
@@ -117,24 +129,24 @@ test('First 10 waterfront houses and Day-2 pedestals stay strictly on buildable 
   }
 });
 
-test('Voiceover beat progression matches exact Arabic narration cues from 0s to 49.5s', () => {
-  assert.equal(RIVER_CITY_FILM_DURATION_SECONDS, 49.5);
+test('Voiceover and visual progression spans cleanly from 0s to 90s', () => {
+  assert.equal(RIVER_CITY_FILM_DURATION_SECONDS, 90.0);
   assert.equal(RIVER_CITY_FILM_SCENES.length, 11);
 
   assert.equal(getSceneAtTime(0.5).id, 'city-alive');
-  assert.equal(getSceneAtTime(3.0).id, 'seven-days-warning');
-  assert.equal(getSceneAtTime(7.0).id, 'unknown-kingdom');
-  assert.equal(getSceneAtTime(12.0).id, 'city-empties');
-  assert.equal(getSceneAtTime(15.5).id, 'lone-house');
-  assert.equal(getSceneAtTime(18.5).id, 'house-number-one');
-  assert.equal(getSceneAtTime(22.0).id, 'door-nameplate');
-  assert.equal(getSceneAtTime(27.5).id, 'first-neighborhood');
-  assert.equal(getSceneAtTime(34.0).id, 'bridge-problem');
-  assert.equal(getSceneAtTime(39.0).id, 'tomorrow-hook');
-  assert.equal(getSceneAtTime(46.0).id, 'day-two-choices');
+  assert.equal(getSceneAtTime(10.0).id, 'seven-days-warning');
+  assert.equal(getSceneAtTime(16.0).id, 'unknown-kingdom');
+  assert.equal(getSceneAtTime(26.0).id, 'city-empties');
+  assert.equal(getSceneAtTime(36.0).id, 'lone-house');
+  assert.equal(getSceneAtTime(43.0).id, 'house-number-one');
+  assert.equal(getSceneAtTime(50.0).id, 'door-nameplate');
+  assert.equal(getSceneAtTime(60.0).id, 'first-neighborhood');
+  assert.equal(getSceneAtTime(72.0).id, 'bridge-problem');
+  assert.equal(getSceneAtTime(79.0).id, 'tomorrow-hook');
+  assert.equal(getSceneAtTime(85.0).id, 'day-two-choices');
 });
 
-test('Act I–III: Bidirectional traffic runs live then fades completely before empty-city reveal', () => {
+test('Act I–III: Bidirectional traffic runs live then city vanishes completely with an empty-city reveal pause', () => {
   const dirs = new Set(TRAFFIC_VEHICLE_SPECS.map((v) => v.direction));
   assert.deepEqual([...dirs].sort(), [-1, 1]);
 
@@ -154,7 +166,12 @@ test('Act I–III: Bidirectional traffic runs live then fades completely before 
   }
   assert.equal(movedCount, f0.vehicles.length);
 
-  const fEmpty = evaluateRiverCityFilmTimeline(13.95);
+  const fVanishing = evaluateRiverCityFilmTimeline(25.0);
+  assert.ok(fVanishing.cityPresence > 0.05 && fVanishing.cityPresence < 0.95);
+
+  // Extended empty-city pause (30.0s -> 34.5s) before swooping toward House #1
+  const fEmpty = evaluateRiverCityFilmTimeline(31.5);
+  assert.equal(fEmpty.scene.id, 'city-empties');
   assert.equal(fEmpty.trafficFade, 0);
   assert.ok(fEmpty.vehicles.every((v) => !v.visible));
   assert.equal(fEmpty.cityPresence, 0);
@@ -163,19 +180,19 @@ test('Act I–III: Bidirectional traffic runs live then fades completely before 
 });
 
 test('Act IV–X: Badge #1, RTL calligraphy progress, 10 waterfront houses, halted convoy & 3 choices sync cleanly', () => {
-  const fLone = evaluateRiverCityFilmTimeline(15.6);
+  const fLone = evaluateRiverCityFilmTimeline(36.0);
   assert.equal(fLone.heroHouse.visible, true);
   assert.equal(fLone.badgeOne.visible, false);
   assert.equal(fLone.waterfrontHouses.filter((h) => h.visible).length, 0);
 
-  const fBadge = evaluateRiverCityFilmTimeline(18.5);
+  const fBadge = evaluateRiverCityFilmTimeline(43.0);
   assert.equal(fBadge.badgeOne.visible, true);
   assert.ok(fBadge.badgeOne.opacity > 0.7);
-  assert.equal(evaluateRiverCityFilmTimeline(21.5).badgeOne.visible, false);
+  assert.equal(evaluateRiverCityFilmTimeline(48.0).badgeOne.visible, false);
 
-  const fDoorStart = evaluateRiverCityFilmTimeline(20.4);
-  const fDoorMid = evaluateRiverCityFilmTimeline(21.8);
-  const fDoorEnd = evaluateRiverCityFilmTimeline(23.8);
+  const fDoorStart = evaluateRiverCityFilmTimeline(48.0);
+  const fDoorMid = evaluateRiverCityFilmTimeline(50.0);
+  const fDoorEnd = evaluateRiverCityFilmTimeline(54.0);
   assert.equal(fDoorMid.doorWriting.visible, true);
   assert.ok(
     fDoorStart.doorWriting.progress < fDoorMid.doorWriting.progress &&
@@ -184,30 +201,48 @@ test('Act IV–X: Badge #1, RTL calligraphy progress, 10 waterfront houses, halt
   );
   assert.equal(fDoorEnd.doorWriting.progress, 1);
 
-  const fNeighbors = evaluateRiverCityFilmTimeline(30.2);
+  const fNeighbors = evaluateRiverCityFilmTimeline(66.0);
   assert.equal(fNeighbors.waterfrontHouses.filter((h) => h.visible).length, 9);
 
   const bridge = BRIDGE_ZONES.find((b) => b.id === 'bridge-center')!;
-  const fBridge = evaluateRiverCityFilmTimeline(35.3);
+  const fBridge = evaluateRiverCityFilmTimeline(74.5);
   assert.equal(fBridge.bridgeWarning.active, true);
   assert.ok(fBridge.bridgeWarning.barrierDrop > 0.9);
   assert.equal(fBridge.supplyTrucks.length, 2);
   assert.ok(fBridge.supplyTrucks.every((tr) => tr.visible && tr.position.z < bridge.northEnd.z));
 
-  const fC1 = evaluateRiverCityFilmTimeline(44.4);
+  const fC1 = evaluateRiverCityFilmTimeline(83.0);
   assert.deepEqual(
     fC1.dayTwoChoices.map((c) => c.visible),
     [true, false, false]
   );
-  const fC2 = evaluateRiverCityFilmTimeline(45.9);
+  const fC2 = evaluateRiverCityFilmTimeline(85.5);
   assert.deepEqual(
     fC2.dayTwoChoices.map((c) => c.visible),
     [true, true, false]
   );
-  const fC3 = evaluateRiverCityFilmTimeline(48.2);
+  const fC3 = evaluateRiverCityFilmTimeline(88.5);
   assert.deepEqual(
     fC3.dayTwoChoices.map((c) => c.visible),
     [true, true, true]
+  );
+});
+
+test('Camera moves fluidly without stops or freezes during House #1 approach, door glide, and pullback', () => {
+  const dt = 0.25;
+  let minSpeed = Infinity;
+  let prev = evaluateRiverCityFilmTimeline(34.5, 16 / 9).camera.position;
+
+  for (let t = 34.5 + dt; t <= 66.0; t += dt) {
+    const cur = evaluateRiverCityFilmTimeline(t, 16 / 9).camera.position;
+    const speed = Math.hypot(cur.x - prev.x, cur.y - prev.y, cur.z - prev.z) / dt;
+    if (speed < minSpeed) minSpeed = speed;
+    prev = cur;
+  }
+
+  assert.ok(
+    minSpeed > 0.35,
+    `Camera slowed/froze too much during House #1 approach/pullback (minSpeed=${minSpeed.toFixed(3)} m/s)`
   );
 });
 

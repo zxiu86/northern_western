@@ -155,15 +155,12 @@ class MontageRegistryStore {
         if (!this.hasExplicitUserSelection) {
           if (storedPref && montages.some((m) => m.id === storedPref)) {
             nextActiveId = storedPref;
-          } else if (montages.length > 0 && !nextActiveId) {
-            // Auto-activate the River City narrative overlay when available, falling back to first discovered montage
-            const preferred = montages.find((m) => m.id === 'river-city-story-hud') ?? montages[0];
-            nextActiveId = preferred.id;
+          } else {
+            nextActiveId = null;
           }
         } else if (nextActiveId !== null && !montages.some((m) => m.id === nextActiveId)) {
-          // Previously selected montage was deleted from disk -> auto-pick next available or null
-          const preferred = montages.find((m) => m.id === 'river-city-story-hud') ?? montages[0];
-          nextActiveId = preferred ? preferred.id : null;
+          // Previously selected montage was deleted from disk -> clear overlay cleanly
+          nextActiveId = null;
         }
 
         const changed =
