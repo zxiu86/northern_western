@@ -36,10 +36,11 @@ function createWindowFacadeTexturePair(
   variant: number,
   isCrown = false
 ): { map: THREE.Texture; emissiveMap: THREE.Texture } {
+  const texSize = 512;
   const size = 1024;
-  const canvas = createCanvas2D(size, size);
+  const canvas = createCanvas2D(texSize, texSize);
   const ctx = getCanvas2DContext(canvas);
-  const emCanvas = createCanvas2D(size, size);
+  const emCanvas = createCanvas2D(texSize, texSize);
   const emCtx = getCanvas2DContext(emCanvas);
 
   if (!canvas || !ctx || !emCanvas || !emCtx) {
@@ -48,6 +49,8 @@ function createWindowFacadeTexturePair(
       emissiveMap: makeSolidFallbackTexture(0, 0, 0),
     };
   }
+  ctx.scale(0.5, 0.5);
+  emCtx.scale(0.5, 0.5);
 
   const spandrels = ['#475569', '#5a5047', '#334155', '#6b6257', '#3f4d5e', '#4b5563'];
   const mullions = ['#64748b', '#75685b', '#475569', '#827769', '#57677a', '#5f6975'];
@@ -606,7 +609,7 @@ export function createRiverCitySharedResources(tracker: ElementResourceTracker):
     })
   );
 
-  const windowMats = [0, 1, 2, 3, 4, 5].map((i) => {
+  const windowMats = [0, 1, 2].map((i) => {
     const { map, emissiveMap } = createWindowFacadeTexturePair(i, false);
     tracker.trackTex(map);
     tracker.trackTex(emissiveMap);

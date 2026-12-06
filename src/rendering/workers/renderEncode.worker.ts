@@ -458,7 +458,7 @@ workerSelf.onmessage = async (ev: MessageEvent<RenderEncodeWorkerRequest>) => {
         terrainRoughness: offlineCfg.terrain.terrainRoughness,
       });
       offlineRiver = createRiver(aniso, {
-        lightweightWater: Boolean(msg.isMobile),
+        lightweightWater: Boolean(msg.isMobile || msg.isSoftwareGl),
       });
       offlineRiver.applyConfig({
         waterColor: offlineCfg.atmosphere.waterColor,
@@ -505,6 +505,11 @@ workerSelf.onmessage = async (ev: MessageEvent<RenderEncodeWorkerRequest>) => {
       const discovery = processDiscoveredModules(discoverViteElementModules());
       for (const summary of msg.elementsSnapshot) {
         if (!summary.active) continue;
+        const isInactiveDirector =
+          Boolean(summary.interaction?.isCameraDirector) &&
+          (isGroupMode || summary.id !== msg.targetId);
+        if (isInactiveDirector) continue;
+
         const descriptor = discovery.catalog[summary.type];
         if (!descriptor) {
           throw new Error(`Element type "${summary.type}" is not in worker catalog.`);
@@ -583,19 +588,16 @@ workerSelf.onmessage = async (ev: MessageEvent<RenderEncodeWorkerRequest>) => {
         inst.mount?.(ctx);
         applyElementTextureAnisotropy(renderable, aniso);
 
-        const isInactiveDirector =
-          Boolean(summary.interaction?.isCameraDirector) &&
-          (isGroupMode || summary.id !== msg.targetId);
         const isAnimated = isGroupMode
           ? summary.groupId === msg.targetGroupId
-          : !isInactiveDirector && (Boolean(summary.animation?.hasAnimation) || isTargetDirector);
+          : Boolean(summary.animation?.hasAnimation) || isTargetDirector;
         mountedElements.push({
           summary,
           instance: inst,
           wrapper,
           isAnimated,
           isDirector: isTargetDirector,
-          isInactiveDirector,
+          isInactiveDirector: false,
           legacyStepTime: -1,
         });
       }

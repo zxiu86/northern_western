@@ -1,6 +1,7 @@
 import { ElementSummary, PlacementAssignment, WorldPosition } from '../../api/APIContract';
 import { CinematicTourSpline } from '../../elements/shared/CinematicTourPlanner';
 import { evaluateNightBattleTimeline } from '../../elements/shared/nightBattle/NightBattleTimeline';
+import { evaluateRiverCityFilmTimeline } from '../../elements/shared/riverCityFilm/RiverCityFilmTimeline';
 import { evaluateTwinPoleTimeline } from '../../elements/shared/twinPole/TwinPoleTimeline';
 import {
   computeElementShowcaseCamera,
@@ -22,6 +23,7 @@ export interface AnimationEvalInitMessage {
   groupBoundingRadius?: number;
   isCameraDirector: boolean;
   directorType?: string;
+  viewportAspect?: number;
   elements: ElementSummary[];
   targetPlacement: PlacementAssignment;
   targetBoundingRadius: number;
@@ -46,11 +48,25 @@ workerSelf.onmessage = (ev: MessageEvent<AnimationEvalRequest>) => {
   try {
     const startMs = performance.now();
     const poses = new Float64Array(msg.totalFrames * STRIDE);
+    const viewportAspect = msg.viewportAspect && msg.viewportAspect > 0 ? msg.viewportAspect : 16 / 9;
 
     if (msg.isCameraDirector && msg.directorType === 'twin-pole-opening') {
       for (let i = 0; i < msg.totalFrames; i++) {
         const t = getFrameTimestampSeconds(i, msg.fps, msg.startOffsetSeconds);
         const state = evaluateTwinPoleTimeline(t);
+        const base = i * STRIDE;
+        poses[base] = state.camera.position.x;
+        poses[base + 1] = state.camera.position.y;
+        poses[base + 2] = state.camera.position.z;
+        poses[base + 3] = state.camera.target.x;
+        poses[base + 4] = state.camera.target.y;
+        poses[base + 5] = state.camera.target.z;
+        poses[base + 6] = state.camera.fov ?? 46;
+      }
+    } else if (msg.isCameraDirector && msg.directorType === 'river-city-film') {
+      for (let i = 0; i < msg.totalFrames; i++) {
+        const t = getFrameTimestampSeconds(i, msg.fps, msg.startOffsetSeconds);
+        const state = evaluateRiverCityFilmTimeline(t, viewportAspect);
         const base = i * STRIDE;
         poses[base] = state.camera.position.x;
         poses[base + 1] = state.camera.position.y;

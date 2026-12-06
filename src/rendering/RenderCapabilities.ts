@@ -280,13 +280,15 @@ export async function probeCodecSupport(
   const pixelCount = Math.max(1, width) * Math.max(1, height);
   const isHighRes = pixelCount >= 2_000_000; // 1080p+
   const preferRealtime =
-    !isHighFidelity && (performanceMode === 'performance' || performanceMode === 'max-throughput');
+    performanceMode === 'max-throughput' ||
+    (performanceMode === 'performance' && quality !== 'ultra') ||
+    !isHighFidelity;
   const latencyMode: LatencyMode = preferRealtime ? 'realtime' : 'quality';
 
   let candidates: CodecCandidate[];
   if (format === 'mp4') {
     candidates = MP4_CANDIDATES;
-  } else if (isHighRes && isHighFidelity) {
+  } else if (isHighRes && isHighFidelity && performanceMode !== 'max-throughput') {
     candidates = WEBM_HIGH_RES_QUALITY_CANDIDATES;
   } else if (isHighRes || performanceMode === 'max-throughput') {
     // At 1080p/1440p/4K standard/preview or max-throughput, VP8 / L4.1 avoids software VP9 L1.0 timeouts

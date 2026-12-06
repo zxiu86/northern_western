@@ -51,24 +51,33 @@ export function estimateWorkerMemoryMB(
   width: number,
   height: number,
   quality: RenderQualityPreset,
-  fps = 30
+  fps = 30,
+  isSoftwareGl = false
 ): number {
   const frameMB = Math.max(1, (width * height * 4) / (1024 * 1024));
   const pixelCount = Math.max(1, width) * Math.max(1, height);
   const msaaSamples =
-    pixelCount >= 3_500_000
+    isSoftwareGl || pixelCount >= 3_500_000
       ? 0
       : quality === 'ultra' || quality === 'high'
         ? 4
         : quality === 'standard'
           ? 2
           : 0;
-  const framebufferMB = frameMB * (1 + Math.max(1, msaaSamples) * 1.4);
+  const framebufferMB =
+    msaaSamples > 0 ? frameMB * (1.2 + msaaSamples * 1.1) : frameMB * 1.5;
   const shadowSize =
-    quality === 'ultra' ? 4096 : quality === 'high' ? 2048 : quality === 'standard' ? 1024 : 0;
-  const shadowMB = (shadowSize * shadowSize * 4) / (1024 * 1024);
-  const encoderDpbMultiplier = fps >= 100 ? 4.5 : fps >= 50 ? 3.5 : 2.5;
-  const worldAndEncoderMB = 85 + frameMB * encoderDpbMultiplier;
+    isSoftwareGl || quality === 'preview'
+      ? 0
+      : quality === 'ultra'
+        ? 4096
+        : quality === 'high'
+          ? 2048
+          : 1024;
+  // WebGL depth shadow textures use ~2 bytes/px rather than full RGBA8
+  const shadowMB = (shadowSize * shadowSize * 2) / (1024 * 1024);
+  const encoderDpbMultiplier = fps >= 100 ? 3.5 : fps >= 50 ? 2.5 : 2.0;
+  const worldAndEncoderMB = 60 + frameMB * encoderDpbMultiplier;
   return Math.round(framebufferMB + shadowMB + worldAndEncoderMB);
 }
 
@@ -80,13 +89,22 @@ export function computeAdaptivePipelinePlan(input: AdaptiveHardwareInput): Adapt
   const totalFrames = Math.max(1, Math.floor(input.totalFrames ?? 120));
   const pixelCount = Math.max(1, input.width) * Math.max(1, input.height);
   const isMobile = Boolean(input.isMobile);
-  const lowMem = input.deviceMemoryGB != null && input.deviceMemoryGB <= 4;
+  const memGB = input.deviceMemoryGB;
+  const lowMem = memGB != null && memGB <= 4;
+  const tinyMem = memGB != null && memGB <= 2;
+
+  const requestedOverride =
+    typeof input.workerThreadsOverride === 'number' && input.workerThreadsOverride > 0
+      ? Math.max(1, Math.min(8, Math.floor(input.workerThreadsOverride)))
+      : 0;
+  const hasExplicitOverride = requestedOverride > 0;
 
   const estimatedWorkerMemoryMB = estimateWorkerMemoryMB(
     input.width,
     input.height,
     input.quality,
-    fps
+    fps,
+    input.isSoftwareGl
   );
 
   // Memory safety cap so high resolutions (1440p / 4K) & Android never blow JS heap
@@ -120,73 +138,121 @@ export function computeAdaptivePipelinePlan(input: AdaptiveHardwareInput): Adapt
   // One buffer per in-flight frame + PBO staging + encoder return cushion
   const bufferPoolSize = Math.max(3, Math.min(maxInFlightFrames + 2, maxFramesByRam + 1));
 
-  // Scale parallel render+encode workers strictly within safe GPU VRAM + system RAM headroom.
-  // Each worker holds a full WebGL2 context, offscreen framebuffer, shadow map, world scene, and VideoEncoder.
+  // Scale parallel render+encode workers within safe GPU VRAM + system RAM headroom.
   const canParallelGop = Boolean(
     input.workerSupported &&
       input.workerWebCodecsSupported &&
       input.offscreenWebglSupported &&
-      totalFrames >= 24
+      totalFrames >= 12
   );
 
-  // Strict OOM protection:
-  // - 1440p+ (>=3.5M px, including 1440p and 2160p): ALWAYS cap to 1 render+encode worker to avoid GPU/RAM crash.
-  // - Android / Mobile at >=720p (>=900K px) or low-RAM devices (<=4GB): ALWAYS cap to 1 worker.
-  // - Software WebGL >1080p: ALWAYS cap to 1 worker.
+  // Only force single-worker on genuinely tiny-memory (<=2GB) devices at high resolutions
+  // when the user hasn't explicitly chosen a worker count.
   const forceSingleWorker =
-    pixelCount >= 3_500_000 ||
-    (isMobile && pixelCount >= 900_000) ||
-    (lowMem && pixelCount >= 900_000) ||
-    (input.isSoftwareGl && frameMB >= 10);
+    !hasExplicitOverride &&
+    ((tinyMem && pixelCount >= 3_500_000) || (isMobile && tinyMem && pixelCount >= 2_000_000));
 
   const gpuWorkerBudgetMB = forceSingleWorker
     ? estimatedWorkerMemoryMB
     : input.isSoftwareGl
-      ? 420
-      : input.mode === 'max-throughput'
-        ? 1100
-        : input.mode === 'performance'
-          ? 950
-          : 700;
+      ? lowMem
+        ? 640
+        : input.mode === 'max-throughput'
+          ? 1400
+          : input.mode === 'performance'
+            ? 1200
+            : 900
+      : isMobile
+        ? memGB != null && memGB >= 8
+          ? 850
+          : lowMem
+            ? 420
+            : 600
+        : input.mode === 'max-throughput'
+          ? 1800
+          : input.mode === 'performance'
+            ? 1400
+            : 950;
 
-  // Hard safety ceiling prevents browser tab/GPU process OOM even if user overrides to 8 workers
+  // Hard safety ceiling prevents browser tab/GPU process OOM while allowing real multi-worker throughput
   const hardVramCeilingMB = forceSingleWorker
     ? estimatedWorkerMemoryMB
     : input.isSoftwareGl
-      ? 480
-      : 1200;
+      ? lowMem
+        ? 768
+        : 1600
+      : isMobile
+        ? memGB != null && memGB >= 8
+          ? 1024
+          : 640
+        : 2048;
+
+  // Resolution-aware auto cap (1440p/4K stay bounded to <=4 auto workers; Software GL avoids 4+ context CPU contention on <=6 cores)
+  const resolutionAutoCap =
+    pixelCount >= 7_500_000
+      ? isMobile || input.isSoftwareGl
+        ? 2
+        : 4
+      : pixelCount >= 3_500_000
+        ? isMobile
+          ? 2
+          : input.isSoftwareGl
+            ? cores >= 8
+              ? 3
+              : 2
+            : 4
+        : input.isSoftwareGl
+          ? cores >= 8
+            ? 4
+            : 2
+          : 8;
 
   const autoMaxByVram = forceSingleWorker
     ? 1
-    : Math.max(1, Math.min(8, Math.floor(gpuWorkerBudgetMB / Math.max(60, estimatedWorkerMemoryMB))));
+    : Math.max(
+        1,
+        Math.min(
+          8,
+          resolutionAutoCap,
+          Math.floor(gpuWorkerBudgetMB / Math.max(60, estimatedWorkerMemoryMB))
+        )
+      );
   const vramSafeWorkerCap = forceSingleWorker
     ? 1
-    : Math.max(1, Math.min(8, Math.floor(hardVramCeilingMB / Math.max(60, estimatedWorkerMemoryMB))));
+    : Math.max(
+        1,
+        Math.min(8, Math.floor(hardVramCeilingMB / Math.max(60, estimatedWorkerMemoryMB)))
+      );
 
   let renderWorkerCount = 1;
   if (canParallelGop && !forceSingleWorker) {
     let targetWorkers: number;
-    if (typeof input.workerThreadsOverride === 'number' && input.workerThreadsOverride > 0) {
-      targetWorkers = Math.min(vramSafeWorkerCap, Math.floor(input.workerThreadsOverride));
-    } else if (input.isSoftwareGl) {
-      targetWorkers = cores >= 4 && input.mode !== 'balanced' ? 2 : 1;
+    if (hasExplicitOverride) {
+      targetWorkers = Math.min(vramSafeWorkerCap, requestedOverride);
     } else if (isMobile) {
-      targetWorkers = Math.min(2, cores, autoMaxByVram);
+      if (input.mode === 'max-throughput') {
+        targetWorkers = Math.min(4, cores, autoMaxByVram);
+      } else if (input.mode === 'performance') {
+        targetWorkers = Math.min(3, Math.max(cores >= 2 ? 2 : 1, Math.floor(cores / 2)), autoMaxByVram);
+      } else {
+        targetWorkers = Math.min(2, cores, autoMaxByVram);
+      }
     } else if (input.mode === 'max-throughput') {
       targetWorkers = Math.min(8, cores, autoMaxByVram);
     } else if (input.mode === 'performance') {
       targetWorkers = Math.min(
         8,
-        Math.max(1, cores >= 6 ? cores - 2 : cores - 1),
+        cores >= 6 ? cores - 2 : Math.max(cores >= 2 ? 2 : 1, cores),
         autoMaxByVram
       );
     } else {
-      targetWorkers = Math.min(4, Math.max(1, Math.floor(cores / 2)), autoMaxByVram);
+      targetWorkers = Math.min(4, Math.max(cores >= 2 ? 2 : 1, Math.floor(cores / 2)), autoMaxByVram);
     }
-    const minFramesPerWorker = input.isSoftwareGl ? 12 : 10;
+
+    const minFramesPerWorker = hasExplicitOverride ? 4 : 6;
     const maxUsefulByFrames = Math.max(1, Math.floor(totalFrames / minFramesPerWorker));
     const maxByMemory =
-      input.heapUsedRatio != null && input.heapUsedRatio > 0.72
+      input.heapUsedRatio != null && input.heapUsedRatio > 0.78
         ? Math.min(2, vramSafeWorkerCap)
         : vramSafeWorkerCap;
     renderWorkerCount = Math.max(1, Math.min(targetWorkers, maxUsefulByFrames, maxByMemory));
@@ -195,13 +261,13 @@ export function computeAdaptivePipelinePlan(input: AdaptiveHardwareInput): Adapt
   const useParallelGop = canParallelGop && !forceSingleWorker && renderWorkerCount >= 2;
   const targetGops = Math.max(renderWorkerCount * 2, renderWorkerCount);
   const gopFrames = useParallelGop
-    ? Math.max(10, Math.min(45, Math.ceil(totalFrames / Math.max(1, targetGops))))
+    ? Math.max(6, Math.min(45, Math.ceil(totalFrames / Math.max(1, targetGops))))
     : Math.max(12, Math.min(36, Math.round(fps * 1.25)));
 
   let processorWorkerCount = 0;
   if (input.workerSupported && !useParallelGop) {
-    if (typeof input.workerThreadsOverride === 'number' && input.workerThreadsOverride > 0) {
-      processorWorkerCount = Math.max(1, Math.min(vramSafeWorkerCap, Math.floor(input.workerThreadsOverride)));
+    if (hasExplicitOverride) {
+      processorWorkerCount = Math.max(1, Math.min(vramSafeWorkerCap, requestedOverride));
     } else if (!isMobile && input.mode === 'max-throughput') {
       processorWorkerCount = Math.max(1, Math.min(4, Math.floor(cores / 2), vramSafeWorkerCap));
     } else {

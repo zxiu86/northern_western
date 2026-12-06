@@ -479,6 +479,7 @@ async function tryRunParallelGopPipeline(
 
     if (pendingRanges.length > 0) {
       let attempt = 0;
+      let maxParallelRetryWorkers = Math.min(plan.renderWorkerCount, pendingRanges.length);
       while (pendingRanges.length > 0) {
         await waitWithPauseAndCancel();
         await waitUntilTabVisible(controls.isCancelled);
@@ -487,14 +488,17 @@ async function tryRunParallelGopPipeline(
         const desiredWorkers =
           attempt === 0
             ? Math.min(plan.renderWorkerCount, pendingRanges.length)
-            : 1;
+            : Math.min(maxParallelRetryWorkers, pendingRanges.length);
         maxWorkerCountUsed = Math.max(1, desiredWorkers);
         activeWorkerCount = maxWorkerCountUsed + (usedAnimWorker ? 1 : 0);
 
         const spawned: Worker[] = [];
         let initFailedWithRecoverable = false;
         try {
-          const initBatchSize = width * height >= 4_000_000 || isMobile ? 1 : 2;
+          const initBatchSize = Math.min(
+            desiredWorkers,
+            width * height >= 4_000_000 || isMobile ? 2 : 4
+          );
           for (let batchStart = 0; batchStart < desiredWorkers; batchStart += initBatchSize) {
             if (controls.isCancelled()) {
               throw new RenderCancelledError();
@@ -589,17 +593,21 @@ async function tryRunParallelGopPipeline(
           if (initErr instanceof RenderCancelledError || controls.isCancelled()) {
             throw new RenderCancelledError();
           }
-          if (attempt === 0 && initialCheckpoints.length === 0) {
+          if (desiredWorkers > 2 && attempt < maxRecoveryAttempts) {
+            maxParallelRetryWorkers = Math.max(2, Math.floor(desiredWorkers / 2));
+            initFailedWithRecoverable = true;
+          } else if (desiredWorkers <= 2 && initialCheckpoints.length === 0) {
             console.warn(
               '[OfflineRender] Worker GOP initialization fell back to single-context pipeline:',
               initErr
             );
             muxer.dispose();
             return null;
-          }
-          initFailedWithRecoverable = attempt < maxRecoveryAttempts;
-          if (!initFailedWithRecoverable) {
-            throw initErr;
+          } else {
+            initFailedWithRecoverable = attempt < maxRecoveryAttempts;
+            if (!initFailedWithRecoverable) {
+              throw initErr;
+            }
           }
         }
 
@@ -1194,7 +1202,8 @@ export async function renderAnimationJob(
       settings.isCameraDirector &&
       targetSummary.type !== 'cinematic-camera' &&
       targetSummary.type !== 'night-battle-cinematic' &&
-      targetSummary.type !== 'twin-pole-opening';
+      targetSummary.type !== 'twin-pole-opening' &&
+      targetSummary.type !== 'river-city-film';
     if (isCustomDirector) {
       const targetManifest = manifests.find((m) => m.id === settings.targetId);
       if (targetManifest) {
@@ -1316,6 +1325,7 @@ export async function renderAnimationJob(
             groupBoundingRadius: groupSummary?.boundingRadius,
             isCameraDirector: !isGroupTarget && settings.isCameraDirector,
             directorType: targetSummary.type,
+            viewportAspect: width / Math.max(1, height),
             elements: allElementSummaries,
             targetPlacement: targetSummary.placement,
             targetBoundingRadius: targetSummary.animation.boundingRadius ?? 10,
@@ -1758,6 +1768,10 @@ export async function renderAnimationJob(
       const statusRes = WorldAPI.getElementStatus(manifest.id);
       if (!statusRes.ok || !statusRes.data || !statusRes.data.active) continue;
       const summary = statusRes.data;
+      const isInactiveDirector =
+        Boolean(summary.interaction?.isCameraDirector) &&
+        (isGroupTarget || manifest.id !== settings.targetId);
+      if (isInactiveDirector) continue;
       const isTargetDirector =
         !isGroupTarget &&
         manifest.id === settings.targetId &&
@@ -1814,12 +1828,9 @@ export async function renderAnimationJob(
       inst.mount?.(ctx);
       applyElementTextureAnisotropy(renderable, aniso);
 
-      const isInactiveDirector =
-        Boolean(summary.interaction?.isCameraDirector) &&
-        (isGroupTarget || manifest.id !== settings.targetId);
       const isAnimated = isGroupTarget
         ? summary.groupId === settings.targetGroupId
-        : !isInactiveDirector && (Boolean(summary.animation?.hasAnimation) || isTargetDirector);
+        : Boolean(summary.animation?.hasAnimation) || isTargetDirector;
       offlineElements.push({
         manifest: manifestForFactory,
         summary,
@@ -1827,7 +1838,7 @@ export async function renderAnimationJob(
         wrapper,
         isAnimated,
         isDirector: isTargetDirector,
-        isInactiveDirector,
+        isInactiveDirector: false,
         legacyStepTime: -1,
       });
     }

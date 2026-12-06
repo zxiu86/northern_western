@@ -114,7 +114,7 @@ test('computeAdaptivePipelinePlan scales up to 8 workers, parallel GOP, and zero
   assert.equal(maxThroughput8Core.shadowRefreshInterval, 0);
   assert.equal(maxThroughput8Core.singlePassUnsignedTarget, false);
 
-  // At 4K (~33.1 MB RGBA/frame), strictly force 1 worker & bounded encoder queue to prevent GPU OOM crashes
+  // At 4K (~31.6 MB RGBA/frame), scale safely to multiple parallel GOP workers with bounded encoder queue
   const plan4kHigh = computeAdaptivePipelinePlan({
     mode: 'max-throughput',
     quality: 'high',
@@ -131,12 +131,12 @@ test('computeAdaptivePipelinePlan scales up to 8 workers, parallel GOP, and zero
   });
   assert.ok(plan4kHigh.pboRingSize >= 2 && plan4kHigh.pboRingSize <= 4);
   assert.ok(plan4kHigh.bufferPoolSize <= 8);
-  assert.equal(plan4kHigh.renderWorkerCount, 1);
-  assert.equal(plan4kHigh.useParallelGop, false);
-  assert.equal(plan4kHigh.vramSafeWorkerCap, 1);
+  assert.ok(plan4kHigh.renderWorkerCount >= 2 && plan4kHigh.renderWorkerCount <= 4);
+  assert.equal(plan4kHigh.useParallelGop, true);
+  assert.ok(plan4kHigh.vramSafeWorkerCap >= 4);
   assert.equal(plan4kHigh.encoderQueueLimit, 2);
 
-  // Even when user overrides workerThreadsOverride=8 at 4K Ultra 120fps, strictly cap to 1 worker
+  // When user explicitly selects workerThreadsOverride=8 at 4K Ultra 120fps on desktop with headroom, honor override
   const plan4kUltraOverride = computeAdaptivePipelinePlan({
     mode: 'max-throughput',
     quality: 'ultra',
@@ -152,14 +152,13 @@ test('computeAdaptivePipelinePlan scales up to 8 workers, parallel GOP, and zero
     totalFrames: 480,
     workerThreadsOverride: 8,
   });
-  assert.equal(plan4kUltraOverride.renderWorkerCount, 1);
-  assert.equal(plan4kUltraOverride.processorWorkerCount, 1);
-  assert.equal(plan4kUltraOverride.useParallelGop, false);
-  assert.equal(plan4kUltraOverride.vramSafeWorkerCap, 1);
+  assert.equal(plan4kUltraOverride.renderWorkerCount, 8);
+  assert.equal(plan4kUltraOverride.useParallelGop, true);
+  assert.equal(plan4kUltraOverride.vramSafeWorkerCap, 8);
   assert.equal(plan4kUltraOverride.encoderQueueLimit, 2);
   assert.equal(plan4kUltraOverride.singlePassUnsignedTarget, false);
 
-  // At 1440p Ultra 120fps with override=8, also strictly cap to 1 worker to prevent VRAM exhaustion
+  // At 1440p Ultra 120fps with override=8, honor multi-worker Parallel GOP up to VRAM safety cap
   const plan1440pUltraOverride = computeAdaptivePipelinePlan({
     mode: 'max-throughput',
     quality: 'ultra',
@@ -175,11 +174,11 @@ test('computeAdaptivePipelinePlan scales up to 8 workers, parallel GOP, and zero
     totalFrames: 360,
     workerThreadsOverride: 8,
   });
-  assert.equal(plan1440pUltraOverride.renderWorkerCount, 1);
-  assert.equal(plan1440pUltraOverride.useParallelGop, false);
-  assert.equal(plan1440pUltraOverride.vramSafeWorkerCap, 1);
+  assert.equal(plan1440pUltraOverride.renderWorkerCount, 8);
+  assert.equal(plan1440pUltraOverride.useParallelGop, true);
+  assert.equal(plan1440pUltraOverride.vramSafeWorkerCap, 8);
 
-  // On Software GL at 4K Ultra, strictly force 1 worker even with override=8
+  // On Software GL at 4K Ultra with explicit override=8, allocate multiple workers within software-GL VRAM ceiling
   const plan4kSoftwareGl = computeAdaptivePipelinePlan({
     mode: 'max-throughput',
     quality: 'ultra',
@@ -195,8 +194,27 @@ test('computeAdaptivePipelinePlan scales up to 8 workers, parallel GOP, and zero
     totalFrames: 240,
     workerThreadsOverride: 8,
   });
-  assert.equal(plan4kSoftwareGl.renderWorkerCount, 1);
-  assert.equal(plan4kSoftwareGl.useParallelGop, false);
+  assert.ok(plan4kSoftwareGl.renderWorkerCount >= 4);
+  assert.equal(plan4kSoftwareGl.useParallelGop, true);
+
+  // In Balanced mode on 4-core Software GL (720p, 45 frames), still use >=2 workers for Parallel GOP
+  const planBalancedSw = computeAdaptivePipelinePlan({
+    mode: 'balanced',
+    quality: 'standard',
+    width: 1280,
+    height: 720,
+    fps: 30,
+    hardwareConcurrency: 4,
+    isSoftwareGl: true,
+    pboAsyncSupported: true,
+    workerSupported: true,
+    workerWebCodecsSupported: true,
+    offscreenWebglSupported: true,
+    totalFrames: 45,
+    deviceMemoryGB: 8,
+  });
+  assert.ok(planBalancedSw.renderWorkerCount >= 2);
+  assert.equal(planBalancedSw.useParallelGop, true);
 
   const previewSw = computeAdaptivePipelinePlan({
     mode: 'max-throughput',
@@ -250,8 +268,8 @@ test('AdaptivePipelineController backs off under heap/encoder pressure and recov
   assert.equal(ctrl.getCurrentInFlightCap(), initialCap);
 });
 
-test('computeAdaptivePipelinePlan disables MSAA above 1080p and caps mobile/1440p+ to 1 worker', () => {
-  // 1440p standard must cap to 1 worker and 0 MSAA samples to prevent VRAM crash
+test('computeAdaptivePipelinePlan enables multi-worker Parallel GOP on 1440p/mobile while protecting tiny-memory devices', () => {
+  // 1440p standard with override=8 disables MSAA (>1080p) and schedules multiple parallel GOP workers
   const plan1440Standard = computeAdaptivePipelinePlan({
     mode: 'max-throughput',
     quality: 'standard',
@@ -267,13 +285,13 @@ test('computeAdaptivePipelinePlan disables MSAA above 1080p and caps mobile/1440
     totalFrames: 180,
     workerThreadsOverride: 8,
   });
-  assert.equal(plan1440Standard.renderWorkerCount, 1);
-  assert.equal(plan1440Standard.vramSafeWorkerCap, 1);
-  assert.equal(plan1440Standard.useParallelGop, false);
+  assert.equal(plan1440Standard.renderWorkerCount, 8);
+  assert.equal(plan1440Standard.vramSafeWorkerCap, 8);
+  assert.equal(plan1440Standard.useParallelGop, true);
   assert.equal(plan1440Standard.recommendedMsaaSamples, 0);
-  assert.ok(plan1440Standard.gopFrames >= 12 && plan1440Standard.gopFrames <= 36);
+  assert.ok(plan1440Standard.gopFrames >= 6 && plan1440Standard.gopFrames <= 45);
 
-  // Android/mobile at 1080p must cap to 1 worker and 0 MSAA
+  // Android/mobile at 1080p uses >=2 workers safely and 0 MSAA
   const planMobile1080 = computeAdaptivePipelinePlan({
     mode: 'performance',
     quality: 'high',
@@ -290,12 +308,12 @@ test('computeAdaptivePipelinePlan disables MSAA above 1080p and caps mobile/1440
     isMobile: true,
     deviceMemoryGB: 6,
   });
-  assert.equal(planMobile1080.renderWorkerCount, 1);
-  assert.equal(planMobile1080.useParallelGop, false);
+  assert.ok(planMobile1080.renderWorkerCount >= 2);
+  assert.equal(planMobile1080.useParallelGop, true);
   assert.equal(planMobile1080.recommendedMsaaSamples, 0);
   assert.equal(planMobile1080.encoderQueueLimit, 2);
 
-  // Android/mobile at 720p must also cap to 1 worker
+  // Android/mobile at 720p (4GB+ RAM) scales up to >=2 parallel GOP workers
   const planMobile720 = computeAdaptivePipelinePlan({
     mode: 'max-throughput',
     quality: 'standard',
@@ -312,7 +330,27 @@ test('computeAdaptivePipelinePlan disables MSAA above 1080p and caps mobile/1440
     isMobile: true,
     deviceMemoryGB: 4,
   });
-  assert.equal(planMobile720.renderWorkerCount, 1);
-  assert.equal(planMobile720.useParallelGop, false);
+  assert.ok(planMobile720.renderWorkerCount >= 2);
+  assert.equal(planMobile720.useParallelGop, true);
+
+  // Genuinely tiny-memory (<=2GB) mobile device at 4K auto-mode stays safely on 1 worker
+  const planTinyMemMobile4k = computeAdaptivePipelinePlan({
+    mode: 'performance',
+    quality: 'high',
+    width: 3840,
+    height: 2160,
+    fps: 30,
+    hardwareConcurrency: 4,
+    isSoftwareGl: false,
+    pboAsyncSupported: true,
+    workerSupported: true,
+    workerWebCodecsSupported: true,
+    offscreenWebglSupported: true,
+    totalFrames: 120,
+    isMobile: true,
+    deviceMemoryGB: 2,
+  });
+  assert.equal(planTinyMemMobile4k.renderWorkerCount, 1);
+  assert.equal(planTinyMemMobile4k.useParallelGop, false);
 });
 
