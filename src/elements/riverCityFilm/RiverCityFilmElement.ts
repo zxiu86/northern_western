@@ -21,6 +21,7 @@ import {
   WATERFRONT_HOUSES,
   evaluateRiverCityFilmTimeline,
 } from '../shared/riverCityFilm/RiverCityFilmTimeline';
+import type { HouseGroupLayoutConfig } from '../../world/HouseGateSolver';
 import {
   BridgeWarningRig,
   FilmVehicleRig,
@@ -82,6 +83,15 @@ export function createRiverCityFilmElement(manifest: ElementManifest): ElementIn
   let meshCount = 0;
   let triangleEstimate = 0;
   let narrationAudio: HTMLAudioElement | null = null;
+  let activeHouseGroupLayout: HouseGroupLayoutConfig | null = null;
+
+  const readLayoutFromContext = (ctx: ElementContext | null): HouseGroupLayoutConfig | null => {
+    const candidate = ctx?.settings?.houseGroupLayout as HouseGroupLayoutConfig | undefined;
+    if (candidate && Array.isArray(candidate.houses) && candidate.houses.length === 10) {
+      return candidate;
+    }
+    return null;
+  };
 
   const ensureNarrationAudio = (): HTMLAudioElement | null => {
     if (narrationAudio) return narrationAudio;
@@ -215,10 +225,12 @@ export function createRiverCityFilmElement(manifest: ElementManifest): ElementIn
       }
     }
 
-    // 4. Hero House #1 + Badge #1 + RTL Calligraphy Nameplate
+    // 4. Hero House #1 + RTL Calligraphy Nameplate (dynamically reflects relocated position & front-gate yaw)
     if (heroHouseRig) {
       const hh = state.heroHouse;
       heroHouseRig.root.visible = hh.visible;
+      heroHouseRig.root.position.set(hh.position.x, hh.position.y, hh.position.z);
+      heroHouseRig.root.rotation.y = hh.yaw;
       heroHouseRig.windowGlowMat.emissiveIntensity =
         0.24 + hh.interiorGlow * 1.15 + nightBoost;
       heroHouseRig.porchLanternMat.emissiveIntensity =
@@ -245,7 +257,7 @@ export function createRiverCityFilmElement(manifest: ElementManifest): ElementIn
       }
     }
 
-    // 5. Neighboring 9 Waterfront Houses (First 10-House Neighborhood nearest the river)
+    // 5. Neighboring 9 Waterfront Houses (Total 10 nearest the river or relocated district)
     let neighborPresence = 0;
     for (let i = 0; i < neighborRigs.length; i++) {
       const rig = neighborRigs[i];
@@ -256,9 +268,17 @@ export function createRiverCityFilmElement(manifest: ElementManifest): ElementIn
       }
       rig.root.visible = true;
       rig.root.position.set(nState.position.x, nState.position.y, nState.position.z);
+      rig.root.rotation.y = nState.yaw;
       rig.windowGlowMat.emissiveIntensity = 0.36 + nState.interiorGlow * 0.82 + nightBoost;
       rig.porchLightMat.emissiveIntensity = 0.85 + nState.interiorGlow * 0.9 + nightBoost;
       neighborPresence = Math.max(neighborPresence, nState.riseProgress);
+    }
+    if (neighborAccentLights.length >= 2) {
+      const cx = activeHouseGroupLayout?.anchorCenter.x ?? -128;
+      const cz = activeHouseGroupLayout?.anchorCenter.z ?? 84;
+      const gy = state.heroHouse.position.y;
+      neighborAccentLights[0].position.set(cx - 30, gy + 8.5, cz - 6);
+      neighborAccentLights[1].position.set(cx + 35, gy + 8.5, cz + 10);
     }
     for (let i = 0; i < neighborAccentLights.length; i++) {
       neighborAccentLights[i].intensity = neighborPresence * (1.25 + nightBoost * 0.7);
@@ -334,7 +354,7 @@ export function createRiverCityFilmElement(manifest: ElementManifest): ElementIn
     ensureCameraControl();
     syncAudioToPlayState(true, cinematicTime, elementCtx?.animation.speed ?? 1);
     const aspect = getViewportAspect(defaultEnv);
-    const state = evaluateRiverCityFilmTimeline(cinematicTime, aspect);
+    const state = evaluateRiverCityFilmTimeline(cinematicTime, aspect, activeHouseGroupLayout);
     applyFrameState(state, defaultEnv, hasOwnedCamera);
     lastAppliedTime = cinematicTime;
     lastAppliedAspect = aspect;
@@ -398,7 +418,7 @@ export function createRiverCityFilmElement(manifest: ElementManifest): ElementIn
     elementCtx?.setAnimationActive?.(false);
     ensureCameraControl();
     const aspect = getViewportAspect(defaultEnv);
-    const state = evaluateRiverCityFilmTimeline(clamped, aspect);
+    const state = evaluateRiverCityFilmTimeline(clamped, aspect, activeHouseGroupLayout);
     applyFrameState(state, defaultEnv, hasOwnedCamera);
     lastAppliedTime = clamped;
     lastAppliedAspect = aspect;
@@ -409,6 +429,7 @@ export function createRiverCityFilmElement(manifest: ElementManifest): ElementIn
 
     build(ctx: ElementContext): THREE.Group {
       elementCtx = ctx;
+      activeHouseGroupLayout = readLayoutFromContext(ctx);
       syncStageInverseTransform(ctx);
 
       const plinthMat = tracker.trackMat(
@@ -519,6 +540,7 @@ export function createRiverCityFilmElement(manifest: ElementManifest): ElementIn
 
     mount(ctx: ElementContext): void {
       elementCtx = ctx;
+      activeHouseGroupLayout = readLayoutFromContext(ctx);
       syncStageInverseTransform(ctx);
       mode = 'idle';
       cinematicTime = 0;
@@ -555,7 +577,11 @@ export function createRiverCityFilmElement(manifest: ElementManifest): ElementIn
           cinematicTime = RIVER_CITY_FILM_DURATION_SECONDS;
           mode = 'completed';
           syncAudioToPlayState(false, cinematicTime);
-          const endFrame = evaluateRiverCityFilmTimeline(cinematicTime, aspect);
+          const endFrame = evaluateRiverCityFilmTimeline(
+            cinematicTime,
+            aspect,
+            activeHouseGroupLayout
+          );
           applyFrameState(endFrame, env, hasOwnedCamera);
           lastAppliedTime = cinematicTime;
           lastAppliedAspect = aspect;
@@ -566,7 +592,11 @@ export function createRiverCityFilmElement(manifest: ElementManifest): ElementIn
         }
 
         syncAudioToPlayState(true, cinematicTime, speed);
-        const frame = evaluateRiverCityFilmTimeline(cinematicTime, aspect);
+        const frame = evaluateRiverCityFilmTimeline(
+          cinematicTime,
+          aspect,
+          activeHouseGroupLayout
+        );
         applyFrameState(frame, env, hasOwnedCamera);
         lastAppliedTime = cinematicTime;
         lastAppliedAspect = aspect;
@@ -580,7 +610,11 @@ export function createRiverCityFilmElement(manifest: ElementManifest): ElementIn
         Math.abs(lastAppliedAspect - aspect) > 0.01 ||
         Math.abs(lastNightFactor - env.nightFactor) > 0.01
       ) {
-        const frame = evaluateRiverCityFilmTimeline(cinematicTime, aspect);
+        const frame = evaluateRiverCityFilmTimeline(
+          cinematicTime,
+          aspect,
+          activeHouseGroupLayout
+        );
         applyFrameState(frame, env, false);
         lastAppliedTime = cinematicTime;
         lastAppliedAspect = aspect;
@@ -590,6 +624,7 @@ export function createRiverCityFilmElement(manifest: ElementManifest): ElementIn
 
     evaluateAt(timeSeconds: number, env: EnvironmentUpdateState): void {
       if (tracker.isDisposed() || !elementCtx) return;
+      activeHouseGroupLayout = readLayoutFromContext(elementCtx);
       const clamped = Math.max(0, Math.min(RIVER_CITY_FILM_DURATION_SECONDS, timeSeconds));
       cinematicTime = clamped;
       worldStageGroup.visible = true;
@@ -599,7 +634,7 @@ export function createRiverCityFilmElement(manifest: ElementManifest): ElementIn
       }
 
       const aspect = getViewportAspect(env);
-      const frame = evaluateRiverCityFilmTimeline(clamped, aspect);
+      const frame = evaluateRiverCityFilmTimeline(clamped, aspect, activeHouseGroupLayout);
       applyFrameState(frame, env, true);
       lastAppliedTime = clamped;
       lastAppliedAspect = aspect;
@@ -608,6 +643,22 @@ export function createRiverCityFilmElement(manifest: ElementManifest): ElementIn
 
     onInteract(action: string): void {
       if (tracker.isDisposed()) return;
+      if (action === 'settings-updated') {
+        activeHouseGroupLayout = readLayoutFromContext(elementCtx);
+        lastAppliedTime = -1;
+        if (mode !== 'idle' && elementCtx) {
+          const aspect = getViewportAspect(defaultEnv);
+          const frame = evaluateRiverCityFilmTimeline(
+            cinematicTime,
+            aspect,
+            activeHouseGroupLayout
+          );
+          applyFrameState(frame, defaultEnv, hasOwnedCamera);
+          lastAppliedTime = cinematicTime;
+          lastAppliedAspect = aspect;
+        }
+        return;
+      }
       if (action === 'play' || action === 'resume') {
         startPlayback(false);
       } else if (action === 'pause') {

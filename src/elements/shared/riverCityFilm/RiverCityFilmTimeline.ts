@@ -11,6 +11,12 @@ import {
   getTerrainGroundHeight,
   offsetAlongBridge,
 } from '../../../data/worldConfig';
+import {
+  BASE_WATERFRONT_HOUSE_TEMPLATE,
+  HouseGroupLayoutConfig,
+  computeFrontGateEmergenceCamera,
+  solveFrontGateOrientation,
+} from '../../../world/HouseGateSolver';
 
 export const RIVER_CITY_FILM_DURATION_SECONDS = 90.0;
 export const RIVER_CITY_AUDIO_DURATION_SECONDS = 49.162438;
@@ -393,74 +399,35 @@ function isClearSouthPlot(
 // 1. Hero House #1 + 9 Neighbor Waterfront Houses (10 Houses Nearest the River)
 // ---------------------------------------------------------------------------
 
-const HERO_HOUSE_RAW = { x: -102, z: 76, yaw: -0.156 };
+const HERO_HOUSE_RAW = {
+  x: BASE_WATERFRONT_HOUSE_TEMPLATE[0].x,
+  z: BASE_WATERFRONT_HOUSE_TEMPLATE[0].z,
+  yaw: solveFrontGateOrientation(
+    BASE_WATERFRONT_HOUSE_TEMPLATE[0].x,
+    BASE_WATERFRONT_HOUSE_TEMPLATE[0].z,
+    'south'
+  ).yaw,
+};
 
-// Harmonious 2x5 riverfront crescent (5 front-row villas hugging the river promenade + 5 aligned avenue villas behind)
-// with a cohesive warm limestone / sandstone / sage / slate architectural palette.
-const NEIGHBOR_CANDIDATES: Array<{
-  x: number;
-  z: number;
-  yaw: number;
-  archetype: 0 | 1 | 2 | 3;
-  scale: number;
-  wallHex: string;
-  accentHex: string;
-  roofHex: string;
-}> = [
-  // Row 1 adjacent flanks (emerge first around Hero House #1)
-  { x: -130, z: 70, yaw: -0.127, archetype: 1, scale: 0.98, wallHex: '#f1eae0', accentHex: '#6b5344', roofHex: '#7d4431' },
-  { x: -74,  z: 82, yaw: -0.182, archetype: 2, scale: 0.98, wallHex: '#e7dccb', accentHex: '#4b5563', roofHex: '#64748b' },
-  // Row 1 outer riverfront villas
-  { x: -158, z: 66, yaw: -0.096, archetype: 3, scale: 0.97, wallHex: '#e4ded3', accentHex: '#785a40', roofHex: '#8d4833' },
-  { x: -186, z: 62, yaw: -0.067, archetype: 0, scale: 0.97, wallHex: '#ede6d9', accentHex: '#475569', roofHex: '#687788' },
-  // Row 2 avenue-facing inner villas (directly behind Row 1 with even 26m courtyard separation)
-  { x: -102, z: 102, yaw: -0.156, archetype: 3, scale: 0.96, wallHex: '#e8e2d5', accentHex: '#5b4e42', roofHex: '#745946' },
-  { x: -130, z: 96,  yaw: -0.127, archetype: 0, scale: 0.96, wallHex: '#f0ece4', accentHex: '#475569', roofHex: '#64748b' },
-  { x: -74,  z: 108, yaw: -0.182, archetype: 1, scale: 0.96, wallHex: '#e3d5c0', accentHex: '#7c5338', roofHex: '#8a4632' },
-  // Row 2 outer avenue villas
-  { x: -158, z: 92, yaw: -0.096, archetype: 2, scale: 0.95, wallHex: '#e5e8df', accentHex: '#475569', roofHex: '#5c6b7d' },
-  { x: -186, z: 88, yaw: -0.067, archetype: 1, scale: 0.95, wallHex: '#ece3d5', accentHex: '#6c584c', roofHex: '#7a4534' },
-];
-
-export const WATERFRONT_HOUSES: readonly WaterfrontHouseSpec[] = (() => {
-  const list: WaterfrontHouseSpec[] = [
-    {
-      id: 'waterfront-house-1',
-      index: 1,
-      archetype: 0,
-      x: HERO_HOUSE_RAW.x,
-      y: getTerrainGroundHeight(HERO_HOUSE_RAW.x, HERO_HOUSE_RAW.z),
-      z: HERO_HOUSE_RAW.z,
-      yaw: HERO_HOUSE_RAW.yaw,
-      scale: 1.04,
-      wallHex: '#eee6da',
-      accentHex: '#b45309',
-      roofHex: '#85422f',
-      emergeAtSeconds: 0.0, // Hero House #1 stands throughout
-    },
-  ];
-
-  NEIGHBOR_CANDIDATES.forEach((cand, idx) => {
-    const num = idx + 2;
-    list.push({
-      id: `waterfront-house-${num}`,
-      index: num,
-      archetype: cand.archetype,
-      x: cand.x,
-      y: getTerrainGroundHeight(cand.x, cand.z),
-      z: cand.z,
-      yaw: cand.yaw,
-      scale: cand.scale,
-      wallHex: cand.wallHex,
-      accentHex: cand.accentHex,
-      roofHex: cand.roofHex,
-      // Stagger emergence cleanly across Act VII pullback (56.0s -> 63.6s)
-      emergeAtSeconds: 56.0 + idx * 0.85,
-    });
-  });
-
-  return list;
-})();
+export const WATERFRONT_HOUSES: readonly WaterfrontHouseSpec[] = BASE_WATERFRONT_HOUSE_TEMPLATE.map(
+  (tpl) => {
+    const gate = solveFrontGateOrientation(tpl.x, tpl.z, 'south');
+    return {
+      id: tpl.id,
+      index: tpl.index,
+      archetype: tpl.archetype,
+      x: tpl.x,
+      y: getTerrainGroundHeight(tpl.x, tpl.z),
+      z: tpl.z,
+      yaw: gate.yaw,
+      scale: tpl.scale,
+      wallHex: tpl.wallHex,
+      accentHex: tpl.accentHex,
+      roofHex: tpl.roofHex,
+      emergeAtSeconds: tpl.emergeAtSeconds,
+    };
+  }
+);
 
 export const HERO_HOUSE_1_SPEC = WATERFRONT_HOUSES[0];
 
@@ -849,169 +816,170 @@ interface CameraKeyframe {
   fov: number;
 }
 
-const CAMERA_KEYFRAMES: readonly CameraKeyframe[] = [
-  // 0.00 - 8.50: Act I — Cinematic golden-sunset sweep clearing all tall skyscrapers smoothly
-  {
-    t: 0.0,
-    pos: { x: -248, y: 108, z: 368 },
-    target: { x: 26, y: 30, z: 152 },
-    fov: 46,
-  },
-  {
-    t: 5.0,
-    pos: { x: -102, y: 122, z: 388 },
-    target: { x: 64, y: 30, z: 142 },
-    fov: 46,
-  },
-  // 8.50 - 21.00: Act II — 7-day countdown & unknown kingdom mood over the towering South skyline
-  {
-    t: 10.5,
-    pos: { x: 74, y: 132, z: 364 },
-    target: { x: 18, y: 24, z: 102 },
-    fov: 47,
-  },
-  {
-    t: 16.0,
-    pos: { x: 176, y: 134, z: 286 },
-    target: { x: -24, y: 20, z: 92 },
-    fov: 47,
-  },
-  {
-    t: 21.0,
-    pos: { x: 108, y: 120, z: 234 },
-    target: { x: -62, y: 14, z: 102 },
-    fov: 46,
-  },
-  // 21.00 - 34.50: Act III — Extended city vanish (21.8 -> 30.0s) + generous empty-city vista pause (30.0 -> 34.5s)
-  {
-    t: 25.5,
-    pos: { x: 12, y: 92, z: 206 },
-    target: { x: -84, y: 10, z: 96 },
-    fov: 45,
-  },
-  {
-    t: 30.0,
-    pos: { x: -42, y: 74, z: 186 },
-    target: { x: -98, y: 6.5, z: 82 },
-    fov: 45,
-  },
-  {
-    t: 34.5,
-    pos: { x: -68, y: 52, z: 158 },
-    target: { x: -102, y: 5.0, z: 76 },
-    fov: 44,
-  },
-  // 34.50 - 55.50: Act IV–VI — Unbroken, fluid swoop toward Hero House #1 -> Crest #1 -> Door Plaque ("اسمك هنا")
-  {
-    t: 38.0,
-    pos: { x: -86, y: 26, z: 126 },
-    target: { x: -102, y: 4.8, z: 76 },
-    fov: 43,
-  },
-  {
-    t: 41.5,
-    pos: { x: -96, y: 13.8, z: 105 },
-    target: { x: -102.5, y: 5.4, z: 76.5 },
-    fov: 41,
-  },
-  {
-    t: 45.0,
-    pos: { x: -101.8, y: 8.6, z: 94.5 },
-    target: { x: -103.2, y: 4.7, z: 77.8 },
-    fov: 39,
-  },
-  {
-    t: 48.2,
-    pos: { x: -103.8, y: 5.4, z: 86.8 },
-    target: { x: -103.5, y: 4.5, z: 78.4 },
-    fov: 37,
-  },
-  {
-    t: 52.8,
-    pos: { x: -105.8, y: 5.7, z: 87.6 },
-    target: { x: -103.3, y: 4.4, z: 78.2 },
-    fov: 38,
-  },
-  // 55.50 - 68.50: Act VII — Continuous pullback & rise as 9 neighbor waterfront houses emerge in harmony
-  {
-    t: 55.5,
-    pos: { x: -97.5, y: 13.5, z: 104.5 },
-    target: { x: -108, y: 4.6, z: 78 },
-    fov: 42,
-  },
-  {
-    t: 59.5,
-    pos: { x: -112, y: 36, z: 156 },
-    target: { x: -128, y: 5.0, z: 84 },
-    fov: 46,
-  },
-  {
-    t: 64.5,
-    pos: { x: -130, y: 64, z: 206 },
-    target: { x: -130, y: 5.0, z: 85 },
-    fov: 48,
-  },
-  {
-    t: 68.5,
-    pos: { x: -94, y: 52, z: 184 },
-    target: { x: -72, y: 6.0, z: 62 },
-    fov: 46,
-  },
-  // 68.50 - 77.50: Act VIII — Bridge warning barrier & halted food supply trucks
-  {
-    t: 72.5,
-    pos: { x: -24, y: 29, z: 82 },
-    target: { x: 18, y: 6.0, z: -26 },
-    fov: 44,
-  },
-  {
-    t: 77.5,
-    pos: { x: 2, y: 26, z: 62 },
-    target: { x: 20, y: 5.5, z: -36 },
-    fov: 44,
-  },
-  // 77.50 - 85.00: Act IX — Align toward River, Bridge & 10-House City Neighborhood
-  {
-    t: 81.5,
-    pos: { x: -48, y: 39, z: 146 },
-    target: { x: -50, y: 5.2, z: 16 },
-    fov: 46,
-  },
-  {
-    t: 85.0,
-    pos: { x: -62, y: 48, z: 186 },
-    target: { x: -62, y: 5.0, z: 26 },
-    fov: 48,
-  },
-];
-
 const PULLBACK_START_SECONDS = 85.0;
-const PULLBACK_START_POS = { x: -62, y: 48, z: 186 };
-const PULLBACK_TARGET = { x: -62, y: 5.0, z: 26 };
-const PULLBACK_FOV = 48;
+
+function localToWorldOnHouse(
+  h: Pick<WaterfrontHouseSpec, 'x' | 'y' | 'z' | 'yaw' | 'scale'>,
+  lx: number,
+  ly: number,
+  lz: number
+): Vec3 {
+  const c = Math.cos(h.yaw);
+  const s = Math.sin(h.yaw);
+  const wx = h.x + (lx * c + lz * s) * h.scale;
+  const wz = h.z + (-lx * s + lz * c) * h.scale;
+  const wy = h.y + ly * h.scale;
+  return {
+    x: Number(wx.toFixed(2)),
+    y: Number(wy.toFixed(2)),
+    z: Number(wz.toFixed(2)),
+  };
+}
+
+function buildKeyframesForHouses(
+  houses: readonly WaterfrontHouseSpec[],
+  isRelocated: boolean,
+  viewportAspect: number
+): {
+  keyframes: CameraKeyframe[];
+  pullbackStartPos: Vec3;
+  pullbackTarget: Vec3;
+  pullbackFov: number;
+} {
+  const h1 = houses[0] ?? HERO_HOUSE_1_SPEC;
+  const emergence = computeFrontGateEmergenceCamera(houses, viewportAspect);
+
+  // Front-door plaque sits at local (-1.05, 2.98, 2.48) on Hero House #1 facing local +Z
+  const doorPlaqueTarget = localToWorldOnHouse(h1, -1.05, 2.95, 2.48);
+  const houseCenterTarget = { x: h1.x, y: h1.y + 3.6, z: h1.z };
+
+  const p345 = localToWorldOnHouse(h1, 22, 48, 80);
+  const p380 = localToWorldOnHouse(h1, 10, 23, 50);
+  const p415 = localToWorldOnHouse(h1, 2.8, 12.2, 29.5);
+  const p450 = localToWorldOnHouse(h1, -0.4, 7.1, 18.2);
+  const p482 = localToWorldOnHouse(h1, -1.25, 3.9, 10.6);
+  const p528 = localToWorldOnHouse(h1, -3.4, 4.2, 11.4);
+  const p555 = localToWorldOnHouse(h1, 3.5, 11.8, 28.5);
+
+  const p595: Vec3 = {
+    x: Number(lerp(p555.x, emergence.position.x, 0.56).toFixed(2)),
+    y: Number(lerp(p555.y, emergence.position.y, 0.54).toFixed(2)),
+    z: Number(lerp(p555.z, emergence.position.z, 0.56).toFixed(2)),
+  };
+  const t595: Vec3 = {
+    x: Number(lerp(h1.x, emergence.target.x, 0.72).toFixed(2)),
+    y: Number((emergence.centroid.y + 4.4).toFixed(2)),
+    z: Number(lerp(h1.z, emergence.target.z, 0.72).toFixed(2)),
+  };
+
+  const bridgeTargetX = 20;
+  const bridgeTargetZ = -32;
+  const p685: Vec3 = isRelocated
+    ? {
+        x: Number(lerp(emergence.position.x, -24, 0.38).toFixed(2)),
+        y: Number(Math.max(46, emergence.position.y * 0.86).toFixed(2)),
+        z: Number(lerp(emergence.position.z, 105, 0.36).toFixed(2)),
+      }
+    : { x: -94, y: 52, z: 184 };
+  const t685: Vec3 = isRelocated
+    ? {
+        x: Number(lerp(emergence.target.x, bridgeTargetX, 0.42).toFixed(2)),
+        y: 6.0,
+        z: Number(lerp(emergence.target.z, bridgeTargetZ, 0.42).toFixed(2)),
+      }
+    : { x: -72, y: 6.0, z: 62 };
+
+  const pullbackTarget: Vec3 = isRelocated
+    ? {
+        x: Number(((emergence.centroid.x + 10) * 0.45).toFixed(2)),
+        y: 5.0,
+        z: Number(((emergence.centroid.z - 20) * 0.42).toFixed(2)),
+      }
+    : { x: -62, y: 5.0, z: 26 };
+
+  const pullbackStartPos: Vec3 = isRelocated
+    ? {
+        x: Number((pullbackTarget.x - 18).toFixed(2)),
+        y: 62,
+        z: Number((pullbackTarget.z + 185).toFixed(2)),
+      }
+    : { x: -62, y: 48, z: 186 };
+
+  const keyframes: CameraKeyframe[] = [
+    // 0.00 - 8.50: Act I — Cinematic golden-sunset sweep over the bustling South skyline
+    { t: 0.0, pos: { x: -248, y: 108, z: 368 }, target: { x: 26, y: 30, z: 152 }, fov: 46 },
+    { t: 5.0, pos: { x: -102, y: 122, z: 388 }, target: { x: 64, y: 30, z: 142 }, fov: 46 },
+    // 8.50 - 21.00: Act II — 7-day countdown & unknown kingdom mood over South skyline
+    { t: 10.5, pos: { x: 74, y: 132, z: 364 }, target: { x: 18, y: 24, z: 102 }, fov: 47 },
+    { t: 16.0, pos: { x: 176, y: 134, z: 286 }, target: { x: -24, y: 20, z: 92 }, fov: 47 },
+    { t: 21.0, pos: { x: 108, y: 120, z: 234 }, target: { x: -62, y: 14, z: 102 }, fov: 46 },
+    // 21.00 - 34.50: Act III — Extended city vanish (21.8 -> 30.0s) + empty-city vista pause (30.0 -> 34.5s)
+    { t: 25.5, pos: { x: 12, y: 92, z: 206 }, target: { x: lerp(-84, h1.x, 0.45), y: 10, z: lerp(96, h1.z, 0.45) }, fov: 45 },
+    { t: 30.0, pos: { x: lerp(-42, p345.x, 0.52), y: 74, z: lerp(186, p345.z, 0.52) }, target: { x: lerp(-98, h1.x, 0.78), y: 6.5, z: lerp(82, h1.z, 0.78) }, fov: 45 },
+    { t: 34.5, pos: p345, target: houseCenterTarget, fov: 44 },
+    // 34.50 - 55.50: Act IV–VI — Fluid front-gate approach toward Hero House #1 & "اسمك هنا" door plaque
+    { t: 38.0, pos: p380, target: houseCenterTarget, fov: 43 },
+    { t: 41.5, pos: p415, target: { x: h1.x, y: h1.y + 3.9, z: h1.z }, fov: 41 },
+    { t: 45.0, pos: p450, target: doorPlaqueTarget, fov: 39 },
+    { t: 48.2, pos: p482, target: doorPlaqueTarget, fov: 37 },
+    { t: 52.8, pos: p528, target: doorPlaqueTarget, fov: 38 },
+    // 55.50 - 68.50: Act VII — Front-gate-aligned emergence framing showing ALL 10 houses & front gates
+    { t: 55.5, pos: p555, target: { x: lerp(h1.x, emergence.target.x, 0.35), y: h1.y + 4.4, z: lerp(h1.z, emergence.target.z, 0.35) }, fov: 42 },
+    { t: 59.5, pos: p595, target: t595, fov: 46 },
+    { t: 64.5, pos: emergence.position, target: emergence.target, fov: emergence.fov },
+    { t: 68.5, pos: p685, target: t685, fov: 46 },
+    // 68.50 - 77.50: Act VIII — Bridge warning barrier & halted food supply convoy
+    { t: 72.5, pos: { x: -24, y: 29, z: 82 }, target: { x: 18, y: 6.0, z: -26 }, fov: 44 },
+    { t: 77.5, pos: { x: 2, y: 26, z: 62 }, target: { x: 20, y: 5.5, z: -36 }, fov: 44 },
+    // 77.50 - 85.00: Act IX — Align toward River, Bridge & 10-House Neighborhood
+    {
+      t: 81.5,
+      pos: {
+        x: Number(lerp(2, pullbackStartPos.x, 0.65).toFixed(2)),
+        y: Number(lerp(26, pullbackStartPos.y, 0.62).toFixed(2)),
+        z: Number(lerp(62, pullbackStartPos.z, 0.65).toFixed(2)),
+      },
+      target: {
+        x: Number(lerp(20, pullbackTarget.x, 0.68).toFixed(2)),
+        y: 5.2,
+        z: Number(lerp(-36, pullbackTarget.z, 0.68).toFixed(2)),
+      },
+      fov: 46,
+    },
+    { t: 85.0, pos: pullbackStartPos, target: pullbackTarget, fov: 48 },
+  ];
+
+  return {
+    keyframes,
+    pullbackStartPos,
+    pullbackTarget,
+    pullbackFov: 48,
+  };
+}
 
 /**
  * Computes C1-continuous Bessel / weighted quadratic velocity tangent at keyframe `idx`
  * in world-units per second so uneven keyframe intervals never stop, freeze, or overshoot.
  */
 function keyframeSlopeAt(
+  keyframes: readonly CameraKeyframe[],
   idx: number,
   pick: (k: CameraKeyframe) => number
 ): number {
-  const n = CAMERA_KEYFRAMES.length;
+  const n = keyframes.length;
   if (n < 2) return 0;
   if (idx <= 0) {
-    const dt = Math.max(1e-4, CAMERA_KEYFRAMES[1].t - CAMERA_KEYFRAMES[0].t);
-    return (pick(CAMERA_KEYFRAMES[1]) - pick(CAMERA_KEYFRAMES[0])) / dt;
+    const dt = Math.max(1e-4, keyframes[1].t - keyframes[0].t);
+    return (pick(keyframes[1]) - pick(keyframes[0])) / dt;
   }
   if (idx >= n - 1) {
-    const dt = Math.max(1e-4, CAMERA_KEYFRAMES[n - 1].t - CAMERA_KEYFRAMES[n - 2].t);
-    return (pick(CAMERA_KEYFRAMES[n - 1]) - pick(CAMERA_KEYFRAMES[n - 2])) / dt;
+    const dt = Math.max(1e-4, keyframes[n - 1].t - keyframes[n - 2].t);
+    return (pick(keyframes[n - 1]) - pick(keyframes[n - 2])) / dt;
   }
-  const dtL = Math.max(1e-4, CAMERA_KEYFRAMES[idx].t - CAMERA_KEYFRAMES[idx - 1].t);
-  const dtR = Math.max(1e-4, CAMERA_KEYFRAMES[idx + 1].t - CAMERA_KEYFRAMES[idx].t);
-  const slopeL = (pick(CAMERA_KEYFRAMES[idx]) - pick(CAMERA_KEYFRAMES[idx - 1])) / dtL;
-  const slopeR = (pick(CAMERA_KEYFRAMES[idx + 1]) - pick(CAMERA_KEYFRAMES[idx])) / dtR;
+  const dtL = Math.max(1e-4, keyframes[idx].t - keyframes[idx - 1].t);
+  const dtR = Math.max(1e-4, keyframes[idx + 1].t - keyframes[idx].t);
+  const slopeL = (pick(keyframes[idx]) - pick(keyframes[idx - 1])) / dtL;
+  const slopeR = (pick(keyframes[idx + 1]) - pick(keyframes[idx])) / dtR;
   return (dtR * slopeL + dtL * slopeR) / (dtL + dtR);
 }
 
@@ -1032,31 +1000,41 @@ function hermiteValue(
 }
 
 function sampleHermiteChannel(
+  keyframes: readonly CameraKeyframe[],
   idx: number,
   u: number,
   span: number,
   pick: (k: CameraKeyframe) => number
 ): number {
-  const k1 = CAMERA_KEYFRAMES[idx];
-  const k2 = CAMERA_KEYFRAMES[Math.min(CAMERA_KEYFRAMES.length - 1, idx + 1)];
+  const k1 = keyframes[idx];
+  const k2 = keyframes[Math.min(keyframes.length - 1, idx + 1)];
   const p1 = pick(k1);
   const p2 = pick(k2);
-  const v1 = keyframeSlopeAt(idx, pick) * span;
-  const v2 = keyframeSlopeAt(Math.min(CAMERA_KEYFRAMES.length - 1, idx + 1), pick) * span;
+  const v1 = keyframeSlopeAt(keyframes, idx, pick) * span;
+  const v2 = keyframeSlopeAt(keyframes, Math.min(keyframes.length - 1, idx + 1), pick) * span;
   return hermiteValue(p1, p2, v1, v2, u);
 }
 
-function sampleCameraSpline(t: number, viewportAspect: number): { position: Vec3; target: Vec3; fov: number } {
+function sampleCameraSpline(
+  t: number,
+  viewportAspect: number,
+  houses: readonly WaterfrontHouseSpec[],
+  isRelocated: boolean
+): { position: Vec3; target: Vec3; fov: number } {
   const clamped = Math.max(0, Math.min(RIVER_CITY_FILM_DURATION_SECONDS, t));
   const aspect = Number.isFinite(viewportAspect) && viewportAspect > 0.2 ? viewportAspect : 16 / 9;
   const portraitBlend = clamp01((1.15 - aspect) / 0.58);
+  const rig = buildKeyframesForHouses(houses, isRelocated, aspect);
 
   // Final 5 seconds (85.0 -> 90.0s): strict zero-rotation straight backward dolly facing City & River
   if (clamped >= PULLBACK_START_SECONDS) {
-    const u = clamp01((clamped - PULLBACK_START_SECONDS) / (RIVER_CITY_FILM_DURATION_SECONDS - PULLBACK_START_SECONDS));
-    const dx = PULLBACK_START_POS.x - PULLBACK_TARGET.x;
-    const dy = PULLBACK_START_POS.y - PULLBACK_TARGET.y;
-    const dz = PULLBACK_START_POS.z - PULLBACK_TARGET.z;
+    const u = clamp01(
+      (clamped - PULLBACK_START_SECONDS) /
+        (RIVER_CITY_FILM_DURATION_SECONDS - PULLBACK_START_SECONDS)
+    );
+    const dx = rig.pullbackStartPos.x - rig.pullbackTarget.x;
+    const dy = rig.pullbackStartPos.y - rig.pullbackTarget.y;
+    const dz = rig.pullbackStartPos.z - rig.pullbackTarget.z;
     const baseDist = Math.hypot(dx, dy, dz) || 1;
     const dirX = dx / baseDist;
     const dirY = dy / baseDist;
@@ -1067,34 +1045,34 @@ function sampleCameraSpline(t: number, viewportAspect: number): { position: Vec3
 
     return {
       position: {
-        x: PULLBACK_TARGET.x + dirX * totalDist,
-        y: PULLBACK_TARGET.y + dirY * totalDist,
-        z: PULLBACK_TARGET.z + dirZ * totalDist,
+        x: rig.pullbackTarget.x + dirX * totalDist,
+        y: rig.pullbackTarget.y + dirY * totalDist,
+        z: rig.pullbackTarget.z + dirZ * totalDist,
       },
-      target: { ...PULLBACK_TARGET },
-      fov: PULLBACK_FOV + portraitBlend * 8.0,
+      target: { ...rig.pullbackTarget },
+      fov: rig.pullbackFov + portraitBlend * 8.0,
     };
   }
 
   let idx = 0;
-  for (let i = 0; i < CAMERA_KEYFRAMES.length - 1; i++) {
-    if (clamped >= CAMERA_KEYFRAMES[i].t) idx = i;
+  for (let i = 0; i < rig.keyframes.length - 1; i++) {
+    if (clamped >= rig.keyframes[i].t) idx = i;
   }
-  const k1 = CAMERA_KEYFRAMES[idx];
-  const k2 = CAMERA_KEYFRAMES[Math.min(CAMERA_KEYFRAMES.length - 1, idx + 1)];
+  const k1 = rig.keyframes[idx];
+  const k2 = rig.keyframes[Math.min(rig.keyframes.length - 1, idx + 1)];
 
   const span = Math.max(1e-4, k2.t - k1.t);
   const u = clamp01((clamped - k1.t) / span);
 
-  const px = sampleHermiteChannel(idx, u, span, (k) => k.pos.x);
-  const py = sampleHermiteChannel(idx, u, span, (k) => k.pos.y);
-  const pz = sampleHermiteChannel(idx, u, span, (k) => k.pos.z);
+  const px = sampleHermiteChannel(rig.keyframes, idx, u, span, (k) => k.pos.x);
+  const py = sampleHermiteChannel(rig.keyframes, idx, u, span, (k) => k.pos.y);
+  const pz = sampleHermiteChannel(rig.keyframes, idx, u, span, (k) => k.pos.z);
 
-  const tx = sampleHermiteChannel(idx, u, span, (k) => k.target.x);
-  const ty = sampleHermiteChannel(idx, u, span, (k) => k.target.y);
-  const tz = sampleHermiteChannel(idx, u, span, (k) => k.target.z);
+  const tx = sampleHermiteChannel(rig.keyframes, idx, u, span, (k) => k.target.x);
+  const ty = sampleHermiteChannel(rig.keyframes, idx, u, span, (k) => k.target.y);
+  const tz = sampleHermiteChannel(rig.keyframes, idx, u, span, (k) => k.target.z);
 
-  const baseFov = sampleHermiteChannel(idx, u, span, (k) => k.fov);
+  const baseFov = sampleHermiteChannel(rig.keyframes, idx, u, span, (k) => k.fov);
 
   const pullbackFactor = 1 + portraitBlend * 0.34;
   const pos = {
@@ -1153,13 +1131,37 @@ export function evaluateCityVanishState(
 
 export function evaluateRiverCityFilmTimeline(
   timeSeconds: number,
-  viewportAspect = 16 / 9
+  viewportAspect = 16 / 9,
+  houseGroupLayout?: HouseGroupLayoutConfig | null
 ): RiverCityFilmFrameState {
   const t = Number.isFinite(timeSeconds)
     ? Math.max(0, Math.min(RIVER_CITY_FILM_DURATION_SECONDS, timeSeconds))
     : 0;
+  const isRelocated =
+    Boolean(houseGroupLayout) &&
+    houseGroupLayout!.mode === 'relocated' &&
+    houseGroupLayout!.houses.length === 10;
+
+  const activeHouses: readonly WaterfrontHouseSpec[] = isRelocated
+    ? houseGroupLayout!.houses.map((h) => ({
+        id: h.id,
+        index: h.index,
+        archetype: h.archetype,
+        x: h.x,
+        y: h.y,
+        z: h.z,
+        yaw: h.yaw,
+        scale: h.scale,
+        wallHex: h.wallHex,
+        accentHex: h.accentHex,
+        roofHex: h.roofHex,
+        emergeAtSeconds: h.emergeAtSeconds,
+      }))
+    : WATERFRONT_HOUSES;
+
+  const activeHero = activeHouses[0];
   const scene = getSceneAtTime(t);
-  const camera = sampleCameraSpline(t, viewportAspect);
+  const camera = sampleCameraSpline(t, viewportAspect, activeHouses, isRelocated);
 
   // Atmospheric threat mood: climbs smoothly on Act II ("بعد سبع أيام راح تختفي... مملكة مجهولة"),
   // peaks around 15-21s, fades cleanly before the lone Hero House #1 reveal (34.5s)
@@ -1201,9 +1203,12 @@ export function evaluateRiverCityFilmTimeline(
   });
 
   // South City buildings vanish cleanly in outer-to-inner poetic wave across 21.8 -> 30.0s
-  // Guaranteeing 100% cleared by 30.1s while camera glides across the empty city until 34.5s
+  // When Hero House #1 has been visually relocated, clear any static city building right on its footprint.
   let citySum = 0;
   const buildingStates: CityBuildingFrameState[] = CITY_BUILDINGS.map((b) => {
+    if (isRelocated && Math.hypot(b.x - activeHero.x, b.z - activeHero.z) < 14.5) {
+      return { visible: false, scaleFactor: 0.001, sinkY: -12, opacity: 0 };
+    }
     const state = evaluateCityVanishState(b.ringNorm, t);
     citySum += state.opacity;
     return state;
@@ -1216,12 +1221,12 @@ export function evaluateRiverCityFilmTimeline(
   const followHighlight =
     smoothstep(77.5, 78.7, t) * (1 - smoothstep(81.5, 83.0, t));
   const heroHouse: WaterfrontHouseState = {
-    id: HERO_HOUSE_1_SPEC.id,
+    id: activeHero.id,
     index: 1,
     visible: true,
-    position: { x: HERO_HOUSE_1_SPEC.x, y: HERO_HOUSE_1_SPEC.y, z: HERO_HOUSE_1_SPEC.z },
-    yaw: HERO_HOUSE_1_SPEC.yaw,
-    scale: HERO_HOUSE_1_SPEC.scale,
+    position: { x: activeHero.x, y: activeHero.y, z: activeHero.z },
+    yaw: activeHero.yaw,
+    scale: activeHero.scale,
     riseProgress: 1,
     interiorGlow: clamp01(0.28 + ownerWelcome * 0.72),
     highlightPulse: clamp01(followHighlight * (0.6 + 0.4 * Math.sin(t * 4.6))),
@@ -1237,8 +1242,8 @@ export function evaluateRiverCityFilmTimeline(
     glow: clamp01(doorPlateAppear * doorPlateHide * (0.45 + 0.55 * doorWriteProgress)),
   };
 
-  // Neighboring 9 Waterfront Houses (Total 10 houses nearest the river) — emerge smoothly 56.0 -> 64.5s as camera pulls away
-  const waterfrontHouses: WaterfrontHouseState[] = WATERFRONT_HOUSES.slice(1).map((spec) => {
+  // Neighboring 9 Waterfront Houses (Total 10 houses) — emerge smoothly 56.0 -> 64.5s aligned toward nearest streets
+  const waterfrontHouses: WaterfrontHouseState[] = activeHouses.slice(1).map((spec) => {
     const riseRaw = smoothstep(spec.emergeAtSeconds, spec.emergeAtSeconds + 1.4, t);
     const eased = easeOutCubic(riseRaw);
     const visible = riseRaw > 0.005;

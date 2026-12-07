@@ -17,6 +17,7 @@ import {
   getRiverCenterZ,
   getTerrainGroundHeight,
 } from '../data/worldConfig';
+import { solveFrontGateOrientation } from '../world/HouseGateSolver';
 
 export interface PlacementSlot {
   slotId: string;
@@ -120,7 +121,7 @@ export class Geography {
       [x + hw, z + hd],
     ];
     for (const [cx, cz] of corners) {
-      if (cx < -765 || cx > 765 || cz > 595) return false;
+      if (cx < -765 || cx > 765 || cz > 760) return false;
       if (!this.isPointOnSouthBank(cx, cz, 4)) return false;
       if (this.isPointInRiver(cx, cz)) return false;
       if (this.isPointInBridgeExclusionZone(cx, cz, 2)) return false;
@@ -240,7 +241,7 @@ export class Geography {
     const minX = -730;
     const maxX = 730;
     const minZ = 82;
-    const maxZ = 576;
+    const maxZ = 740;
     const stepX = 32;
     const stepZ = 28;
 
@@ -266,14 +267,14 @@ export class Geography {
         if (tooClose) continue;
 
         index += 1;
-        const yawOffset = (((row * 7 + index) % 5) - 2) * 0.06;
+        const gate = solveFrontGateOrientation(px, pz, 'south');
         slots.push({
           slotId: `south-slot-${index}`,
           region: 'south',
           x: px,
           y: this.getGroundHeightAt(px, pz),
           z: pz,
-          rotationY: Number((Math.PI + yawOffset).toFixed(4)),
+          rotationY: Number(gate.yaw.toFixed(4)),
         });
       }
     }

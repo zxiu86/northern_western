@@ -93,6 +93,7 @@ export function createLowPolyHouseElement(manifest) {
   const tracker = new ElementResourceTracker();
   const root = new THREE.Group();
   root.name = `element-${manifest?.id || 'house'}`;
+  root.userData.frontGateAxis = { x: 0, y: 0, z: 1 };
 
   let houseRoot = null;
   let globeLight = null;

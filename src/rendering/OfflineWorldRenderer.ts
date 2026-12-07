@@ -1326,6 +1326,7 @@ export async function renderAnimationJob(
             isCameraDirector: !isGroupTarget && settings.isCameraDirector,
             directorType: targetSummary.type,
             viewportAspect: width / Math.max(1, height),
+            houseGroupLayout: targetSummary.settings?.houseGroupLayout ?? null,
             elements: allElementSummaries,
             targetPlacement: targetSummary.placement,
             targetBoundingRadius: targetSummary.animation.boundingRadius ?? 10,

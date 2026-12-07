@@ -34,6 +34,11 @@ import { ScreenWakeLockManager } from './rendering/WakeLockManager';
 import type { SerializedEncodedChunk } from './rendering/workers/renderEncode.worker';
 import { AdminPage } from './ui/AdminPage';
 import { WorldUI } from './ui/WorldUI';
+import { DISTRICT_BY_ID, DistrictDefinition } from './world/DistrictDefinitions';
+import {
+  HouseGroupLayoutConfig,
+  getDefaultHouseGroupLayout,
+} from './world/HouseGateSolver';
 import { WorldPerformanceMetrics, WorldScene } from './world/WorldScene';
 import { MontageOverlayHost } from './montage/MontageOverlayHost';
 import { MontageRegistry, MontageRegistrySnapshot } from './montage/MontageRegistry';
@@ -55,6 +60,45 @@ import {
   stopLivePlayer,
   toggleLivePlayPause,
 } from './elements/shared/LiveAnimationPlayer';
+
+const HOUSE_GROUP_LAYOUT_STORAGE_KEY = 'rivercity_house_group_layout_v1';
+
+function loadSavedHouseGroupLayout(): HouseGroupLayoutConfig {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      const raw = window.localStorage.getItem(HOUSE_GROUP_LAYOUT_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as Partial<HouseGroupLayoutConfig>;
+        if (
+          parsed &&
+          parsed.version === 1 &&
+          Array.isArray(parsed.houses) &&
+          parsed.houses.length === 10 &&
+          typeof parsed.districtId === 'string' &&
+          parsed.districtId in DISTRICT_BY_ID &&
+          parsed.anchorCenter &&
+          typeof parsed.anchorCenter.x === 'number' &&
+          typeof parsed.anchorCenter.z === 'number'
+        ) {
+          return parsed as HouseGroupLayoutConfig;
+        }
+      }
+    }
+  } catch {
+    // Ignore storage read or parse error
+  }
+  return getDefaultHouseGroupLayout();
+}
+
+function saveHouseGroupLayout(layout: HouseGroupLayoutConfig): void {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.setItem(HOUSE_GROUP_LAYOUT_STORAGE_KEY, JSON.stringify(layout));
+    }
+  } catch {
+    // Ignore storage write quota errors
+  }
+}
 
 export default function App() {
   const mountRef = useRef<HTMLDivElement | null>(null);
@@ -124,6 +168,14 @@ export default function App() {
   const [cloudSync, setCloudSync] = useState<CloudSyncState>(() =>
     ResidentCloudStore.getState()
   );
+  const [houseGroupLayout, setHouseGroupLayout] = useState<HouseGroupLayoutConfig>(() =>
+    loadSavedHouseGroupLayout()
+  );
+  const houseGroupLayoutRef = useRef<HouseGroupLayoutConfig>(houseGroupLayout);
+  houseGroupLayoutRef.current = houseGroupLayout;
+  const [houseGroupMoveMode, setHouseGroupMoveMode] = useState(false);
+  const [showDistrictBoundaries, setShowDistrictBoundaries] = useState(true);
+  const [lastLayoutSyncAt, setLastLayoutSyncAt] = useState<string | null>(null);
   const livePlayerRef = useRef<LiveAnimationPlayerState>(livePlayer);
   livePlayerRef.current = livePlayer;
   const montageFrameHandlerRef = useRef<((frame: MontageFrameSync) => void) | null>(null);
@@ -170,6 +222,9 @@ export default function App() {
 
     // Hydrate world via Assist -> WorldAPI -> Core, then restore persisted houses (Local + Firebase)
     Assist.bootstrapWorld();
+    WorldAPI.updateElement('river-city-film-01', {
+      houseGroupLayout: houseGroupLayoutRef.current,
+    });
     const unsubMontage = MontageRegistry.subscribe((nextMontage) => {
       setMontageState(nextMontage);
     });
@@ -335,6 +390,7 @@ export default function App() {
     const initialConfig = configStoreRef.current!.getConfig();
     const worldScene = new WorldScene(container, {
       initialConfig,
+      initialHouseGroupLayout: houseGroupLayoutRef.current,
       onSelectElement: (id) => setSelectedElementId(id),
       onMetrics: (m) => setMetrics(m),
       onLivePlayerUpdate: (nextLive) => {
@@ -344,9 +400,28 @@ export default function App() {
       onAnimationFrameSync: (frame) => {
         montageFrameHandlerRef.current?.(frame);
       },
+      onHouseGroupPreview: (layout) => {
+        houseGroupLayoutRef.current = layout;
+        setHouseGroupLayout(layout);
+      },
+      onCommitHouseGroupLayout: (layout) => {
+        houseGroupLayoutRef.current = layout;
+        setHouseGroupLayout(layout);
+        saveHouseGroupLayout(layout);
+        WorldAPI.updateElement('river-city-film-01', { houseGroupLayout: layout });
+        setLastLayoutSyncAt(
+          new Date().toLocaleTimeString([], {
+            hour: '2-digit',
+            minute: '2-digit',
+            second: '2-digit',
+          })
+        );
+      },
     });
     sceneRef.current = worldScene;
     worldScene.setShowBridgeZones(showBridgeZones);
+    worldScene.setShowDistrictBoundaries(showDistrictBoundaries);
+    worldScene.setHouseGroupMoveMode(houseGroupMoveMode);
     setMetrics((prev) => ({
       ...prev,
       isSoftwareGl: worldScene.isSoftwareGl,
@@ -561,6 +636,15 @@ export default function App() {
   const handleToggleBridgeZones = useCallback((visible: boolean) => {
     setShowBridgeZones(visible);
     sceneRef.current?.setShowBridgeZones(visible);
+  }, []);
+
+  const handleToggleDistrictBoundaries = useCallback((visible: boolean) => {
+    setShowDistrictBoundaries(visible);
+    sceneRef.current?.setShowDistrictBoundaries(visible);
+  }, []);
+
+  const handleFocusDistrict = useCallback((district: DistrictDefinition) => {
+    sceneRef.current?.cameraController.focusCoords(district.cameraPosition, district.cameraFocus);
   }, []);
 
   const handleResetCamera = useCallback(() => {
@@ -795,6 +879,69 @@ export default function App() {
     [applyLivePlayerUpdate]
   );
 
+  const handleToggleHouseGroupMoveMode = useCallback(
+    (next?: boolean) => {
+      setHouseGroupMoveMode((prevMode) => {
+        const targetMode = typeof next === 'boolean' ? next : !prevMode;
+        if (
+          targetMode &&
+          livePlayerRef.current.active &&
+          livePlayerRef.current.targetId === 'river-city-film-01'
+        ) {
+          applyLivePlayerUpdate((prev) => stopLivePlayer(prev));
+        }
+        sceneRef.current?.setHouseGroupMoveMode(targetMode);
+        return targetMode;
+      });
+    },
+    [applyLivePlayerUpdate]
+  );
+
+  const handleResetHouseGroupLayout = useCallback(() => {
+    const def = getDefaultHouseGroupLayout();
+    houseGroupLayoutRef.current = def;
+    setHouseGroupLayout(def);
+    saveHouseGroupLayout(def);
+    sceneRef.current?.setHouseGroupLayout(def);
+    WorldAPI.updateElement('river-city-film-01', { houseGroupLayout: def });
+    setLastLayoutSyncAt(
+      new Date().toLocaleTimeString([], {
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+      })
+    );
+  }, []);
+
+  const handlePreviewHouseEmergence = useCallback(() => {
+    setHouseGroupMoveMode(false);
+    sceneRef.current?.setHouseGroupMoveMode(false);
+    if (MontageRegistry.getSnapshot().activeMontageId !== null) {
+      MontageRegistry.setActiveMontageId(null);
+    }
+    WorldAPI.updateElement('river-city-film-01', {
+      houseGroupLayout: houseGroupLayoutRef.current,
+    });
+    const filmEl = WorldAPI.listElements().find(
+      (e) => e.id === 'river-city-film-01' || e.type === 'river-city-film'
+    );
+    applyLivePlayerUpdate((prev) => {
+      const selected = selectLivePlayerTarget(
+        prev,
+        {
+          id: filmEl?.id ?? 'river-city-film-01',
+          name: filmEl?.name ?? 'قصة مدينة النهر — River City Narrative Film',
+          isCameraDirector: true,
+          durationSeconds: filmEl?.animation?.durationSeconds ?? 90,
+          targetKind: 'element',
+          groupId: null,
+        },
+        true
+      );
+      return setLivePlayerCameraMode(seekLivePlayer(selected, 63.6), 'follow');
+    });
+  }, [applyLivePlayerUpdate]);
+
   return (
     <main
       data-view-mode={viewMode}
@@ -949,6 +1096,15 @@ export default function App() {
               void MontageRegistry.refresh();
             }}
             onOpenAdmin={() => setViewMode('admin')}
+            houseGroupLayout={houseGroupLayout}
+            houseGroupMoveMode={houseGroupMoveMode}
+            showDistrictBoundaries={showDistrictBoundaries}
+            lastLayoutSyncAt={lastLayoutSyncAt}
+            onToggleHouseGroupMoveMode={handleToggleHouseGroupMoveMode}
+            onResetHouseGroupLayout={handleResetHouseGroupLayout}
+            onToggleDistrictBoundaries={handleToggleDistrictBoundaries}
+            onFocusDistrict={handleFocusDistrict}
+            onPreviewHouseEmergence={handlePreviewHouseEmergence}
           />
         </>
       )}

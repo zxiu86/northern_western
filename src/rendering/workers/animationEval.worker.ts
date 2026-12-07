@@ -3,6 +3,7 @@ import { CinematicTourSpline } from '../../elements/shared/CinematicTourPlanner'
 import { evaluateNightBattleTimeline } from '../../elements/shared/nightBattle/NightBattleTimeline';
 import { evaluateRiverCityFilmTimeline } from '../../elements/shared/riverCityFilm/RiverCityFilmTimeline';
 import { evaluateTwinPoleTimeline } from '../../elements/shared/twinPole/TwinPoleTimeline';
+import type { HouseGroupLayoutConfig } from '../../world/HouseGateSolver';
 import {
   computeElementShowcaseCamera,
   computeGroupShowcaseCamera,
@@ -24,6 +25,7 @@ export interface AnimationEvalInitMessage {
   isCameraDirector: boolean;
   directorType?: string;
   viewportAspect?: number;
+  houseGroupLayout?: HouseGroupLayoutConfig | null;
   elements: ElementSummary[];
   targetPlacement: PlacementAssignment;
   targetBoundingRadius: number;
@@ -66,7 +68,11 @@ workerSelf.onmessage = (ev: MessageEvent<AnimationEvalRequest>) => {
     } else if (msg.isCameraDirector && msg.directorType === 'river-city-film') {
       for (let i = 0; i < msg.totalFrames; i++) {
         const t = getFrameTimestampSeconds(i, msg.fps, msg.startOffsetSeconds);
-        const state = evaluateRiverCityFilmTimeline(t, viewportAspect);
+        const state = evaluateRiverCityFilmTimeline(
+          t,
+          viewportAspect,
+          msg.houseGroupLayout ?? null
+        );
         const base = i * STRIDE;
         poses[base] = state.camera.position.x;
         poses[base + 1] = state.camera.position.y;

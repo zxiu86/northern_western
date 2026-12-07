@@ -21,9 +21,24 @@ import { RoadsBuildResult, createRoads } from './Roads';
 import { TerrainBuildResult, createTerrain } from './Terrain';
 import { createCanvas2D, getCanvas2DContext } from './canvasUtils';
 import {
+  ElementResourceTracker,
   applyElementTextureAnisotropy,
   createSoftShadowTexture,
 } from '../elements/shared/materialUtils';
+import {
+  HeroHouseRig,
+  NeighborHouseRig,
+  buildHeroHouseRig,
+  buildWaterfrontNeighborHouseRig,
+  createRiverCitySharedResources,
+} from '../elements/shared/riverCityFilm/RiverCityFilmAssets';
+import { WATERFRONT_HOUSES } from '../elements/shared/riverCityFilm/RiverCityFilmTimeline';
+import { getTerrainGroundHeight } from '../data/worldConfig';
+import {
+  HouseGroupLayoutConfig,
+  getDefaultHouseGroupLayout,
+  relocateHouseCluster,
+} from './HouseGateSolver';
 import {
   LiveAnimationPlayerState,
   createInitialLivePlayerState,
@@ -309,6 +324,26 @@ export class WorldScene {
   private onMetrics?: (metrics: WorldPerformanceMetrics) => void;
   private onLivePlayerUpdate?: (state: LiveAnimationPlayerState) => void;
   private onAnimationFrameSync?: (frame: MontageFrameSync) => void;
+  private onHouseGroupPreview?: (layout: HouseGroupLayoutConfig) => void;
+  private onCommitHouseGroupLayout?: (layout: HouseGroupLayoutConfig) => void;
+
+  private readonly houseStageTracker = new ElementResourceTracker();
+  private readonly houseGroupStage = new THREE.Group();
+  private houseStageHeroRig: HeroHouseRig | null = null;
+  private readonly houseStageNeighborRigs: NeighborHouseRig[] = [];
+  private readonly houseStageArrows: THREE.ArrowHelper[] = [];
+  private houseStageFrameLine: THREE.LineLoop | null = null;
+  private houseStageFrameMat: THREE.LineBasicMaterial | null = null;
+  private houseStageDragPad: THREE.Mesh | null = null;
+  private houseStageDragPadMat: THREE.MeshBasicMaterial | null = null;
+  private activeHouseGroupLayout: HouseGroupLayoutConfig;
+  private houseGroupMoveMode = false;
+  private showDistrictBoundaries = true;
+  private isDraggingHouseGroup = false;
+  private readonly dragPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -1.4);
+  private readonly dragHitPoint = new THREE.Vector3();
+  private dragOffsetX = 0;
+  private dragOffsetZ = 0;
 
   private livePlayer: LiveAnimationPlayerState = createInitialLivePlayerState();
   private lastLivePlayerUiSyncMs = 0;
@@ -323,16 +358,23 @@ export class WorldScene {
     private readonly mountContainer: HTMLElement,
     options?: {
       initialConfig?: WorldConfig;
+      initialHouseGroupLayout?: HouseGroupLayoutConfig;
       onSelectElement?: (elementId: string | null) => void;
       onMetrics?: (metrics: WorldPerformanceMetrics) => void;
       onLivePlayerUpdate?: (state: LiveAnimationPlayerState) => void;
       onAnimationFrameSync?: (frame: MontageFrameSync) => void;
+      onHouseGroupPreview?: (layout: HouseGroupLayoutConfig) => void;
+      onCommitHouseGroupLayout?: (layout: HouseGroupLayoutConfig) => void;
     }
   ) {
     this.onSelectElement = options?.onSelectElement;
     this.onMetrics = options?.onMetrics;
     this.onLivePlayerUpdate = options?.onLivePlayerUpdate;
     this.onAnimationFrameSync = options?.onAnimationFrameSync;
+    this.onHouseGroupPreview = options?.onHouseGroupPreview;
+    this.onCommitHouseGroupLayout = options?.onCommitHouseGroupLayout;
+    this.activeHouseGroupLayout =
+      options?.initialHouseGroupLayout ?? getDefaultHouseGroupLayout();
     this.isSoftwareGl = detectSoftwareWebGL();
     this.activeConfig = sanitizeWorldConfig(options?.initialConfig, DEFAULT_WORLD_CONFIG);
 
@@ -504,6 +546,8 @@ export class WorldScene {
     this.elementsRoot.updateMatrix();
     this.scene.add(this.elementsRoot);
 
+    this.initHouseGroupStage();
+
     // Apply initial config immediately to all world layers
     this.applyWorldConfig(this.activeConfig, true);
 
@@ -575,8 +619,15 @@ export class WorldScene {
       });
       this.resizeObserver.observe(mountContainer);
     }
-    this.renderer.domElement.addEventListener('pointerdown', this.handlePointerDown);
-    this.renderer.domElement.addEventListener('pointerup', this.handlePointerUp);
+    this.renderer.domElement.addEventListener('pointerdown', this.handlePointerDown, {
+      capture: true,
+    });
+    this.renderer.domElement.addEventListener('pointermove', this.handlePointerMove, {
+      capture: true,
+    });
+    this.renderer.domElement.addEventListener('pointerup', this.handlePointerUp, {
+      capture: true,
+    });
     this.renderer.domElement.addEventListener('webglcontextlost', this.handleContextLost);
 
     if (!this.isSoftwareGl) {
@@ -609,6 +660,10 @@ export class WorldScene {
       getAnimationStats: () => Core.getAnimationStats(),
       getCameraPose: () => this.cameraController.getCameraPose(),
       getActiveCinematicOwner: () => this.cameraController.getActiveCinematicOwner(),
+      getHouseGroupLayout: () => this.activeHouseGroupLayout,
+      setHouseGroupMoveMode: (enabled: boolean) => this.setHouseGroupMoveMode(enabled),
+      relocateHouseGroupTo: (x: number, z: number) => this.relocateHouseGroupTo(x, z),
+      setShowDistrictBoundaries: (visible: boolean) => this.setShowDistrictBoundaries(visible),
     };
 
     this.startLoop();
@@ -779,6 +834,225 @@ export class WorldScene {
     this.roads.setShowProtectedZones(visible);
   }
 
+  public setShowDistrictBoundaries(visible: boolean): void {
+    this.showDistrictBoundaries = Boolean(visible);
+    const filmActive =
+      this.livePlayer.active && this.livePlayer.targetId === 'river-city-film-01';
+    this.districts.setShowDistrictBoundaries(this.showDistrictBoundaries && !filmActive);
+  }
+
+  public setHouseGroupLayout(layout: HouseGroupLayoutConfig): void {
+    this.activeHouseGroupLayout = layout;
+    this.syncHouseGroupStage(layout);
+    this.updateHouseGroupStageVisibility();
+    if (this.isSoftwareGl && !this.disposed && !this.offlineRenderBusy) {
+      this.renderScene();
+    }
+  }
+
+  public setHouseGroupMoveMode(enabled: boolean): void {
+    this.houseGroupMoveMode = Boolean(enabled);
+    if (!this.houseGroupMoveMode && this.isDraggingHouseGroup) {
+      this.isDraggingHouseGroup = false;
+      this.cameraController.controls.enabled = true;
+      this.renderer.domElement.style.cursor = '';
+    }
+    this.renderer.domElement.style.cursor = this.houseGroupMoveMode ? 'grab' : '';
+    this.updateHouseGroupStageVisibility();
+    if (this.houseGroupMoveMode) {
+      const c = this.activeHouseGroupLayout.anchorCenter;
+      const gy = getTerrainGroundHeight(c.x, c.z);
+      this.cameraController.focusCoords(
+        { x: c.x - 16, y: gy + 230, z: c.z + 280 },
+        { x: c.x, y: gy + 2, z: c.z + 32 }
+      );
+    }
+  }
+
+  public relocateHouseGroupTo(centerX: number, centerZ: number): HouseGroupLayoutConfig {
+    const next = relocateHouseCluster(centerX, centerZ, { snapClearOfRoads: true });
+    this.activeHouseGroupLayout = next;
+    this.syncHouseGroupStage(next);
+    this.updateHouseGroupStageVisibility();
+    this.onHouseGroupPreview?.(next);
+    this.onCommitHouseGroupLayout?.(next);
+    if (this.isSoftwareGl && !this.disposed && !this.offlineRenderBusy) {
+      this.renderScene();
+    }
+    return next;
+  }
+
+  private initHouseGroupStage(): void {
+    this.houseGroupStage.name = 'interactive-house-group-stage';
+    const shared = createRiverCitySharedResources(this.houseStageTracker);
+    this.houseStageHeroRig = buildHeroHouseRig(WATERFRONT_HOUSES[0], shared, this.houseStageTracker);
+    this.houseGroupStage.add(this.houseStageHeroRig.root);
+
+    for (let i = 1; i < WATERFRONT_HOUSES.length; i++) {
+      const nRig = buildWaterfrontNeighborHouseRig(
+        WATERFRONT_HOUSES[i],
+        shared,
+        this.houseStageTracker
+      );
+      nRig.root.visible = true;
+      nRig.root.scale.setScalar(WATERFRONT_HOUSES[i].scale);
+      this.houseStageNeighborRigs.push(nRig);
+      this.houseGroupStage.add(nRig.root);
+    }
+
+    // Front-gate orientation direction arrows for all 10 houses (always aim +Z -> nearest street)
+    for (let i = 0; i < 10; i++) {
+      const arrow = new THREE.ArrowHelper(
+        new THREE.Vector3(0, 0, 1),
+        new THREE.Vector3(0, 2.2, 0),
+        12.5,
+        i === 0 ? 0xf59e0b : 0x38bdf8,
+        3.2,
+        1.8
+      );
+      arrow.name = `house-gate-arrow-${i + 1}`;
+      this.houseStageArrows.push(arrow);
+      this.houseGroupStage.add(arrow);
+    }
+
+    // Bounding highlight frame + translucent grab pad covering all 10 houses
+    const framePts = [
+      new THREE.Vector3(-1, 0, -1),
+      new THREE.Vector3(1, 0, -1),
+      new THREE.Vector3(1, 0, 1),
+      new THREE.Vector3(-1, 0, 1),
+    ];
+    const frameGeo = this.houseStageTracker.trackGeo(
+      new THREE.BufferGeometry().setFromPoints(framePts)
+    );
+    this.houseStageFrameMat = this.houseStageTracker.trackMat(
+      new THREE.LineBasicMaterial({ color: '#10b981', transparent: true, opacity: 0.92 })
+    );
+    this.houseStageFrameLine = new THREE.LineLoop(frameGeo, this.houseStageFrameMat);
+    this.houseStageFrameLine.renderOrder = 6;
+    this.houseGroupStage.add(this.houseStageFrameLine);
+
+    const padGeo = this.houseStageTracker.trackGeo(new THREE.PlaneGeometry(1, 1));
+    padGeo.rotateX(-Math.PI / 2);
+    this.houseStageDragPadMat = this.houseStageTracker.trackMat(
+      new THREE.MeshBasicMaterial({
+        color: '#f59e0b',
+        transparent: true,
+        opacity: 0.14,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      })
+    );
+    this.houseStageDragPad = new THREE.Mesh(padGeo, this.houseStageDragPadMat);
+    this.houseStageDragPad.name = 'house-group-drag-pad';
+    this.houseStageDragPad.renderOrder = 2;
+    this.houseGroupStage.add(this.houseStageDragPad);
+
+    this.scene.add(this.houseGroupStage);
+    this.syncHouseGroupStage(this.activeHouseGroupLayout);
+    this.updateHouseGroupStageVisibility();
+  }
+
+  private syncHouseGroupStage(layout: HouseGroupLayoutConfig): void {
+    const houses = layout.houses;
+    if (houses.length === 0) return;
+
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minZ = Infinity;
+    let maxZ = -Infinity;
+    let avgY = 0;
+
+    houses.forEach((h, idx) => {
+      if (h.x < minX) minX = h.x;
+      if (h.x > maxX) maxX = h.x;
+      if (h.z < minZ) minZ = h.z;
+      if (h.z > maxZ) maxZ = h.z;
+      avgY += h.y;
+
+      if (idx === 0 && this.houseStageHeroRig) {
+        this.houseStageHeroRig.root.visible = true;
+        this.houseStageHeroRig.root.position.set(h.x, h.y, h.z);
+        this.houseStageHeroRig.root.rotation.y = h.yaw;
+        this.houseStageHeroRig.root.scale.setScalar(h.scale);
+      } else {
+        const nRig = this.houseStageNeighborRigs[idx - 1];
+        if (nRig) {
+          nRig.root.visible = true;
+          nRig.root.position.set(h.x, h.y, h.z);
+          nRig.root.rotation.y = h.yaw;
+          nRig.root.scale.setScalar(h.scale);
+        }
+      }
+
+      const arrow = this.houseStageArrows[idx];
+      if (arrow) {
+        const fx = Math.sin(h.yaw);
+        const fz = Math.cos(h.yaw);
+        arrow.position.set(h.x + fx * 5.2, h.y + 1.9, h.z + fz * 5.2);
+        arrow.setDirection(new THREE.Vector3(fx, 0, fz).normalize());
+        arrow.visible = this.houseGroupMoveMode;
+      }
+    });
+
+    avgY /= houses.length;
+    const padMinX = minX - 14;
+    const padMaxX = maxX + 14;
+    const padMinZ = minZ - 14;
+    const padMaxZ = maxZ + 14;
+    const width = Math.max(24, padMaxX - padMinX);
+    const depth = Math.max(24, padMaxZ - padMinZ);
+    const cx = (padMinX + padMaxX) * 0.5;
+    const cz = (padMinZ + padMaxZ) * 0.5;
+
+    if (this.houseStageFrameLine) {
+      const yTop = avgY + 0.75;
+      const posAttr = this.houseStageFrameLine.geometry.getAttribute(
+        'position'
+      ) as THREE.BufferAttribute;
+      posAttr.setXYZ(0, padMinX, yTop, padMinZ);
+      posAttr.setXYZ(1, padMaxX, yTop, padMinZ);
+      posAttr.setXYZ(2, padMaxX, yTop, padMaxZ);
+      posAttr.setXYZ(3, padMinX, yTop, padMaxZ);
+      posAttr.needsUpdate = true;
+      this.houseStageFrameLine.geometry.computeBoundingSphere();
+      this.houseStageFrameLine.visible = this.houseGroupMoveMode;
+    }
+    if (this.houseStageFrameMat) {
+      this.houseStageFrameMat.color.set(layout.validPlacement ? '#10b981' : '#f43f5e');
+    }
+    if (this.houseStageDragPad && this.houseStageDragPadMat) {
+      this.houseStageDragPad.position.set(cx, avgY + 0.52, cz);
+      this.houseStageDragPad.scale.set(width, 1, depth);
+      this.houseStageDragPad.visible = this.houseGroupMoveMode;
+      this.houseStageDragPadMat.color.set(layout.validPlacement ? '#f59e0b' : '#f43f5e');
+    }
+
+    this.shadowMapDirty = true;
+    this.userCameraDirty = true;
+  }
+
+  private updateHouseGroupStageVisibility(): void {
+    const filmActive =
+      this.livePlayer.active && this.livePlayer.targetId === 'river-city-film-01';
+    this.districts.setShowDistrictBoundaries(this.showDistrictBoundaries && !filmActive);
+
+    const showHouses =
+      !filmActive &&
+      (this.houseGroupMoveMode || this.activeHouseGroupLayout.mode === 'relocated');
+    this.houseGroupStage.visible = showHouses;
+
+    for (const arrow of this.houseStageArrows) {
+      arrow.visible = this.houseGroupMoveMode && !filmActive;
+    }
+    if (this.houseStageFrameLine) {
+      this.houseStageFrameLine.visible = this.houseGroupMoveMode && !filmActive;
+    }
+    if (this.houseStageDragPad) {
+      this.houseStageDragPad.visible = this.houseGroupMoveMode && !filmActive;
+    }
+  }
+
   public getEnvironmentTexture(): THREE.Texture {
     return this.envTexture;
   }
@@ -899,9 +1173,11 @@ export class WorldScene {
       if (prev.active && prev.lightingMode !== 'live') {
         this.applyWorldConfig(this.activeConfig, true);
       }
+      this.updateHouseGroupStageVisibility();
       this.emitAnimationFrameSync();
       return;
     }
+    this.updateHouseGroupStageVisibility();
 
     const isGroupTarget = next.targetKind === 'group' && Boolean(next.groupId);
     if (isGroupTarget && next.groupId) {
@@ -1503,18 +1779,104 @@ export class WorldScene {
     }
   };
 
-  private handlePointerDown = (e: PointerEvent): void => {
-    this.pointerDownPos = { x: e.clientX, y: e.clientY };
-  };
-
-  private handlePointerUp = (e: PointerEvent): void => {
-    const dist = Math.hypot(e.clientX - this.pointerDownPos.x, e.clientY - this.pointerDownPos.y);
-    if (dist > 6) return;
-
+  private computeNdcFromEvent(e: PointerEvent): void {
     const rect = this.renderer.domElement.getBoundingClientRect();
     _pointerNdc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
     _pointerNdc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+  }
 
+  private handlePointerDown = (e: PointerEvent): void => {
+    this.pointerDownPos = { x: e.clientX, y: e.clientY };
+    if (!this.houseGroupMoveMode || e.button !== 0) return;
+
+    this.computeNdcFromEvent(e);
+    _raycaster.setFromCamera(_pointerNdc, this.camera);
+
+    const anchor = this.activeHouseGroupLayout.anchorCenter;
+    const anchorGroundY = getTerrainGroundHeight(anchor.x, anchor.z);
+    this.dragPlane.set(new THREE.Vector3(0, 1, 0), -anchorGroundY);
+
+    let grabbed = _raycaster.intersectObject(this.houseGroupStage, true).length > 0;
+    const hasPlaneHit = _raycaster.ray.intersectPlane(this.dragPlane, this.dragHitPoint) !== null;
+
+    if (!grabbed && hasPlaneHit) {
+      let minX = Infinity;
+      let maxX = -Infinity;
+      let minZ = Infinity;
+      let maxZ = -Infinity;
+      for (const h of this.activeHouseGroupLayout.houses) {
+        if (h.x < minX) minX = h.x;
+        if (h.x > maxX) maxX = h.x;
+        if (h.z < minZ) minZ = h.z;
+        if (h.z > maxZ) maxZ = h.z;
+      }
+      grabbed =
+        this.dragHitPoint.x >= minX - 16 &&
+        this.dragHitPoint.x <= maxX + 16 &&
+        this.dragHitPoint.z >= minZ - 16 &&
+        this.dragHitPoint.z <= maxZ + 16;
+    }
+
+    if (grabbed && hasPlaneHit) {
+      this.isDraggingHouseGroup = true;
+      this.cameraController.controls.enabled = false;
+      this.dragOffsetX = anchor.x - this.dragHitPoint.x;
+      this.dragOffsetZ = anchor.z - this.dragHitPoint.z;
+      this.renderer.domElement.style.cursor = 'grabbing';
+      try {
+        this.renderer.domElement.setPointerCapture(e.pointerId);
+      } catch {
+        // Ignore synthetic events without active pointerId
+      }
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    }
+  };
+
+  private handlePointerMove = (e: PointerEvent): void => {
+    if (!this.isDraggingHouseGroup) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    this.computeNdcFromEvent(e);
+    _raycaster.setFromCamera(_pointerNdc, this.camera);
+    if (!_raycaster.ray.intersectPlane(this.dragPlane, this.dragHitPoint)) return;
+
+    const targetCenterX = this.dragHitPoint.x + this.dragOffsetX;
+    const targetCenterZ = this.dragHitPoint.z + this.dragOffsetZ;
+    const preview = relocateHouseCluster(targetCenterX, targetCenterZ, {
+      snapClearOfRoads: true,
+    });
+    this.activeHouseGroupLayout = preview;
+    this.syncHouseGroupStage(preview);
+    this.onHouseGroupPreview?.(preview);
+    this.userCameraDirty = true;
+  };
+
+  private handlePointerUp = (e: PointerEvent): void => {
+    if (this.isDraggingHouseGroup) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      this.isDraggingHouseGroup = false;
+      this.cameraController.controls.enabled = true;
+      this.renderer.domElement.style.cursor = this.houseGroupMoveMode ? 'grab' : '';
+      try {
+        if (this.renderer.domElement.hasPointerCapture(e.pointerId)) {
+          this.renderer.domElement.releasePointerCapture(e.pointerId);
+        }
+      } catch {
+        // Ignore synthetic events
+      }
+      this.onCommitHouseGroupLayout?.(this.activeHouseGroupLayout);
+      if (this.isSoftwareGl && !this.disposed && !this.offlineRenderBusy) {
+        this.renderScene();
+      }
+      return;
+    }
+
+    const dist = Math.hypot(e.clientX - this.pointerDownPos.x, e.clientY - this.pointerDownPos.y);
+    if (dist > 6) return;
+
+    this.computeNdcFromEvent(e);
     _raycaster.setFromCamera(_pointerNdc, this.camera);
     const hits = _raycaster.intersectObjects(this.pickables, true);
     if (hits.length > 0) {
@@ -1549,13 +1911,23 @@ export class WorldScene {
     window.removeEventListener('resize', this.handleResize);
     this.resizeObserver?.disconnect();
     this.resizeObserver = null;
-    this.renderer.domElement.removeEventListener('pointerdown', this.handlePointerDown);
-    this.renderer.domElement.removeEventListener('pointerup', this.handlePointerUp);
+    this.renderer.domElement.removeEventListener('pointerdown', this.handlePointerDown, {
+      capture: true,
+    });
+    this.renderer.domElement.removeEventListener('pointermove', this.handlePointerMove, {
+      capture: true,
+    });
+    this.renderer.domElement.removeEventListener('pointerup', this.handlePointerUp, {
+      capture: true,
+    });
     this.renderer.domElement.removeEventListener('webglcontextlost', this.handleContextLost);
 
     for (const id of Array.from(this.mounted.keys())) {
       this.unmountElement(id);
     }
+    this.houseStageTracker.disposeAll();
+    this.houseGroupStage.clear();
+    this.scene.remove(this.houseGroupStage);
     Core.setLivePlayerManaged(null, false);
     Core.setActiveAnimationGroup(null);
     Core.detachSceneAdapter();

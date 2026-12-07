@@ -202,6 +202,15 @@ export class CameraController {
     this.flyTo(_desiredPos, _desiredTarget);
   }
 
+  public focusCoords(
+    position: { x: number; y: number; z: number },
+    target: { x: number; y: number; z: number }
+  ): void {
+    _desiredPos.set(position.x, position.y, position.z);
+    _desiredTarget.set(target.x, target.y, target.z);
+    this.flyTo(_desiredPos, _desiredTarget);
+  }
+
   public flyTo(position: THREE.Vector3, target: THREE.Vector3): void {
     this.interruptCinematic();
     _desiredPos.copy(position);
@@ -242,11 +251,11 @@ export class CameraController {
       }
     }
 
-    // Clamp manual pan target within 2 km² playable bounds so user never gets lost in void
+    // Clamp manual pan target within extended South City + Southern-End bounds
     if (!this.cinematicOwnerId) {
       this.controls.target.x = THREE.MathUtils.clamp(this.controls.target.x, -820, 820);
       this.controls.target.y = THREE.MathUtils.clamp(this.controls.target.y, -2, 85);
-      this.controls.target.z = THREE.MathUtils.clamp(this.controls.target.z, -660, 660);
+      this.controls.target.z = THREE.MathUtils.clamp(this.controls.target.z, -680, 810);
     }
 
     this.controls.update();

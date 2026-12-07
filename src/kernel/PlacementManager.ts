@@ -10,6 +10,7 @@ import {
   SpaceInspectionReport,
   ValidLocationCandidate,
 } from '../api/APIContract';
+import { solveFrontGateOrientation } from '../world/HouseGateSolver';
 import { Geography, PlacementSlot } from './Geography';
 
 export interface PlacementValidationResult {
@@ -233,7 +234,7 @@ export class PlacementManager {
       const requestedYaw =
         typeof manifest.settings?.rotationY === 'number'
           ? manifest.settings.rotationY
-          : Math.PI;
+          : solveFrontGateOrientation(rx, rz, manifest.region).yaw;
 
       const exactPlacement: PlacementAssignment = {
         slotId: desiredSlotId,
@@ -404,12 +405,11 @@ export class PlacementManager {
     const halfD = footprint.depth * 0.5;
     const halfMax = Math.max(footprint.width, footprint.depth) * 0.5;
     const sideMargin = edgeGapMeters * 0.5;
-    const yaw = Math.PI;
 
     const minX = -735 + halfW;
     const maxX = 735 - halfW;
     const minZ = 82 + halfD;
-    const maxZ = 578 - halfD;
+    const maxZ = 748 - halfD;
 
     const numCols = Math.max(0, Math.floor((maxX - minX) / stepX) + 1);
     const numRows = Math.max(0, Math.floor((maxZ - minZ) / stepZ) + 1);
@@ -507,7 +507,7 @@ export class PlacementManager {
         y: this.geography.getGroundHeightAt(cell.x, cell.z),
         z: cell.z,
       },
-      rotationY: yaw,
+      rotationY: solveFrontGateOrientation(cell.x, cell.z, 'south').yaw,
     }));
 
     return {

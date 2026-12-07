@@ -5,10 +5,12 @@ import {
   WORLD_DIMENSIONS,
   getRiverBankHalfWidth,
   getRiverCenterZ,
+  getTerrainGroundHeight,
 } from '../data/worldConfig';
 import { TerrainConfig } from '../config/WorldConfigTypes';
 import { WORLD_PALETTE } from '../config/WorldPalette';
 import { Core } from '../kernel/Core';
+import { SOUTH_DISTRICTS } from './DistrictDefinitions';
 
 export type DistrictsNatureConfig = Pick<
   TerrainConfig,
@@ -18,6 +20,8 @@ export type DistrictsNatureConfig = Pick<
 export interface DistrictsBuildResult {
   group: THREE.Group;
   applyNatureConfig: (config: DistrictsNatureConfig) => void;
+  setShowDistrictBoundaries: (visible: boolean) => void;
+  getShowDistrictBoundaries: () => boolean;
   update: (elapsedSeconds: number, nightFactor: number) => void;
   dispose: () => void;
 }
@@ -101,8 +105,8 @@ export function createDistricts(
     const hx = ((Math.sin(i * 12.9898) * 43758.5453) % 1 + 1) % 1;
     const hz = ((Math.sin(i * 78.233 + 1.7) * 28411.123) % 1 + 1) % 1;
     const tx = (hx * 2 - 1) * (WORLD_DIMENSIONS.playableHalfWidth + 80);
-    // Bias sampling purely onto the South bank (z >= 40)
-    const tz = 45 + hz * (WORLD_DIMENSIONS.playableHalfDepth + 55);
+    // Sample strictly across all 8 South districts including Southern-End roadless edges (z = 45..745)
+    const tz = 45 + hz * 700;
 
     if (isNearRoadWaterOrInfra(tx, tz, 8.5, 10.5, allSlots)) continue;
 
@@ -240,13 +244,141 @@ export function createDistricts(
     obj.updateMatrix();
   });
 
+  // -------------------------------------------------------------------------
+  // 8 Road-Bounded District Boundaries + Floating Labels Overlay
+  // -------------------------------------------------------------------------
+  const boundariesOverlay = new THREE.Group();
+  boundariesOverlay.name = 'south-districts-overlay';
+  const overlayTexs: THREE.Texture[] = [];
+
+  function createDistrictLabelSprite(
+    nameAr: string,
+    nameEn: string,
+    accentHex: string,
+    hasRoads: boolean
+  ): THREE.Sprite {
+    const tex =
+      typeof document === 'undefined'
+        ? new THREE.DataTexture(new Uint8Array([15, 23, 42, 220]), 1, 1, THREE.RGBAFormat)
+        : (() => {
+            const canvas = document.createElement('canvas');
+            canvas.width = 512;
+            canvas.height = 176;
+            const ctx = canvas.getContext('2d');
+            if (ctx) {
+              ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+              // Rounded glass card background
+              const pad = 12;
+              const w = canvas.width - pad * 2;
+              const h = canvas.height - pad * 2;
+              const r = 24;
+              ctx.fillStyle = 'rgba(11, 18, 32, 0.84)';
+              ctx.strokeStyle = accentHex;
+              ctx.lineWidth = 4;
+              ctx.beginPath();
+              ctx.moveTo(pad + r, pad);
+              ctx.lineTo(pad + w - r, pad);
+              ctx.quadraticCurveTo(pad + w, pad, pad + w, pad + r);
+              ctx.lineTo(pad + w, pad + h - r);
+              ctx.quadraticCurveTo(pad + w, pad + h, pad + w - r, pad + h);
+              ctx.lineTo(pad + r, pad + h);
+              ctx.quadraticCurveTo(pad, pad + h, pad, pad + h - r);
+              ctx.lineTo(pad, pad + r);
+              ctx.quadraticCurveTo(pad, pad, pad + r, pad);
+              ctx.closePath();
+              ctx.fill();
+              ctx.stroke();
+
+              // Accent dot
+              ctx.fillStyle = accentHex;
+              ctx.beginPath();
+              ctx.arc(canvas.width - 42, 62, 10, 0, Math.PI * 2);
+              ctx.fill();
+
+              // Arabic title
+              ctx.textAlign = 'center';
+              ctx.textBaseline = 'middle';
+              ctx.fillStyle = '#f8fafc';
+              ctx.font = 'bold 42px "Cairo", "Segoe UI", Tahoma, sans-serif';
+              ctx.fillText(nameAr, canvas.width * 0.5, 62);
+
+              // English & roadless badge
+              ctx.fillStyle = hasRoads ? '#cbd5e1' : '#fcd34d';
+              ctx.font = '600 22px "Inter", "Segoe UI", sans-serif';
+              const sub = hasRoads ? nameEn : `${nameEn} • دون شوارع`;
+              ctx.fillText(sub, canvas.width * 0.5, 118);
+            }
+            const t = new THREE.CanvasTexture(canvas);
+            t.colorSpace = THREE.SRGBColorSpace;
+            t.needsUpdate = true;
+            return t;
+          })();
+    overlayTexs.push(tex);
+    const mat = new THREE.SpriteMaterial({
+      map: tex,
+      transparent: true,
+      depthTest: true,
+      depthWrite: false,
+    });
+    mats.push(mat);
+    const sprite = new THREE.Sprite(mat);
+    sprite.scale.set(46, 15.8, 1);
+    return sprite;
+  }
+
+  for (const district of SOUTH_DISTRICTS) {
+    if (district.polygon.length < 3) continue;
+    const pts: THREE.Vector3[] = [];
+    for (let i = 0; i <= district.polygon.length; i++) {
+      const p = district.polygon[i % district.polygon.length];
+      pts.push(new THREE.Vector3(p.x, getTerrainGroundHeight(p.x, p.z) + 0.6, p.z));
+    }
+    const lineGeo = new THREE.BufferGeometry().setFromPoints(pts);
+    const lineMat = new THREE.LineBasicMaterial({
+      color: district.accentHex,
+      transparent: true,
+      opacity: 0.78,
+    });
+    geos.push(lineGeo);
+    mats.push(lineMat);
+
+    const loop = new THREE.Line(lineGeo, lineMat);
+    loop.name = `district-border-${district.id}`;
+    loop.renderOrder = 3;
+    boundariesOverlay.add(loop);
+
+    const label = createDistrictLabelSprite(
+      district.nameAr,
+      district.nameEn,
+      district.accentHex,
+      district.hasRoads
+    );
+    label.name = `district-label-${district.id}`;
+    const labelGround = getTerrainGroundHeight(district.center.x, district.center.z);
+    label.position.set(district.center.x, labelGround + 22, district.center.z);
+    label.renderOrder = 5;
+    boundariesOverlay.add(label);
+  }
+
+  boundariesOverlay.visible = true;
+  group.add(boundariesOverlay);
+
+  const setShowDistrictBoundaries = (visible: boolean) => {
+    boundariesOverlay.visible = Boolean(visible);
+  };
+  const getShowDistrictBoundaries = () => boundariesOverlay.visible;
+
   return {
     group,
     applyNatureConfig,
+    setShowDistrictBoundaries,
+    getShowDistrictBoundaries,
     update: (_elapsedSeconds: number, _nightFactor: number) => {},
     dispose: () => {
       geos.forEach((g) => g.dispose());
       mats.forEach((m) => m.dispose());
+      overlayTexs.forEach((t) => t.dispose());
     },
   };
 }
