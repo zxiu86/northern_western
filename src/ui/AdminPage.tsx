@@ -10,6 +10,7 @@ import {
   LogIn,
   LogOut,
   MapPin,
+  Move,
   Play,
   ShieldAlert,
   ShieldCheck,
@@ -19,12 +20,14 @@ import {
   XCircle,
 } from 'lucide-react';
 import {
+  DistrictId,
   ElementGroupSummary,
   ElementSummary,
   RegionId,
   SpaceInspectionReport,
   WorldSnapshot,
 } from '../api/APIContract';
+import { DISTRICT_BY_ID, SOUTH_DISTRICTS } from '../world/DistrictDefinitions';
 import { WorldAPI } from '../api/WorldAPI';
 import { getRiverCenterZ } from '../data/worldConfig';
 import {
@@ -65,6 +68,8 @@ interface AdminPageProps {
   onPlayGroupAnimation: (groupId: string, groupName: string, durationSeconds: number) => void;
   onPlayElementInWorld: (element: ElementSummary) => void;
   onFocusElementInWorld: (element: ElementSummary) => void;
+  onMoveGroup?: (groupId: string, elementIds?: string[]) => void;
+  onMoveElement?: (element: ElementSummary) => void;
   onSelectElement: (id: string | null) => void;
   onDisableElement: (elementId: string) => void;
   onEnableElement: (elementId: string) => void;
@@ -127,6 +132,8 @@ export const AdminPage: React.FC<AdminPageProps> = ({
   onPlayGroupAnimation,
   onPlayElementInWorld,
   onFocusElementInWorld,
+  onMoveGroup,
+  onMoveElement,
   onSelectElement,
   onDisableElement,
   onEnableElement,
@@ -165,6 +172,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
   // Population Group Builder state
   const [groupIdInput, setGroupIdInput] = useState('grp-alpha');
   const [groupNameInput, setGroupNameInput] = useState('Alpha Residents');
+  const [selectedDistrictId, setSelectedDistrictId] = useState<DistrictId>('west-central-district');
   const [distributionStrategy, setDistributionStrategy] =
     useState<DistributionStrategy>('cluster');
   const [maxHousesPerBatchInput, setMaxHousesPerBatchInput] = useState<string>('');
@@ -172,9 +180,11 @@ export const AdminPage: React.FC<AdminPageProps> = ({
   const [groupDurationSec, setGroupDurationSec] = useState<number>(3);
   const [usernamesText, setUsernamesText] = useState('layla\nomar\nsara\ntariq');
   const [lastBuildResult, setLastBuildResult] = useState<GroupBuildResult | null>(null);
+  const [lastBuildError, setLastBuildError] = useState<string | null>(null);
 
   // Core Spatial Inspector state
   const [inspectRegion, setInspectRegion] = useState<RegionId>('south');
+  const [inspectDistrictId, setInspectDistrictId] = useState<DistrictId | ''>('');
   const [inspectX, setInspectX] = useState<number>(20);
   const [inspectZ, setInspectZ] = useState<number>(260);
   const [inspectWidth, setInspectWidth] = useState<number>(15.4);
@@ -220,6 +230,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
         groupId: groupIdInput.trim() || undefined,
         groupName: groupNameInput.trim() || 'Resident Group',
         region: 'south',
+        districtId: selectedDistrictId,
         distributionStrategy,
         houseType,
         animationDurationSeconds: Math.max(0.5, groupDurationSec || 2.5),
@@ -228,6 +239,14 @@ export const AdminPage: React.FC<AdminPageProps> = ({
       parsedUsernames
     );
     setLastBuildResult(result);
+    if (result.acceptedCount === 0 && result.rejectedCount > 0) {
+      const firstErr = result.residents.find((r) => r.errorReason)?.errorReason;
+      setLastBuildError(
+        firstErr ?? 'تعذر البناء في الحي المختار: المساحة المتاحة ممتلئة أو خارج حدود الحي.'
+      );
+    } else {
+      setLastBuildError(null);
+    }
     onPersistBuiltGroup?.(result);
   };
 
@@ -251,6 +270,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
   const runSpatialCheck = (
     override?: Partial<{
       region: RegionId;
+      districtId: DistrictId | '';
       x: number;
       z: number;
       width: number;
@@ -258,12 +278,14 @@ export const AdminPage: React.FC<AdminPageProps> = ({
     }>
   ) => {
     const reg = override?.region ?? inspectRegion;
+    const dist = override?.districtId !== undefined ? override.districtId : inspectDistrictId;
     const x = override?.x ?? inspectX;
     const z = override?.z ?? inspectZ;
     const width = override?.width ?? inspectWidth;
     const depth = override?.depth ?? inspectDepth;
 
     if (override?.region !== undefined) setInspectRegion(override.region);
+    if (override?.districtId !== undefined) setInspectDistrictId(override.districtId);
     if (override?.x !== undefined) setInspectX(override.x);
     if (override?.z !== undefined) setInspectZ(override.z);
     if (override?.width !== undefined) setInspectWidth(override.width);
@@ -271,6 +293,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
 
     const report = WorldAPI.inspectSpace({
       region: reg,
+      districtId: reg === 'south' && dist ? dist : undefined,
       footprint: { width: Math.max(2, width), depth: Math.max(2, depth) },
       coordinates: { x, z },
       limit: 12,
@@ -295,33 +318,29 @@ export const AdminPage: React.FC<AdminPageProps> = ({
       <header className="sticky top-0 z-20 border-b border-slate-800 bg-slate-950/95 px-4 sm:px-6 py-3.5">
         <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
           <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2.5">
-              <h1 className="font-display text-base sm:text-lg font-semibold text-slate-50">
-                لوحة إدارة العالم · World Admin Console
-              </h1>
-              <span
-                data-testid="admin-three-stopped-badge"
-                className="px-2.5 py-0.5 rounded-md border border-emerald-700/70 bg-emerald-950/70 text-emerald-300 text-[11px] font-medium inline-flex items-center gap-1.5"
-              >
+            <h1 className="font-display text-base sm:text-lg font-semibold text-slate-50">
+              لوحة إدارة العالم · World Admin Console
+            </h1>
+            <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400 mt-0.5">
+              <span data-testid="admin-three-stopped-badge" className="text-emerald-400 inline-flex items-center gap-1">
                 <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-                <span>Three.js متوقف · وضع Core المستقل</span>
+                Three.js متوقف · وضع Core المستقل
               </span>
+              <span aria-hidden="true">·</span>
+              <span>إدارة السكان والأحياء ونقل المجموعات</span>
             </div>
-            <p className="text-xs text-slate-400 mt-0.5">
-              إدارة السكان والمجموعات وفحص مساحات Core بدون تشغيل المشهد ثلاثي الأبعاد في الخلفية
-            </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5 shrink-0">
             {cloudSync && (
               <div
                 data-testid="firebase-sync-status"
-                className={`h-10 px-3 rounded-xl border text-xs inline-flex items-center gap-2 ${
+                className={`h-10 px-3 rounded-lg border text-xs inline-flex items-center gap-2 ${
                   cloudSync.status === 'synced' && cloudSync.user
-                    ? 'border-emerald-700/70 bg-emerald-950/60 text-emerald-200'
+                    ? 'border-emerald-700/70 bg-emerald-950/50 text-emerald-200'
                     : cloudSync.status === 'error'
-                      ? 'border-rose-700/70 bg-rose-950/60 text-rose-200'
-                      : 'border-slate-700 bg-slate-900 text-slate-300'
+                      ? 'border-rose-700/70 bg-rose-950/50 text-rose-200'
+                      : 'border-slate-800 bg-slate-900 text-slate-300'
                 }`}
               >
                 {cloudSync.user ? (
@@ -330,8 +349,8 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     <span className="max-w-[170px] truncate" title={cloudSync.user.email ?? undefined}>
                       {cloudSync.user.email ?? cloudSync.user.displayName ?? 'Firebase Connected'}
                     </span>
-                    <span className="font-mono-tabular text-[11px] text-emerald-300/90">
-                      ({cloudSync.cloudHouseCount} ☁)
+                    <span className="font-mono-tabular text-[11px] text-emerald-300">
+                      ({cloudSync.cloudHouseCount})
                     </span>
                     {onSignOutGoogle && (
                       <button
@@ -339,7 +358,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                         data-testid="firebase-auth-btn"
                         onClick={onSignOutGoogle}
                         title="Sign out of Firebase"
-                        className="ml-1 px-2 py-1 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-200 inline-flex items-center gap-1 text-[11px]"
+                        className="ml-1 px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 inline-flex items-center gap-1 text-[11px]"
                       >
                         <LogOut className="w-3 h-3" />
                         <span>خروج</span>
@@ -357,10 +376,10 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                         type="button"
                         data-testid="firebase-auth-btn"
                         onClick={onSignInGoogle}
-                        className="px-2.5 py-1 rounded-md bg-sky-500 hover:bg-sky-400 text-slate-950 font-semibold inline-flex items-center gap-1 text-[11px] whitespace-nowrap transition-colors"
+                        className="px-2.5 py-1 rounded bg-sky-500 hover:bg-sky-400 text-slate-950 font-semibold inline-flex items-center gap-1 text-[11px] whitespace-nowrap transition-colors"
                       >
                         <LogIn className="w-3 h-3" />
-                        <span>ربط Firebase (Google)</span>
+                        <span>ربط Firebase</span>
                       </button>
                     )}
                   </>
@@ -368,13 +387,15 @@ export const AdminPage: React.FC<AdminPageProps> = ({
               </div>
             )}
 
-            <div className="hidden md:flex items-center gap-3 px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-xs font-mono-tabular text-slate-300">
-              <span>{snapshot.stats.totalActive} active</span>
-              <span className="text-slate-600">·</span>
-              <span>{groups.length} groups</span>
-              <span className="text-slate-600">·</span>
+            <div className="hidden md:flex items-center gap-2.5 px-3 py-2 rounded-lg bg-slate-900 border border-slate-800 text-xs font-mono-tabular text-slate-300">
+              <span data-testid="admin-real-house-count" className="text-amber-300 font-semibold">
+                {snapshot.stats.realHouseCount} منازل حقيقية
+              </span>
+              <span className="text-slate-600" aria-hidden="true">·</span>
+              <span>{groups.length} مجموعات</span>
+              <span className="text-slate-600" aria-hidden="true">·</span>
               <span>
-                {totalOccupied}/{totalCapacity} slots
+                {totalOccupied}/{totalCapacity} قطع
               </span>
             </div>
 
@@ -382,10 +403,10 @@ export const AdminPage: React.FC<AdminPageProps> = ({
               type="button"
               data-testid="enter-world-view-btn"
               onClick={onEnterWorldView}
-              className="h-10 px-4 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs sm:text-sm font-semibold inline-flex items-center gap-2 whitespace-nowrap shadow-lg transition-colors"
+              className="h-10 px-4 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs sm:text-sm font-semibold inline-flex items-center gap-2 whitespace-nowrap transition-colors"
             >
               <Compass className="w-4 h-4 shrink-0" />
-              <span>فتح المشهد ثلاثي الأبعاد · Open 3D World</span>
+              <span>فتح المشهد ثلاثي الأبعاد</span>
             </button>
           </div>
         </div>
@@ -486,10 +507,26 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 </label>
               </div>
 
-              <div className="px-2.5 py-2 rounded-lg bg-slate-950/90 border border-slate-800 text-[11px] text-slate-300 flex items-center justify-between gap-2">
-                <span>النطاق الحضري · Territory</span>
-                <span className="font-mono-tabular text-amber-300">South River City (Unified)</span>
-              </div>
+              <label className="flex flex-col gap-1">
+                <span className="text-xs text-slate-200 font-medium">
+                  اختر حي البناء · Build District (ممنوع خارج الأحياء)
+                </span>
+                <select
+                  data-testid="pop-district-select"
+                  value={selectedDistrictId}
+                  onChange={(e) => setSelectedDistrictId(e.target.value as DistrictId)}
+                  className="h-9 px-2.5 rounded-lg bg-slate-950 border border-slate-700 text-xs text-slate-100 focus:outline-none focus:border-amber-500"
+                >
+                  {SOUTH_DISTRICTS.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.nameAr} — {d.nameEn} ({d.hasRoads ? 'مخدوم بالشوارع' : 'نهاية جنوبية دون شوارع'})
+                    </option>
+                  ))}
+                </select>
+                <span className="text-[11px] text-slate-400">
+                  يُبنى داخل حدود الحي المختار فقط — تُرفض المناطق غير المضمنة كحي تلقائياً.
+                </span>
+              </label>
 
               <div className="grid grid-cols-2 gap-2.5">
                 <label className="flex flex-col gap-1">
@@ -580,28 +617,37 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 />
               </label>
 
+              {lastBuildError && (
+                <div
+                  data-testid="pop-build-error"
+                  className="px-3 py-2 rounded-lg bg-rose-950/60 border border-rose-800/70 text-rose-200 text-xs"
+                >
+                  {lastBuildError}
+                </div>
+              )}
+
               <button
                 type="submit"
                 data-testid="pop-build-group-btn"
                 disabled={parsedUsernames.length === 0}
-                className="h-10 px-4 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:bg-slate-800 disabled:text-slate-500 text-slate-950 text-xs font-semibold inline-flex items-center justify-center gap-2 transition-colors"
+                className="h-10 px-4 rounded-lg bg-amber-500 hover:bg-amber-400 disabled:bg-slate-800 disabled:text-slate-500 text-slate-950 text-xs font-semibold inline-flex items-center justify-center gap-2 transition-colors"
               >
                 <Users className="w-4 h-4" />
-                <span>بناء وتوزيع المجموعة · Build & Distribute Group</span>
+                <span>بناء وتوزيع المجموعة · Build Group</span>
               </button>
 
               {lastBuildResult && (
                 <div
                   data-testid="pop-build-result"
-                  className="p-3 rounded-lg bg-slate-950 border border-slate-800 flex flex-col gap-2 text-xs"
+                  className="pt-3 border-t border-slate-800 flex flex-col gap-2 text-xs"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-semibold text-emerald-300">
-                      Group {lastBuildResult.group.groupId} Built
+                    <span className="font-semibold text-emerald-400">
+                      تم بناء {lastBuildResult.group.groupId}
                     </span>
                     <span className="font-mono-tabular text-slate-400">
                       {lastBuildResult.acceptedCount} built ·{' '}
-                      {lastBuildResult.skippedDuplicates.length} duplicates skipped ·{' '}
+                      {lastBuildResult.skippedDuplicates.length} duplicates ·{' '}
                       {lastBuildResult.rejectedCount} rejected
                     </span>
                   </div>
@@ -609,9 +655,9 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                   {lastBuildResult.spilloverSplitCount > 0 && (
                     <div
                       data-testid="pop-spillover-notice"
-                      className="px-2.5 py-1.5 rounded bg-sky-950/70 border border-sky-700/60 text-sky-200 text-[11px]"
+                      className="px-2.5 py-1.5 rounded bg-sky-950/60 border border-sky-800/60 text-sky-200 text-[11px]"
                     >
-                      تم تقسيم الفائض إلى {lastBuildResult.groups.length} مجموعات برموز فريدة:{' '}
+                      تم تقسيم الفائض إلى {lastBuildResult.groups.length} مجموعات:{' '}
                       <span className="font-mono-tabular font-semibold">
                         {lastBuildResult.groups.map((g) => g.groupId).join(', ')}
                       </span>
@@ -621,29 +667,32 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                   {lastBuildResult.skippedDuplicates.length > 0 && (
                     <div
                       data-testid="pop-duplicates-notice"
-                      className="px-2.5 py-1.5 rounded bg-amber-950/60 border border-amber-700/60 text-amber-200 text-[11px]"
+                      className="px-2.5 py-1.5 rounded bg-amber-950/50 border border-amber-800/60 text-amber-200 text-[11px]"
                     >
-                      ممنوع التكرار — تم تخطي الأسماء المكررة:{' '}
+                      تم تخطي الأسماء المكررة:{' '}
                       <span className="font-mono-tabular">
                         {lastBuildResult.skippedDuplicates.map((d) => `@${d.username}`).join(', ')}
                       </span>
                     </div>
                   )}
 
-                  <div className="max-h-36 overflow-y-auto world-scroll flex flex-col gap-1">
+                  <div className="max-h-36 overflow-y-auto world-scroll divide-y divide-slate-800/80 border border-slate-800 rounded-lg bg-slate-950/70">
                     {lastBuildResult.residents.map((res) => (
                       <div
                         key={`${res.id}-${res.groupId}`}
-                        className="flex items-center justify-between gap-2 px-2 py-1 rounded bg-slate-900 border border-slate-800/80 text-[11px]"
+                        className="flex items-center justify-between gap-2 px-2.5 py-1.5 text-[11px]"
                       >
                         <span className="font-medium text-slate-100 truncate">
                           @{res.username}{' '}
-                          <span className="text-[10px] text-amber-300/90 font-mono-tabular">
-                            [{res.groupId}]
+                          <span className="text-amber-300 font-mono-tabular">
+                            · {res.groupId}
                           </span>
                         </span>
                         <span className="font-mono-tabular text-slate-400 truncate">
-                          {res.assignedRegion ?? 'rejected'} ·{' '}
+                          {(res.assignedDistrictId && DISTRICT_BY_ID[res.assignedDistrictId]?.nameAr) ??
+                            res.assignedRegion ??
+                            'rejected'}{' '}
+                          ·{' '}
                           {res.position
                             ? `(${res.position.x.toFixed(1)}, ${res.position.z.toFixed(1)})`
                             : res.errorReason}
@@ -662,7 +711,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                   المجموعات النشطة · Active Groups ({groups.length})
                 </h2>
                 <span className="text-[11px] font-mono-tabular text-slate-400">
-                  Select a Group ID to isolate animation & rendering
+                  انقل المجموعة كاملة لأي حي معتمد أو شغّل الأنيميشن
                 </span>
               </div>
 
@@ -672,42 +721,55 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     لا توجد مجموعات سكانية بعد · No groups created yet
                   </p>
                   <p>
-                    Create a population group on the left to spawn resident houses via Core
-                    validation, then trigger isolated Group ID animation or export.
+                    اختر حي البناء وأنشئ مجموعة من النموذج على اليسار ليتم توزيع المنازل وتفعيل النقل والأنيميشن.
                   </p>
                 </div>
               ) : (
-                <div className="flex flex-col gap-2.5">
+                <div className="flex flex-col gap-3">
                   {groups.map((g) => {
                     const members = WorldAPI.getGroupElements(g.groupId);
                     const popMeta = populationGroupsMap.get(g.groupId);
+                    const primaryDistrictId =
+                      g.districtIds?.[0] ?? popMeta?.districtId ?? members[0]?.placement.districtId;
+                    const primaryDistrict = primaryDistrictId
+                      ? DISTRICT_BY_ID[primaryDistrictId]
+                      : null;
+
                     return (
                       <div
                         key={g.groupId}
                         data-testid={`admin-group-card-${g.groupId}`}
-                        className="p-3.5 rounded-xl bg-slate-950 border border-slate-800 flex flex-col gap-2.5"
+                        className="p-3.5 rounded-lg bg-slate-950 border border-slate-800 flex flex-col gap-3"
                       >
-                        <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div className="flex flex-wrap items-start justify-between gap-2.5">
                           <div className="min-w-0">
-                            <div className="flex items-center gap-2">
-                              <span className="px-2 py-0.5 rounded bg-amber-500/15 border border-amber-500/40 text-amber-300 text-[11px] font-mono-tabular">
-                                {g.groupId}
-                              </span>
-                              <h3 className="text-sm font-semibold text-slate-100 truncate">
-                                {g.groupName}
-                              </h3>
-                            </div>
-                            <div className="text-[11px] font-mono-tabular text-slate-400 mt-1 flex flex-wrap gap-x-3 gap-y-0.5">
-                              <span>{g.activeCount} active elements</span>
-                              <span>{g.durationSeconds}s cycle</span>
-                              <span>
-                                Regions: {g.regions.join(', ') || 'none'}
-                              </span>
-                              {popMeta && <span>Strategy: {popMeta.distributionStrategy}</span>}
+                            <h3 className="text-sm font-semibold text-slate-100 truncate">
+                              {g.groupName}
+                            </h3>
+                            <div className="text-xs font-mono-tabular text-slate-400 mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                              <span className="text-amber-300">{g.groupId}</span>
+                              <span aria-hidden="true">·</span>
+                              <span>{g.activeCount} منازل</span>
+                              <span aria-hidden="true">·</span>
+                              <span>{primaryDistrict?.nameAr ?? 'متعدد الأحياء'}</span>
+                              <span aria-hidden="true">·</span>
+                              <span>{g.durationSeconds}s</span>
                             </div>
                           </div>
 
                           <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                            {onMoveGroup && (
+                              <button
+                                type="button"
+                                data-testid={`move-group-${g.groupId}`}
+                                onClick={() => onMoveGroup(g.groupId, g.elementIds)}
+                                className="h-8 px-3 rounded-md bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
+                              >
+                                <Move className="w-3.5 h-3.5 shrink-0" />
+                                <span>نقل المجموعة · Move</span>
+                              </button>
+                            )}
+
                             <button
                               type="button"
                               data-testid={`play-group-${g.groupId}`}
@@ -718,20 +780,20 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                                   g.durationSeconds
                                 )
                               }
-                              className="h-8 px-3 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
+                              className="h-8 px-2.5 rounded-md bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-sky-200 text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
                             >
-                              <Play className="w-3.5 h-3.5" />
-                              <span>تشغيل أنيميشن المجموعة</span>
+                              <Play className="w-3.5 h-3.5 shrink-0" />
+                              <span>تشغيل</span>
                             </button>
 
                             <button
                               type="button"
                               data-testid={`render-group-${g.groupId}`}
                               onClick={() => handleOpenGroupRender(g.groupId)}
-                              className="h-8 px-3 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/50 text-amber-200 text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
+                              className="h-8 px-2.5 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
                             >
-                              <Clapperboard className="w-3.5 h-3.5" />
-                              <span>رندرة فيديو</span>
+                              <Clapperboard className="w-3.5 h-3.5 shrink-0" />
+                              <span>رندرة</span>
                             </button>
 
                             <button
@@ -739,25 +801,56 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                               data-testid={`remove-group-${g.groupId}`}
                               onClick={() => handleRemoveGroup(g.groupId)}
                               aria-label={`Remove group ${g.groupName}`}
-                              className="h-8 px-2.5 rounded-lg bg-rose-950/80 hover:bg-rose-900 border border-rose-800/60 text-rose-200 text-xs inline-flex items-center gap-1 transition-colors"
+                              className="h-8 px-2.5 rounded-md bg-rose-950/70 hover:bg-rose-900 border border-rose-800/60 text-rose-200 text-xs inline-flex items-center gap-1 whitespace-nowrap transition-colors"
                             >
-                              <Trash2 className="w-3.5 h-3.5" />
+                              <Trash2 className="w-3.5 h-3.5 shrink-0" />
                               <span>حذف</span>
                             </button>
                           </div>
                         </div>
 
                         {members.length > 0 && (
-                          <div className="flex flex-wrap gap-1.5 pt-1 border-t border-slate-800/80">
-                            {members.map((m) => (
-                              <span
-                                key={m.id}
-                                className="px-2 py-0.5 rounded bg-slate-900 border border-slate-800 text-[11px] text-slate-300 font-mono-tabular"
-                              >
-                                {m.metadata?.username ? `@${m.metadata.username}` : m.name} ·{' '}
-                                {m.placement.slotId}
-                              </span>
-                            ))}
+                          <div className="max-h-40 overflow-y-auto world-scroll divide-y divide-slate-800/80 border border-slate-800/80 rounded-md bg-slate-900/40">
+                            {members.map((m) => {
+                              const houseDist = m.placement.districtId
+                                ? DISTRICT_BY_ID[m.placement.districtId]?.nameAr
+                                : undefined;
+                              return (
+                                <div
+                                  key={m.id}
+                                  className="px-2.5 py-1.5 flex items-center justify-between gap-2 text-[11px]"
+                                >
+                                  <div className="min-w-0 flex items-center gap-2 font-mono-tabular">
+                                    <span className="font-medium text-slate-100 truncate">
+                                      {m.metadata?.username ? `@${m.metadata.username}` : m.name}
+                                    </span>
+                                    <span className="text-slate-500" aria-hidden="true">·</span>
+                                    <span className="text-slate-400 truncate">
+                                      {houseDist ?? m.placement.slotId}
+                                    </span>
+                                    <span className="hidden sm:inline text-slate-500" dir="ltr">
+                                      ({m.placement.position.x.toFixed(0)}, {m.placement.position.z.toFixed(0)})
+                                    </span>
+                                  </div>
+
+                                  {(onMoveElement || onMoveGroup) && (
+                                    <button
+                                      type="button"
+                                      data-testid={`move-house-item-${m.id}`}
+                                      onClick={() =>
+                                        onMoveElement
+                                          ? onMoveElement(m)
+                                          : onMoveGroup?.(g.groupId, g.elementIds)
+                                      }
+                                      className="h-7 px-2 rounded bg-slate-800 hover:bg-amber-500 hover:text-slate-950 text-amber-300 text-[11px] font-medium inline-flex items-center gap-1 shrink-0 transition-colors"
+                                    >
+                                      <Move className="w-3 h-3 shrink-0" />
+                                      <span>نقل</span>
+                                    </button>
+                                  )}
+                                </div>
+                              );
+                            })}
                           </div>
                         )}
                       </div>
@@ -780,7 +873,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 </h2>
               </div>
 
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                 <label className="flex flex-col gap-1 col-span-2 sm:col-span-1">
                   <span className="text-xs text-slate-300">المنطقة · Region</span>
                   <select
@@ -789,8 +882,26 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     onChange={(e) => setInspectRegion(e.target.value as RegionId)}
                     className="h-9 px-2 rounded-lg bg-slate-950 border border-slate-700 text-xs text-slate-100"
                   >
-                    <option value="south">South River City (Buildable)</option>
+                    <option value="south">South River City</option>
                     <option value="north">North Reserve (Protected)</option>
+                  </select>
+                </label>
+
+                <label className="flex flex-col gap-1 col-span-2 sm:col-span-1">
+                  <span className="text-xs text-slate-300">الحي · District</span>
+                  <select
+                    data-testid="spatial-district-select"
+                    value={inspectDistrictId}
+                    disabled={inspectRegion !== 'south'}
+                    onChange={(e) => setInspectDistrictId(e.target.value as DistrictId | '')}
+                    className="h-9 px-2 rounded-lg bg-slate-950 border border-slate-700 text-xs text-slate-100 disabled:opacity-50"
+                  >
+                    <option value="">أي حي معتمد (8 أحياء)</option>
+                    {SOUTH_DISTRICTS.map((d) => (
+                      <option key={d.id} value={d.id}>
+                        {d.nameAr}
+                      </option>
+                    ))}
                   </select>
                 </label>
 
@@ -854,6 +965,16 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 </button>
                 <button
                   type="button"
+                  data-testid="spatial-preset-nondistrict"
+                  onClick={() =>
+                    runSpatialCheck({ region: 'south', districtId: '', x: -740, z: 450 })
+                  }
+                  className="h-9 px-3 rounded-lg bg-slate-800 hover:bg-slate-700 text-amber-200 text-xs"
+                >
+                  Test Non-District Area
+                </button>
+                <button
+                  type="button"
                   data-testid="spatial-preset-bridge"
                   onClick={() => {
                     const mainBridge =
@@ -864,7 +985,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                           z: Math.round((mainBridge.bounds.minZ + mainBridge.bounds.maxZ) / 2),
                         }
                       : { x: 20, z: Math.round(getRiverCenterZ(20)) };
-                    runSpatialCheck(pt);
+                    runSpatialCheck({ ...pt, region: 'south' });
                   }}
                   className="h-9 px-3 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs"
                 >
@@ -874,7 +995,12 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                   type="button"
                   data-testid="spatial-preset-river"
                   onClick={() =>
-                    runSpatialCheck({ x: 200, z: Math.round(getRiverCenterZ(200)) })
+                    runSpatialCheck({
+                      region: 'south',
+                      districtId: '',
+                      x: 200,
+                      z: Math.round(getRiverCenterZ(200)),
+                    })
                   }
                   className="h-9 px-3 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs"
                 >
@@ -913,16 +1039,18 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     {spatialReport.coordinateCheck.reason}
                   </p>
                   <div className="flex flex-wrap gap-2 text-[10px] font-mono-tabular opacity-85">
+                    <span>
+                      insideDistrict: {String(spatialReport.coordinateCheck.insideDistrict)}
+                    </span>
+                    <span>
+                      district: {spatialReport.coordinateCheck.districtNameAr ?? 'none'}
+                    </span>
                     <span>inRiver: {String(spatialReport.coordinateCheck.inRiver)}</span>
                     <span>
                       inBridge: {spatialReport.coordinateCheck.inBridgeZone ?? 'null'}
                     </span>
                     <span>
                       nearRoad: {String(spatialReport.coordinateCheck.nearRoadOrInfra)}
-                    </span>
-                    <span>
-                      inBuildTerritory:{' '}
-                      {String(spatialReport.coordinateCheck.insideBuildTerritory)}
                     </span>
                     <span>
                       overlaps: {String(spatialReport.coordinateCheck.overlapsExistingElement)}
@@ -1015,6 +1143,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
               selectedElementId={selectedElementId}
               onSelectElement={(el) => onSelectElement(el.id)}
               onFocusElement={onFocusElementInWorld}
+              onMoveElement={onMoveElement}
               onPlayLiveAnimation={onPlayElementInWorld}
               onExportAnimation={(el) => {
                 setPreselectedRenderId(el.id);

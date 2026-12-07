@@ -3,6 +3,7 @@ import {
   ClusterSearchRequest,
   ClusterSearchResult,
   CoreReceiver,
+  DistrictId,
   ElementGroupSummary,
   ElementManifest,
   ElementSettings,
@@ -12,6 +13,8 @@ import {
   FootprintSize,
   GeographySnapshot,
   RegionId,
+  RelocateElementInput,
+  RelocateGroupResult,
   SpaceCheckRequest,
   SpaceInspectionReport,
   SubmissionReceipt,
@@ -173,6 +176,22 @@ class WorldAPIService {
     return core.updateElementSettings(elementId, settingsPatch);
   }
 
+  public relocateElements(updates: RelocateElementInput[]): APIResponse<RelocateGroupResult> {
+    const core = this.requireCore();
+    if (!Array.isArray(updates)) {
+      const err = core.recordExternalError({
+        module: 'src/api/WorldAPI.ts',
+        stage: 'API',
+        category: 'API submission error',
+        reason: 'relocateElements requires an array of RelocateElementInput items.',
+        severity: 'error',
+        location: 'WorldAPI.relocateElements',
+      });
+      return { apiVersion: this.version, ok: false, error: err };
+    }
+    return core.relocateElements(updates);
+  }
+
   public interact(elementId: string, action: string): APIResponse<ElementSummary> {
     const core = this.requireCore();
     if (!elementId || typeof elementId !== 'string' || !action || typeof action !== 'string') {
@@ -216,9 +235,10 @@ class WorldAPIService {
   public findValidLocations(
     footprint?: FootprintSize,
     limit?: number,
-    region?: RegionId
+    region?: RegionId,
+    districtId?: DistrictId
   ): ValidLocationCandidate[] {
-    return this.requireCore().findValidLocations(footprint, limit, region);
+    return this.requireCore().findValidLocations(footprint, limit, region, districtId);
   }
 
   public findClusterLocations(request: ClusterSearchRequest): ClusterSearchResult {

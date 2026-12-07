@@ -759,6 +759,10 @@ const riverCityFilmDefinition: ElementModuleDefinition = {
       { id: 'stop', label: 'إيقاف وإخفاء' },
     ],
   },
+  metadata: {
+    isAnimationProp: true,
+    tags: ['film-animation'],
+  },
   create: createRiverCityFilmElement,
 };
 

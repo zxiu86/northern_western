@@ -3,6 +3,7 @@ import {
   ClusterSearchRequest,
   ClusterSearchResult,
   CoreReceiver,
+  DistrictId,
   ElementAnimationStatus,
   ElementGroupSummary,
   ElementManifest,
@@ -13,6 +14,8 @@ import {
   FootprintSize,
   GeographySnapshot,
   RegionId,
+  RelocateElementInput,
+  RelocateGroupResult,
   SpaceCheckRequest,
   SpaceInspectionReport,
   SubmissionReceipt,
@@ -23,6 +26,7 @@ import {
   WorldSnapshot,
 } from '../api/APIContract';
 import { WorldAPI } from '../api/WorldAPI';
+import { findStrictDistrictAtPoint } from '../world/DistrictDefinitions';
 import { KernelElementRegistry } from './ElementRegistry';
 import { ErrorSystem } from './ErrorSystem';
 import { Geography } from './Geography';
@@ -212,6 +216,79 @@ export class WorldCore implements CoreReceiver {
     };
   }
 
+  public relocateElements(updates: RelocateElementInput[]): APIResponse<RelocateGroupResult> {
+    if (!Array.isArray(updates) || updates.length === 0) {
+      return {
+        apiVersion: WORLD_API_VERSION,
+        ok: true,
+        data: { updatedCount: 0, elements: [] },
+      };
+    }
+
+    for (const u of updates) {
+      const rec = this.registry.get(u.elementId);
+      if (!rec) {
+        const error = this.errors.record({
+          elementId: u.elementId,
+          module: 'src/kernel/Core.ts',
+          stage: 'Placement',
+          category: 'Placement error',
+          reason: `Cannot relocate "${u.elementId}": element not found in Core registry.`,
+        });
+        return { apiVersion: WORLD_API_VERSION, ok: false, error };
+      }
+      if (!rec.active) {
+        const error = this.errors.record({
+          elementId: u.elementId,
+          filename: rec.manifest.metadata?.filename,
+          module: 'src/kernel/Core.ts',
+          stage: 'Placement',
+          category: 'Placement error',
+          reason: `Cannot relocate "${u.elementId}": element is currently disabled.`,
+        });
+        return { apiVersion: WORLD_API_VERSION, ok: false, error };
+      }
+    }
+
+    const res = this.placement.relocatePlacements(updates);
+    if (!res.ok || !res.placements) {
+      const error = this.errors.record({
+        elementId: updates[0]?.elementId,
+        module: 'src/kernel/PlacementManager.ts',
+        stage: 'Placement',
+        category: 'Placement error',
+        reason: res.reason || 'Relocation rejected by Core spatial rules.',
+      });
+      return { apiVersion: WORLD_API_VERSION, ok: false, error };
+    }
+
+    const updatedSummaries: ElementSummary[] = [];
+    for (const u of updates) {
+      const rec = this.registry.get(u.elementId)!;
+      const nextPlacement = res.placements.get(u.elementId)!;
+      rec.manifest.requestedCoordinates = {
+        x: nextPlacement.position.x,
+        z: nextPlacement.position.z,
+      };
+      rec.manifest.infrastructureSlot = nextPlacement.slotId;
+      rec.manifest.districtId = nextPlacement.districtId;
+      rec.settings.rotationY = nextPlacement.rotationY;
+      this.worldManager.updateElementPlacement(rec, nextPlacement);
+      rec.instance.onInteract?.('settings-updated');
+      updatedSummaries.push(this.registry.toSummary(rec));
+    }
+
+    this.notifyListeners();
+    return {
+      apiVersion: WORLD_API_VERSION,
+      ok: true,
+      data: {
+        updatedCount: updatedSummaries.length,
+        elements: updatedSummaries,
+      },
+    };
+  }
+
   public interactElement(elementId: string, action: string): APIResponse<ElementSummary> {
     const record = this.registry.get(elementId);
     if (!record) {
@@ -310,9 +387,10 @@ export class WorldCore implements CoreReceiver {
   public findValidLocations(
     footprint?: FootprintSize,
     limit?: number,
-    region?: RegionId
+    region?: RegionId,
+    districtId?: DistrictId
   ): ValidLocationCandidate[] {
-    return this.placement.findValidLocations(footprint, limit, region);
+    return this.placement.findValidLocations(footprint, limit, region, districtId);
   }
 
   public findClusterLocations(request: ClusterSearchRequest): ClusterSearchResult {
@@ -332,6 +410,13 @@ export class WorldCore implements CoreReceiver {
     const result: ElementGroupSummary[] = [];
     for (const [groupId, items] of grouped.entries()) {
       const regions = Array.from(new Set(items.map((item) => item.region))) as RegionId[];
+      const districtSet = new Set<DistrictId>();
+      for (const item of items) {
+        const dId =
+          item.placement.districtId ??
+          findStrictDistrictAtPoint(item.placement.position.x, item.placement.position.z)?.id;
+        if (dId) districtSet.add(dId);
+      }
 
       let sumX = 0;
       let sumY = 0;
@@ -368,6 +453,7 @@ export class WorldCore implements CoreReceiver {
         activeCount,
         animatedCount,
         regions,
+        districtIds: Array.from(districtSet),
         centroid: {
           x: Number(cx.toFixed(2)),
           y: Number(cy.toFixed(2)),
@@ -410,6 +496,8 @@ export class WorldCore implements CoreReceiver {
     let totalDisabled = 0;
     let northCount = 0;
     let southCount = 0;
+    let realHouseCount = 0;
+    const realHouseByDistrict: Partial<Record<DistrictId, number>> = {};
     let totalTriangles = 0;
     let totalMeshes = 0;
 
@@ -420,6 +508,19 @@ export class WorldCore implements CoreReceiver {
         else southCount += 1;
         totalTriangles += el.triangleEstimate;
         totalMeshes += el.meshCount;
+
+        // Strictly exclude animation props (e.g. river-city-film's 10 story houses) & non-house infra
+        const isRealHouseType = el.type === 'house' || el.type === 'modern-villa';
+        const isAnimationProp = Boolean(el.metadata?.isAnimationProp);
+        if (isRealHouseType && !isAnimationProp) {
+          realHouseCount += 1;
+          const distId =
+            el.placement.districtId ??
+            findStrictDistrictAtPoint(el.placement.position.x, el.placement.position.z)?.id;
+          if (distId) {
+            realHouseByDistrict[distId] = (realHouseByDistrict[distId] ?? 0) + 1;
+          }
+        }
       } else {
         totalDisabled += 1;
       }
@@ -435,6 +536,8 @@ export class WorldCore implements CoreReceiver {
         totalDisabled,
         northCount,
         southCount,
+        realHouseCount,
+        realHouseByDistrict,
         totalTriangles,
         totalMeshes,
       },

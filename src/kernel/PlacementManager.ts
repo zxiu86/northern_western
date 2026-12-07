@@ -2,14 +2,21 @@ import {
   ClusterSearchRequest,
   ClusterSearchResult,
   CoordinateInspectionResult,
+  DistrictId,
   ElementManifest,
   FootprintSize,
   PlacementAssignment,
   RegionId,
+  RelocateElementInput,
   SpaceCheckRequest,
   SpaceInspectionReport,
   ValidLocationCandidate,
 } from '../api/APIContract';
+import {
+  DISTRICT_BY_ID,
+  findStrictDistrictAtPoint,
+  isFootprintStrictlyInDistrict,
+} from '../world/DistrictDefinitions';
 import { solveFrontGateOrientation } from '../world/HouseGateSolver';
 import { Geography, PlacementSlot } from './Geography';
 
@@ -122,6 +129,13 @@ export class PlacementManager {
       };
     }
 
+    if (manifest.districtId && !DISTRICT_BY_ID[manifest.districtId]) {
+      return {
+        ok: false,
+        reason: `Unknown district "${String(manifest.districtId)}". Urban construction requires one of the 8 approved South River City districts.`,
+      };
+    }
+
     if (this.geography.isBridgeIdentifier(manifest.requestedZone)) {
       return {
         ok: false,
@@ -150,6 +164,19 @@ export class PlacementManager {
           reason: `North Reserve protection: requested coordinates (${x}, ${z}) lie outside South River City territory.`,
         };
       }
+      const strictCoordDistrict = findStrictDistrictAtPoint(x, z);
+      if (!strictCoordDistrict) {
+        return {
+          ok: false,
+          reason: `Non-district territory violation: (${x}, ${z}) is outside the 8 approved South River City districts. Construction is forbidden in non-district areas.`,
+        };
+      }
+      if (manifest.districtId && strictCoordDistrict.id !== manifest.districtId) {
+        return {
+          ok: false,
+          reason: `District mismatch: (${x}, ${z}) falls inside "${strictCoordDistrict.nameAr}" instead of "${DISTRICT_BY_ID[manifest.districtId].nameAr}".`,
+        };
+      }
     }
 
     const footprint: FootprintSize = manifest.footprint ?? this.inferGenericFootprint(manifest);
@@ -166,13 +193,18 @@ export class PlacementManager {
         const slot = this.geography
           .getSlotsForRegion(manifest.region)
           .find((s) => s.slotId === current.slotId);
+        const strictExisting = slot
+          ? isFootprintStrictlyInDistrict(slot.x, slot.z, footprint, manifest.districtId)
+          : null;
         if (
           slot &&
+          strictExisting &&
           !this.overlapsAnyAssigned(slot.x, slot.z, footprint, ignoreId) &&
           this.geography.isFootprintInBuildableTerritory(manifest.region, slot.x, slot.z, footprint)
         ) {
           const updatedPlacement: PlacementAssignment = {
             ...current,
+            districtId: strictExisting.id,
             footprint: { ...footprint },
           };
           return { ok: true, placement: updatedPlacement };
@@ -213,6 +245,22 @@ export class PlacementManager {
           reason: `Footprint ${footprint.width}x${footprint.depth} at (${rx}, ${rz}) extends outside South River City buildable territory.`,
         };
       }
+      const strictFootprintDistrict = isFootprintStrictlyInDistrict(
+        rx,
+        rz,
+        footprint,
+        manifest.districtId
+      );
+      if (!strictFootprintDistrict) {
+        return {
+          ok: false,
+          reason: `District boundary violation: (${rx}, ${rz}) falls outside ${
+            manifest.districtId
+              ? `"${DISTRICT_BY_ID[manifest.districtId].nameAr}"`
+              : 'any approved district polygon'
+          }.`,
+        };
+      }
       if (this.overlapsAnyAssigned(rx, rz, footprint, ignoreId)) {
         return {
           ok: false,
@@ -239,6 +287,7 @@ export class PlacementManager {
       const exactPlacement: PlacementAssignment = {
         slotId: desiredSlotId,
         region: manifest.region,
+        districtId: strictFootprintDistrict.id,
         position: {
           x: rx,
           y: this.geography.getGroundHeightAt(rx, rz),
@@ -255,19 +304,32 @@ export class PlacementManager {
       return { ok: true, placement: exactPlacement };
     }
 
-    const slots = this.geography.getSlotsForRegion(manifest.region);
+    const allSlots = this.geography.getSlotsForRegion(manifest.region);
+    const slots = manifest.districtId
+      ? allSlots.filter((s) => s.districtId === manifest.districtId)
+      : allSlots;
     if (slots.length === 0) {
       return {
         ok: false,
-        reason: `No buildable slots exist in region "${manifest.region}".`,
+        reason: manifest.districtId
+          ? `No buildable slots exist in district "${DISTRICT_BY_ID[manifest.districtId].nameAr}".`
+          : `No buildable slots exist in region "${manifest.region}".`,
       };
     }
 
-    const candidate = this.findAvailableSlot(slots, footprint, manifest.id, ignoreId);
+    const candidate = this.findAvailableSlot(
+      slots,
+      footprint,
+      manifest.id,
+      ignoreId,
+      manifest.districtId
+    );
     if (!candidate) {
       return {
         ok: false,
-        reason: `South River City has no available clear slot for "${manifest.id}" (${footprint.width}x${footprint.depth}).`,
+        reason: manifest.districtId
+          ? `District "${DISTRICT_BY_ID[manifest.districtId].nameAr}" has no available clear slot for "${manifest.id}" (${footprint.width}x${footprint.depth}).`
+          : `South River City has no available clear slot for "${manifest.id}" (${footprint.width}x${footprint.depth}).`,
       };
     }
 
@@ -287,9 +349,14 @@ export class PlacementManager {
       };
     }
 
+    const resolvedDist =
+      isFootprintStrictlyInDistrict(candidate.x, candidate.z, footprint, manifest.districtId) ??
+      DISTRICT_BY_ID[candidate.districtId];
+
     const placement: PlacementAssignment = {
       slotId: candidate.slotId,
       region: candidate.region,
+      districtId: resolvedDist.id,
       position: {
         x: candidate.x,
         y: this.geography.getGroundHeightAt(candidate.x, candidate.z),
@@ -341,11 +408,138 @@ export class PlacementManager {
     return count;
   }
 
+  public relocatePlacements(
+    updates: RelocateElementInput[]
+  ): { ok: boolean; reason?: string; placements?: Map<string, PlacementAssignment> } {
+    if (updates.length === 0) {
+      return { ok: true, placements: new Map() };
+    }
+
+    const ignoreIds = new Set(updates.map((u) => u.elementId));
+    const resolved = new Map<string, PlacementAssignment>();
+    const acceptedBoxes: Array<{ x: number; z: number; width: number; depth: number }> = [];
+
+    for (const u of updates) {
+      const existing = this.elementToSlot.get(u.elementId);
+      if (!existing) {
+        return {
+          ok: false,
+          reason: `Cannot relocate "${u.elementId}": no active placement found in Core.`,
+        };
+      }
+      if (existing.slotId.startsWith('bridge-') || existing.slotId.startsWith('checkpoint-')) {
+        return {
+          ok: false,
+          reason: `Infrastructure element "${u.elementId}" cannot be relocated out of protected slots.`,
+        };
+      }
+
+      const rx = Number(u.position.x.toFixed(2));
+      const rz = Number(u.position.z.toFixed(2));
+      const fp = { ...existing.footprint };
+      const halfMax = Math.max(fp.width, fp.depth) * 0.5;
+
+      if (!this.geography.isFootprintInBuildableTerritory('south', rx, rz, fp)) {
+        return {
+          ok: false,
+          reason: `مرفوض: إحداثيات النقل (${rx}, ${rz}) تقع خارج حدود البناء في جنوب مدينة النهر.`,
+        };
+      }
+      if (!this.geography.isClearOfRoadsAndInfra(rx, rz, Math.max(6, halfMax))) {
+        return {
+          ok: false,
+          reason: `مرفوض: الموقع الجديد (${rx}, ${rz}) يتقاطع مع شارع أو دوار أو حاجز.`,
+        };
+      }
+      const strictDist = isFootprintStrictlyInDistrict(rx, rz, fp, u.districtId);
+      if (!strictDist) {
+        return {
+          ok: false,
+          reason: `مرفوض: الموقع الجديد (${rx}, ${rz}) خارج الأحياء الثمانية المعتمدة (غير مسموح خارج الحي).`,
+        };
+      }
+
+      // Check collisions against static external elements not in this moved batch
+      const margin = 1.5;
+      const hw = fp.width * 0.5 + margin;
+      const hd = fp.depth * 0.5 + margin;
+      for (const [otherId, other] of this.elementToSlot.entries()) {
+        if (ignoreIds.has(otherId)) continue;
+        if (other.slotId.startsWith('bridge-') || other.slotId.startsWith('checkpoint-')) continue;
+        const ohw = other.footprint.width * 0.5 + margin;
+        const ohd = other.footprint.depth * 0.5 + margin;
+        if (
+          Math.abs(rx - other.position.x) < hw + ohw - 0.01 &&
+          Math.abs(rz - other.position.z) < hd + ohd - 0.01
+        ) {
+          return {
+            ok: false,
+            reason: `مرفوض: الموقع الجديد يتعارض مع مبنى آخر موجود ("${otherId}").`,
+          };
+        }
+      }
+
+      // Check collisions against siblings already placed in this batch
+      for (const prev of acceptedBoxes) {
+        const phw = prev.width * 0.5 + margin;
+        const phd = prev.depth * 0.5 + margin;
+        if (Math.abs(rx - prev.x) < hw + phw - 0.01 && Math.abs(rz - prev.z) < hd + phd - 0.01) {
+          return {
+            ok: false,
+            reason: `مرفوض: تداخل بين منازل المجموعة أثناء النقل عند (${rx}, ${rz}).`,
+          };
+        }
+      }
+
+      const nextSlotId =
+        u.slotId?.trim() || `cluster-south-${Math.round(rx * 10)}_${Math.round(rz * 10)}`;
+      const occupant = this.occupiedSlots.get(nextSlotId);
+      if (occupant && !ignoreIds.has(occupant)) {
+        return {
+          ok: false,
+          reason: `الموقع المستهدف "${nextSlotId}" مشغول بالفعل بعنصر "${occupant}".`,
+        };
+      }
+
+      acceptedBoxes.push({ x: rx, z: rz, width: fp.width, depth: fp.depth });
+      resolved.set(u.elementId, {
+        slotId: nextSlotId,
+        region: 'south',
+        districtId: strictDist.id,
+        position: {
+          x: rx,
+          y: this.geography.getGroundHeightAt(rx, rz),
+          z: rz,
+        },
+        rotationY: Number(u.rotationY),
+        footprint: fp,
+      });
+    }
+
+    // Atomic commit
+    for (const u of updates) {
+      const old = this.elementToSlot.get(u.elementId);
+      if (old) {
+        this.occupiedSlots.delete(old.slotId);
+      }
+    }
+    for (const [elId, next] of resolved.entries()) {
+      this.occupiedSlots.set(next.slotId, elId);
+      this.elementToSlot.set(elId, next);
+    }
+
+    return { ok: true, placements: resolved };
+  }
+
   public findValidLocations(
     footprint: FootprintSize = { width: 12, depth: 10 },
     limit = 24,
-    region: RegionId = 'south'
+    region: RegionId = 'south',
+    districtId?: DistrictId
   ): ValidLocationCandidate[] {
+    if (districtId && !DISTRICT_BY_ID[districtId]) {
+      return [];
+    }
     const slots = this.geography.getSlotsForRegion(region);
     if (slots.length === 0) return [];
     const safeFootprint: FootprintSize = {
@@ -356,16 +550,25 @@ export class PlacementManager {
     const candidates: ValidLocationCandidate[] = [];
 
     for (const slot of slots) {
+      if (districtId && slot.districtId !== districtId) continue;
       if (this.occupiedSlots.has(slot.slotId)) continue;
       if (this.geography.isPointInBridgeExclusionZone(slot.x, slot.z, halfMax)) continue;
       if (!this.geography.isFootprintInBuildableTerritory(slot.region, slot.x, slot.z, safeFootprint)) {
         continue;
       }
+      const strictDist = isFootprintStrictlyInDistrict(
+        slot.x,
+        slot.z,
+        safeFootprint,
+        districtId
+      );
+      if (!strictDist) continue;
       if (this.overlapsAnyAssigned(slot.x, slot.z, safeFootprint)) continue;
 
       candidates.push({
         slotId: slot.slotId,
         region: slot.region,
+        districtId: strictDist.id,
         position: {
           x: slot.x,
           y: this.geography.getGroundHeightAt(slot.x, slot.z),
@@ -382,6 +585,7 @@ export class PlacementManager {
 
   public findClusterLocations(request: ClusterSearchRequest): ClusterSearchResult {
     const region: RegionId = request.region ?? 'south';
+    const districtId = request.districtId;
     const footprint: FootprintSize = {
       width: Math.max(1, request.footprint?.width ?? 15.4),
       depth: Math.max(1, request.footprint?.depth ?? 11.8),
@@ -389,9 +593,10 @@ export class PlacementManager {
     const edgeGapMeters = Math.max(0, request.edgeGapMeters ?? 3.0);
     const needed = Math.max(0, Math.floor(request.count));
 
-    if (region !== 'south') {
+    if (region !== 'south' || (districtId && !DISTRICT_BY_ID[districtId])) {
       return {
         region,
+        districtId,
         footprint,
         edgeGapMeters,
         totalCandidateCapacity: 0,
@@ -406,10 +611,11 @@ export class PlacementManager {
     const halfMax = Math.max(footprint.width, footprint.depth) * 0.5;
     const sideMargin = edgeGapMeters * 0.5;
 
-    const minX = -735 + halfW;
-    const maxX = 735 - halfW;
-    const minZ = 82 + halfD;
-    const maxZ = 748 - halfD;
+    const targetDistrict = districtId ? DISTRICT_BY_ID[districtId] : null;
+    const minX = Math.max(-700 + halfW, targetDistrict ? targetDistrict.bounds.minX + halfW : -700);
+    const maxX = Math.min(700 - halfW, targetDistrict ? targetDistrict.bounds.maxX - halfW : 700);
+    const minZ = Math.max(60 + halfD, targetDistrict ? targetDistrict.bounds.minZ + halfD : 60);
+    const maxZ = Math.min(755 - halfD, targetDistrict ? targetDistrict.bounds.maxZ - halfD : 755);
 
     const numCols = Math.max(0, Math.floor((maxX - minX) / stepX) + 1);
     const numRows = Math.max(0, Math.floor((maxZ - minZ) / stepZ) + 1);
@@ -419,6 +625,7 @@ export class PlacementManager {
       col: number;
       x: number;
       z: number;
+      districtId: DistrictId;
       key: string;
     }
 
@@ -430,13 +637,15 @@ export class PlacementManager {
         if (this.geography.isPointInBridgeExclusionZone(x, z, halfMax)) continue;
         if (!this.geography.isFootprintInBuildableTerritory('south', x, z, footprint)) continue;
         if (!this.geography.isClearOfRoadsAndInfra(x, z, Math.max(6, halfMax))) continue;
+        const strictDist = isFootprintStrictlyInDistrict(x, z, footprint, districtId);
+        if (!strictDist) continue;
         if (this.overlapsAnyAssigned(x, z, footprint, undefined, sideMargin)) continue;
 
         const slotId = `cluster-south-${Math.round(x * 10)}_${Math.round(z * 10)}`;
         if (this.occupiedSlots.has(slotId)) continue;
 
         const key = `${r}:${c}`;
-        validMap.set(key, { row: r, col: c, x, z, key });
+        validMap.set(key, { row: r, col: c, x, z, districtId: strictDist.id, key });
       }
     }
 
@@ -444,6 +653,7 @@ export class PlacementManager {
     if (needed === 0 || totalCandidateCapacity === 0) {
       return {
         region,
+        districtId,
         footprint,
         edgeGapMeters,
         totalCandidateCapacity,
@@ -451,7 +661,7 @@ export class PlacementManager {
       };
     }
 
-    // Group valid cells into 4-connected contiguous urban blocks across South River City
+    // Group valid cells into 4-connected contiguous urban blocks inside approved district(s)
     const visited = new Set<string>();
     const components: GridCell[][] = [];
     const dirs = [
@@ -472,7 +682,7 @@ export class PlacementManager {
         for (const [dr, dc] of dirs) {
           const nk = `${cur.row + dr}:${cur.col + dc}`;
           const next = validMap.get(nk);
-          if (next && !visited.has(nk)) {
+          if (next && !visited.has(nk) && next.districtId === cur.districtId) {
             visited.add(nk);
             queue.push(next);
           }
@@ -502,6 +712,7 @@ export class PlacementManager {
     const locations: ValidLocationCandidate[] = chosen.map((cell) => ({
       slotId: `cluster-south-${Math.round(cell.x * 10)}_${Math.round(cell.z * 10)}`,
       region: 'south',
+      districtId: cell.districtId,
       position: {
         x: cell.x,
         y: this.geography.getGroundHeightAt(cell.x, cell.z),
@@ -512,6 +723,7 @@ export class PlacementManager {
 
     return {
       region,
+      districtId,
       footprint,
       edgeGapMeters,
       totalCandidateCapacity,
@@ -521,24 +733,33 @@ export class PlacementManager {
 
   public inspectSpace(request: SpaceCheckRequest): SpaceInspectionReport {
     const region: RegionId = request.region ?? 'south';
+    const districtId = request.districtId;
     const footprint: FootprintSize = {
       width: Math.max(1, request.footprint?.width ?? 12),
       depth: Math.max(1, request.footprint?.depth ?? 10),
     };
-    const allSlots = this.geography.getSlotsForRegion(region);
+    const allSlots = this.geography
+      .getSlotsForRegion(region)
+      .filter((s) => !districtId || s.districtId === districtId);
     const occupiedCount = region === 'south' ? this.getOccupancyCount() : 0;
-    const validLocations = this.findValidLocations(footprint, request.limit ?? 24, region);
+    const validLocations = this.findValidLocations(
+      footprint,
+      request.limit ?? 24,
+      region,
+      districtId
+    );
 
     let coordinateCheck: CoordinateInspectionResult | undefined;
     if (request.coordinates) {
       const { x, z } = request.coordinates;
-      const pointRules = this.geography.inspectPointRules(x, z, footprint, region);
+      const pointRules = this.geography.inspectPointRules(x, z, footprint, region, districtId);
       const overlapsExistingElement = this.overlapsAnyAssigned(x, z, footprint);
       const valid =
         !pointRules.inRiver &&
         pointRules.inBridgeZone === null &&
         !pointRules.nearRoadOrInfra &&
         pointRules.insideBuildTerritory &&
+        pointRules.insideDistrict &&
         !overlapsExistingElement;
       const reason =
         overlapsExistingElement && !valid
@@ -554,6 +775,9 @@ export class PlacementManager {
         inBridgeZone: pointRules.inBridgeZone,
         nearRoadOrInfra: pointRules.nearRoadOrInfra,
         insideBuildTerritory: pointRules.insideBuildTerritory,
+        insideDistrict: pointRules.insideDistrict,
+        districtId: pointRules.districtId,
+        districtNameAr: pointRules.districtNameAr,
         overlapsExistingElement,
         reason,
       };
@@ -561,6 +785,7 @@ export class PlacementManager {
 
     return {
       region,
+      districtId,
       footprint,
       totalSlots: allSlots.length,
       occupiedSlots: occupiedCount,
@@ -574,7 +799,8 @@ export class PlacementManager {
     slots: PlacementSlot[],
     footprint: FootprintSize,
     elementId: string,
-    ignoreElementId?: string
+    ignoreElementId?: string,
+    requiredDistrictId?: DistrictId
   ): PlacementSlot | null {
     let hash = 0;
     for (let i = 0; i < elementId.length; i++) {
@@ -587,10 +813,14 @@ export class PlacementManager {
     const halfMax = Math.max(footprint.width, footprint.depth) / 2;
     for (let offset = 0; offset < len; offset++) {
       const slot = slots[(startIdx + offset) % len];
+      if (requiredDistrictId && slot.districtId !== requiredDistrictId) continue;
       const occupant = this.occupiedSlots.get(slot.slotId);
       if (occupant && occupant !== ignoreElementId) continue;
       if (this.geography.isPointInBridgeExclusionZone(slot.x, slot.z, halfMax)) continue;
       if (!this.geography.isFootprintInBuildableTerritory(slot.region, slot.x, slot.z, footprint)) {
+        continue;
+      }
+      if (!isFootprintStrictlyInDistrict(slot.x, slot.z, footprint, requiredDistrictId)) {
         continue;
       }
       if (this.overlapsAnyAssigned(slot.x, slot.z, footprint, ignoreElementId)) {

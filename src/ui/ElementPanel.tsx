@@ -1,12 +1,14 @@
 import React, { useMemo, useState } from 'react';
-import { Clapperboard, Crosshair, PauseCircle, Play, PlayCircle, Search, Trash2 } from 'lucide-react';
+import { Clapperboard, Crosshair, Move, PauseCircle, Play, PlayCircle, Search, Trash2 } from 'lucide-react';
 import { ElementSummary, RegionId } from '../api/APIContract';
+import { DISTRICT_BY_ID } from '../world/DistrictDefinitions';
 
 interface ElementPanelProps {
   elements: ElementSummary[];
   selectedElementId: string | null;
   onSelectElement: (element: ElementSummary) => void;
   onFocusElement: (element: ElementSummary) => void;
+  onMoveElement?: (element: ElementSummary) => void;
   onPlayLiveAnimation?: (element: ElementSummary) => void;
   onExportAnimation?: (element: ElementSummary) => void;
   onDisableElement: (elementId: string) => void;
@@ -19,6 +21,7 @@ export const ElementPanel: React.FC<ElementPanelProps> = ({
   selectedElementId,
   onSelectElement,
   onFocusElement,
+  onMoveElement,
   onPlayLiveAnimation,
   onExportAnimation,
   onDisableElement,
@@ -130,13 +133,32 @@ export const ElementPanel: React.FC<ElementPanelProps> = ({
                   </div>
                   <div className="text-xs text-slate-400 truncate mt-0.5 font-mono-tabular">
                     <span>
-                      {el.id} · {el.type} · {el.region === 'south' ? 'River City (South)' : 'North Reserve'}
+                      {el.id} · {el.type} ·{' '}
+                      {(el.placement.districtId && DISTRICT_BY_ID[el.placement.districtId]?.nameAr) ??
+                        (el.region === 'south' ? 'River City (South)' : 'North Reserve')}
                     </span>
                     <span dir="ltr"> · ({el.placement.position.x.toFixed(1)}, {el.placement.position.z.toFixed(1)})</span>
                   </div>
                 </button>
 
                 <div className="flex items-center gap-1.5 shrink-0">
+                  {onMoveElement &&
+                    el.active &&
+                    !el.metadata?.isAnimationProp &&
+                    (el.type === 'house' ||
+                      el.type === 'modern-villa' ||
+                      Boolean(el.metadata?.groupId)) && (
+                      <button
+                        type="button"
+                        data-testid={`element-move-btn-${el.id}`}
+                        onClick={() => onMoveElement(el)}
+                        aria-label={`نقل ${el.name}`}
+                        className="h-9 px-2.5 rounded-md bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
+                      >
+                        <Move className="w-3.5 h-3.5" />
+                        نقل · Move
+                      </button>
+                    )}
                   {onPlayLiveAnimation &&
                     el.active &&
                     (el.animation?.hasAnimation === true || el.interaction?.isCameraDirector === true) && (

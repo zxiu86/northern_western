@@ -1,12 +1,13 @@
 import React, { useMemo, useState } from 'react';
 import { AlertTriangle, Plus, RefreshCw, ShieldAlert, UserPlus } from 'lucide-react';
-import { RegionId, SubmissionReceipt } from '../api/APIContract';
+import { DistrictId, RegionId, SubmissionReceipt } from '../api/APIContract';
 import {
   CustomElementSubmissionInput,
   DiscoveredPluginDescriptor,
   FollowerRecord,
 } from '../assist/Assist';
 import { WORLD_PALETTE } from '../config/WorldPalette';
+import { SOUTH_DISTRICTS } from '../world/DistrictDefinitions';
 
 interface AssistPanelProps {
   catalog: DiscoveredPluginDescriptor[];
@@ -30,12 +31,14 @@ export const AssistPanel: React.FC<AssistPanelProps> = ({
   const [selectedType, setSelectedType] = useState<string>(catalog[0]?.type || 'cafe');
   const [name, setName] = useState('Riverside Brew');
   const [region, setRegion] = useState<RegionId>('south');
+  const [districtId, setDistrictId] = useState<DistrictId>('west-central-district');
   const [size, setSize] = useState<'small' | 'medium' | 'large' | 'custom'>('medium');
   const [customWidth, setCustomWidth] = useState<number>(25);
   const [customDepth, setCustomDepth] = useState<number>(25);
   const [color, setColor] = useState<string>(WORLD_PALETTE.architecture.sandstonePlaster);
 
   const [followerName, setFollowerName] = useState('');
+  const [followerDistrictId, setFollowerDistrictId] = useState<DistrictId>('river-district');
 
   const selectedDescriptor = useMemo(
     () => catalog.find((c) => c.type === selectedType) || catalog[0],
@@ -49,6 +52,7 @@ export const AssistPanel: React.FC<AssistPanelProps> = ({
       type: selectedType,
       name: name.trim(),
       region,
+      districtId: region === 'south' ? districtId : undefined,
       variant: selectedDescriptor?.defaultVariant,
       size: size === 'custom' ? 'large' : size,
       footprint:
@@ -69,6 +73,7 @@ export const AssistPanel: React.FC<AssistPanelProps> = ({
     onAddFollower({
       name: followerName.trim(),
       region: 'south',
+      districtId: followerDistrictId,
       size: 'medium',
     });
     setFollowerName('');
@@ -136,7 +141,25 @@ export const AssistPanel: React.FC<AssistPanelProps> = ({
               </select>
             </label>
 
-            <div className="flex items-end gap-2">
+            {region === 'south' && (
+              <label className="flex flex-col gap-1 text-xs text-slate-400 col-span-2 sm:col-span-2">
+                حي البناء · District
+                <select
+                  data-testid="assist-district-select"
+                  value={districtId}
+                  onChange={(e) => setDistrictId(e.target.value as DistrictId)}
+                  className="h-9 px-2.5 rounded-md bg-slate-900 border border-slate-700 text-slate-100 text-xs focus:outline-none focus:border-amber-500"
+                >
+                  {SOUTH_DISTRICTS.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.nameAr} — {d.nameEn}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+
+            <div className="flex items-end gap-2 col-span-2 sm:col-span-2">
               <label className="flex flex-col gap-1 text-xs text-slate-400 flex-1">
                 Size
                 <select
@@ -231,8 +254,8 @@ export const AssistPanel: React.FC<AssistPanelProps> = ({
           onSubmit={handleFollowerSubmit}
           className="p-3 rounded-lg bg-slate-950/80 border border-slate-800 flex flex-wrap items-end gap-2"
         >
-          <label className="flex flex-col gap-1 text-xs text-slate-400 flex-1 min-w-[180px]">
-            Add Follower Resident House (South River City)
+          <label className="flex flex-col gap-1 text-xs text-slate-400 flex-1 min-w-[150px]">
+            Add Follower Resident House
             <input
               type="text"
               value={followerName}
@@ -240,6 +263,22 @@ export const AssistPanel: React.FC<AssistPanelProps> = ({
               placeholder="Follower name (e.g. Omar)"
               className="h-9 px-2.5 rounded-md bg-slate-900 border border-slate-700 text-slate-100 text-xs focus:outline-none focus:border-amber-500"
             />
+          </label>
+
+          <label className="flex flex-col gap-1 text-xs text-slate-400 min-w-[160px]">
+            حي البناء · District
+            <select
+              data-testid="assist-follower-district-select"
+              value={followerDistrictId}
+              onChange={(e) => setFollowerDistrictId(e.target.value as DistrictId)}
+              className="h-9 px-2.5 rounded-md bg-slate-900 border border-slate-700 text-slate-100 text-xs focus:outline-none focus:border-amber-500"
+            >
+              {SOUTH_DISTRICTS.map((d) => (
+                <option key={d.id} value={d.id}>
+                  {d.nameAr}
+                </option>
+              ))}
+            </select>
           </label>
 
           <button

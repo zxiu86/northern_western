@@ -338,3 +338,65 @@ test('LowPolyHouseElement and ModernVillaElement rise rigidly from underground w
   assert.ok(Math.abs(mvWorld.position.y) < 0.001);
   mvInstance.dispose();
 });
+
+test('PopulationSystem respects selected district, excludes 10 film houses from realHouseCount, and builds + syncs 12 houses (>10)', async () => {
+  const diskModules = await loadDiskElementsForNodeTest();
+  Assist.bootstrapWorld(diskModules);
+  PopulationSystem.clearAllGroups();
+
+  // Clean start after bootstrapping world + river-city-film-01 must show 0 real houses
+  const initialSnap = WorldAPI.getSnapshot();
+  assert.equal(
+    initialSnap.stats.realHouseCount,
+    0,
+    `Expected 0 real houses on clean start (10 film houses excluded), got ${initialSnap.stats.realHouseCount}`
+  );
+
+  // Build 12 houses (>10) specifically inside east-central-district
+  const usernames = Array.from({ length: 12 }, (_, i) => `citizen_${i + 1}`);
+  const built = PopulationSystem.buildAndDistributeGroup(
+    {
+      groupId: 'grp-twelve-east',
+      groupName: 'East Twelve',
+      region: 'south',
+      districtId: 'east-central-district',
+      houseType: 'house',
+      animationDurationSeconds: 3,
+    },
+    usernames
+  );
+
+  assert.equal(built.acceptedCount, 12);
+  assert.equal(built.rejectedCount, 0);
+  assert.equal(WorldAPI.getSnapshot().stats.realHouseCount, 12);
+  assert.equal(WorldAPI.getSnapshot().stats.realHouseByDistrict['east-central-district'], 12);
+
+  for (const res of built.residents) {
+    assert.equal(res.assignedDistrictId, 'east-central-district');
+  }
+
+  // Sync moved elements across to south-end-center
+  const groupEls = WorldAPI.getGroupElements('grp-twelve-east');
+  const relocated = WorldAPI.relocateElements(
+    groupEls.map((el, idx) => ({
+      elementId: el.id,
+      position: {
+        x: -70 + (idx % 4) * 38,
+        y: 0,
+        z: 625 + Math.floor(idx / 4) * 32,
+      },
+      rotationY: 0.25,
+      districtId: 'south-end-center',
+    }))
+  );
+  assert.equal(relocated.ok, true, relocated.error?.reason);
+  PopulationSystem.syncMovedElements(relocated.data!.elements);
+
+  const syncedGroup = PopulationSystem.getGroup('grp-twelve-east');
+  assert.equal(syncedGroup?.districtId, 'south-end-center');
+  assert.equal(WorldAPI.getSnapshot().stats.realHouseByDistrict['south-end-center'], 12);
+
+  PopulationSystem.removeGroup('grp-twelve-east');
+  assert.equal(WorldAPI.getSnapshot().stats.realHouseCount, 0);
+});
+

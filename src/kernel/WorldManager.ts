@@ -15,6 +15,7 @@ export interface SceneMountAdapter {
     placement: PlacementAssignment,
     animateRise: boolean
   ) => void;
+  updateObjectPlacement?: (elementId: string, placement: PlacementAssignment) => void;
   unmountObject: (elementId: string) => void;
   setHighlighted?: (elementId: string | null) => void;
   isSphereInFrustum?: (x: number, y: number, z: number, radius: number) => boolean;
@@ -120,6 +121,22 @@ export class WorldManager {
     this.adapter?.cameraBridge?.release(elementId);
     if (!this.adapter) return;
     this.adapter.unmountObject(elementId);
+  }
+
+  public updateElementPlacement(
+    record: RegisteredElementRecord,
+    placement: PlacementAssignment
+  ): void {
+    record.placement = {
+      ...placement,
+      position: { ...placement.position },
+      footprint: { ...placement.footprint },
+    };
+    if (record.context) {
+      (record.context as { placement: PlacementAssignment }).placement = record.placement;
+    }
+    this.syncRecordScheduling(record);
+    this.adapter?.updateObjectPlacement?.(record.manifest.id, record.placement);
   }
 
   public syncRecordScheduling(record: RegisteredElementRecord): void {

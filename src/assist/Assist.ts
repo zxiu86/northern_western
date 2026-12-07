@@ -1,4 +1,5 @@
 import {
+  DistrictId,
   ElementManifest,
   ElementRole,
   FootprintSize,
@@ -23,6 +24,7 @@ export type { DiscoveredPluginDescriptor, DiscoveredModuleRecord, DiscoveryIssue
 export interface FollowerRecord {
   name: string;
   region?: RegionId;
+  districtId?: DistrictId;
   color?: string;
   size?: 'small' | 'medium' | 'large';
 }
@@ -32,6 +34,7 @@ export interface CustomElementSubmissionInput {
   type: string;
   name: string;
   region?: RegionId;
+  districtId?: DistrictId;
   role?: ElementRole;
   infrastructureSlot?: string;
   groupId?: string;
@@ -498,6 +501,7 @@ class AssistHub {
       type: descriptor.type,
       name: input.name.trim(),
       region: targetRegion,
+      ...(input.districtId ? { districtId: input.districtId } : {}),
       groupId: input.groupId,
       groupName: input.groupName,
       role: input.role ?? descriptor.role,
@@ -554,6 +558,7 @@ class AssistHub {
       type: descriptor.type,
       name: `${follower.name}'s House`,
       region: targetRegion,
+      ...(follower.districtId ? { districtId: follower.districtId } : {}),
       variant: 'terracotta-courtyard',
       footprint: { ...descriptor.defaultFootprint },
       implementation: descriptor.factory,
@@ -603,6 +608,7 @@ class AssistHub {
         accentColor: blueprint.accentColor || descriptor.defaultAccentColor,
       },
       metadata: {
+        ...(descriptor.metadata ?? {}),
         createdBy: 'assist-auto-discovery',
         source: blueprint.source || `Discovered from ${descriptor.filename}`,
         filename: descriptor.filename,

@@ -1,3 +1,4 @@
+import type { DistrictId } from '../api/APIContract';
 import {
   Point2D,
   ROAD_POLYLINES,
@@ -5,15 +6,7 @@ import {
   getRiverCenterZ,
 } from '../data/worldConfig';
 
-export type DistrictId =
-  | 'river-district'
-  | 'left-wing-district'
-  | 'west-central-district'
-  | 'east-central-district'
-  | 'right-wing-district'
-  | 'south-end-west'
-  | 'south-end-center'
-  | 'south-end-east';
+export type { DistrictId };
 
 export interface DistrictDefinition {
   id: DistrictId;
@@ -403,23 +396,74 @@ function pointToPolygonDistance(x: number, z: number, polygon: readonly Point2D[
 }
 
 /**
- * Resolves which of the 8 road-bounded South districts contains `(x, z)`.
- * Falls back cleanly to nearest South district if on a street centerline or riverbank edge.
+ * Strict district lookup with ZERO fallback outside the 8 defined polygons.
+ * Returns `null` if `(x, z)` lies outside all 8 recognized South districts
+ * (e.g. North Reserve, river channel, unzoned outer flanks, or beyond Z=755).
  */
-export function getDistrictAtPoint(x: number, z: number): DistrictDefinition {
-  // Fast deterministic South-End roadless check first if strictly south of outer crescent
-  const outerZ = getSouthOuterCrescentZAtX(x);
-  if (z > outerZ + 1.0 && x >= -715 && x <= 715) {
-    if (x < -175) return DISTRICT_BY_ID['south-end-west'];
-    if (x <= 185) return DISTRICT_BY_ID['south-end-center'];
-    return DISTRICT_BY_ID['south-end-east'];
-  }
+export function findStrictDistrictAtPoint(x: number, z: number): DistrictDefinition | null {
+  if (!Number.isFinite(x) || !Number.isFinite(z)) return null;
+  if (x < -700 || x > 700 || z > SOUTH_END_MAX_Z) return null;
+  if (z <= getRiverCenterZ(x) + getRiverBankHalfWidth(x) + 1.0) return null;
 
+  // Check exact polygon enclosure across all 8 South districts
   for (const district of SOUTH_DISTRICTS) {
     if (pointInPolygon(x, z, district.polygon)) {
       return district;
     }
   }
+
+  // Handle boundary-adjacent southern-end roadless edge right past south-outer-crescent
+  const outerZ = getSouthOuterCrescentZAtX(x);
+  if (z > outerZ + 1.0 && z <= SOUTH_END_MAX_Z && x >= -700 && x <= 700) {
+    if (x < -175) return DISTRICT_BY_ID['south-end-west'];
+    if (x <= 185) return DISTRICT_BY_ID['south-end-center'];
+    return DISTRICT_BY_ID['south-end-east'];
+  }
+
+  return null;
+}
+
+/**
+ * Checks whether a footprint's center and all 4 bounding corners sit strictly inside
+ * a single recognized South district (optionally constrained to `requiredDistrictId`).
+ */
+export function isFootprintStrictlyInDistrict(
+  x: number,
+  z: number,
+  footprint: { width: number; depth: number },
+  requiredDistrictId?: DistrictId
+): DistrictDefinition | null {
+  const hw = Math.max(0.25, footprint.width * 0.5);
+  const hd = Math.max(0.25, footprint.depth * 0.5);
+  const probes: Array<[number, number]> = [
+    [x, z],
+    [x - hw, z - hd],
+    [x + hw, z - hd],
+    [x - hw, z + hd],
+    [x + hw, z + hd],
+  ];
+
+  let matched: DistrictDefinition | null = null;
+  for (const [px, pz] of probes) {
+    const hit = findStrictDistrictAtPoint(px, pz);
+    if (!hit) return null;
+    if (requiredDistrictId && hit.id !== requiredDistrictId) return null;
+    if (!matched) {
+      matched = hit;
+    } else if (matched.id !== hit.id) {
+      return null;
+    }
+  }
+  return matched;
+}
+
+/**
+ * Resolves which of the 8 road-bounded South districts contains `(x, z)`.
+ * Falls back cleanly to nearest South district if on a street centerline or riverbank edge.
+ */
+export function getDistrictAtPoint(x: number, z: number): DistrictDefinition {
+  const strict = findStrictDistrictAtPoint(x, z);
+  if (strict) return strict;
 
   // On road centerline boundary or slightly past riverbank edge: select closest district polygon
   let best = SOUTH_DISTRICTS[0];

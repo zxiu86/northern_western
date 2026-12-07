@@ -6,6 +6,7 @@ import { ROAD_POLYLINES, getTerrainGroundHeight } from '../data/worldConfig';
 import {
   DISTRICT_BY_ID,
   SOUTH_DISTRICTS,
+  findStrictDistrictAtPoint,
   getDistrictAtPoint,
   getSouthOuterCrescentZAtX,
   pointInPolygon,
@@ -14,6 +15,7 @@ import {
   FRONT_GATE_LOCAL_AXIS,
   computeFrontGateEmergenceCamera,
   getDefaultHouseGroupLayout,
+  relocateDynamicHouseGroup,
   relocateHouseCluster,
   solveFrontGateOrientation,
 } from './HouseGateSolver';
@@ -171,3 +173,63 @@ test('relocateHouseCluster moves all 10 houses into any district, re-orients fro
     }
   }
 });
+
+test('findStrictDistrictAtPoint strictly rejects non-district coordinates and river-north zones', () => {
+  assert.equal(findStrictDistrictAtPoint(-740, 450), null);
+  assert.equal(findStrictDistrictAtPoint(745, 450), null);
+  assert.equal(findStrictDistrictAtPoint(0, 765), null);
+  assert.equal(findStrictDistrictAtPoint(0, -200), null);
+  assert.equal(findStrictDistrictAtPoint(145, 345)?.id, 'east-central-district');
+  assert.equal(findStrictDistrictAtPoint(15, 650)?.id, 'south-end-center');
+});
+
+test('relocateDynamicHouseGroup moves 15 houses cleanly into south-end-center and rejects non-district drop', () => {
+  const members = Array.from({ length: 15 }, (_, idx) => {
+    const col = idx % 5;
+    const row = Math.floor(idx / 5);
+    return {
+      elementId: `house-dyn-${idx + 1}`,
+      x: 110 + col * 24,
+      z: 270 + row * 24,
+      width: 14,
+      depth: 12,
+      region: 'south' as const,
+    };
+  });
+
+  const movedValid = relocateDynamicHouseGroup(
+    'grp-test-15',
+    'Dynamic 15',
+    members,
+    15,
+    650,
+    { snapClearOfRoads: true }
+  );
+
+  assert.equal(movedValid.validPlacement, true);
+  assert.equal(movedValid.houseCount, 15);
+  assert.equal(movedValid.districtId, 'south-end-center');
+  assert.equal(movedValid.members.length, 15);
+
+  for (const m of movedValid.members) {
+    assert.equal(m.clear, true);
+    assert.equal(m.districtId, 'south-end-center');
+    const dx = m.streetPoint.x - m.x;
+    const dz = m.streetPoint.z - m.z;
+    const len = Math.hypot(dx, dz) || 1;
+    const dot = (dx / len) * Math.sin(m.yaw) + (dz / len) * Math.cos(m.yaw);
+    assert.ok(dot > 0.999, `House ${m.elementId} gate orientation off after 15-house move`);
+  }
+
+  const movedRejected = relocateDynamicHouseGroup(
+    'grp-test-15',
+    'Dynamic 15',
+    members,
+    -740,
+    450,
+    { snapClearOfRoads: false }
+  );
+  assert.equal(movedRejected.validPlacement, false);
+  assert.ok(movedRejected.rejectionReason && movedRejected.rejectionReason.length > 0);
+});
+

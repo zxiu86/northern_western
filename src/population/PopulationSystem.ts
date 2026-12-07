@@ -1,6 +1,8 @@
 import {
   ClusterSearchResult,
+  DistrictId,
   ElementManifest,
+  ElementSummary,
   FootprintSize,
   RegionId,
   SubmissionReceipt,
@@ -9,6 +11,7 @@ import {
 import { WorldAPI } from '../api/WorldAPI';
 import { Assist, DiscoveredPluginDescriptor } from '../assist/Assist';
 import { WORLD_PALETTE } from '../config/WorldPalette';
+import { DISTRICT_BY_ID, findStrictDistrictAtPoint } from '../world/DistrictDefinitions';
 
 export type DistributionStrategy = 'cluster' | 'balanced' | 'sequential' | 'spread';
 export type PopulationHouseType = 'house' | 'modern-villa';
@@ -17,6 +20,7 @@ export interface PopulationGroupConfig {
   groupId?: string;
   groupName: string;
   region?: RegionId;
+  districtId?: DistrictId;
   distributionStrategy?: DistributionStrategy;
   houseType?: PopulationHouseType;
   animationDurationSeconds?: number;
@@ -29,6 +33,7 @@ export interface PopulationGroup {
   groupId: string;
   groupName: string;
   region: RegionId;
+  districtId: DistrictId;
   distributionStrategy: DistributionStrategy;
   houseType: PopulationHouseType;
   animationDurationSeconds: number;
@@ -55,6 +60,7 @@ export interface ResidentRecord {
   groupId: string;
   houseType: PopulationHouseType;
   assignedRegion?: RegionId;
+  assignedDistrictId?: DistrictId;
   assignedSlotId?: string;
   position?: { x: number; y: number; z: number };
   rotationY?: number;
@@ -78,6 +84,7 @@ export interface PersistedGroupHydrationInput {
   groupId: string;
   groupName: string;
   region: RegionId;
+  districtId?: DistrictId;
   houseType: PopulationHouseType;
   animationDurationSeconds: number;
   parentGroupId?: string;
@@ -95,6 +102,7 @@ export interface PersistedHouseHydrationInput {
   groupName: string;
   houseType: PopulationHouseType;
   region: RegionId;
+  districtId?: DistrictId;
   slotId: string;
   positionX: number;
   positionY: number;
@@ -192,6 +200,13 @@ class PopulationSystemService {
   }
 
   public createGroup(config: PopulationGroupConfig): PopulationGroup {
+    const requestedDistrict = config.districtId ?? 'west-central-district';
+    if (!DISTRICT_BY_ID[requestedDistrict]) {
+      throw new Error(
+        `مرفوض: الحي "${String(requestedDistrict)}" غير معتمد. يجب اختيار أحد الأحياء الثمانية المعتمدة للبناء.`
+      );
+    }
+
     const cleanName = config.groupName.trim() || `Group ${this.groups.size + 1}`;
     const rawId = config.groupId?.trim();
     const slug =
@@ -216,6 +231,7 @@ class PopulationSystemService {
       groupId,
       groupName: cleanName,
       region: 'south',
+      districtId: requestedDistrict,
       distributionStrategy: config.distributionStrategy ?? 'cluster',
       houseType: config.houseType ?? 'house',
       animationDurationSeconds: Math.max(0.5, config.animationDurationSeconds ?? 2.5),
@@ -303,6 +319,7 @@ class PopulationSystemService {
 
       const clusterResult: ClusterSearchResult = WorldAPI.findClusterLocations({
         region: 'south',
+        districtId: activeTargetGroup.districtId,
         footprint: defaultFootprint,
         count: chunkCount,
         edgeGapMeters: 3.0,
@@ -320,6 +337,7 @@ class PopulationSystemService {
           groupId: newGroupId,
           groupName: `${primaryGroup.groupName} (${splitIndex})`,
           region: 'south',
+          districtId: primaryGroup.districtId,
           distributionStrategy: primaryGroup.distributionStrategy,
           houseType: primaryGroup.houseType,
           animationDurationSeconds: primaryGroup.animationDurationSeconds,
@@ -429,10 +447,13 @@ class PopulationSystemService {
     const sortedGroups = [...persistedGroups].sort((a, b) => a.splitIndex - b.splitIndex);
     for (const g of sortedGroups) {
       if (!this.groups.has(g.groupId)) {
+        const validDistrict: DistrictId =
+          g.districtId && DISTRICT_BY_ID[g.districtId] ? g.districtId : 'west-central-district';
         this.groups.set(g.groupId, {
           groupId: g.groupId,
           groupName: g.groupName,
           region: 'south',
+          districtId: validDistrict,
           distributionStrategy: 'cluster',
           houseType: g.houseType,
           animationDurationSeconds: Math.max(0.5, g.animationDurationSeconds || 2.5),
@@ -452,11 +473,16 @@ class PopulationSystemService {
       const norm = normalizeResidentUsername(h.normalizedUsername || h.username);
       if (!norm || activeUsernames.has(norm)) continue;
 
+      const houseDistrict =
+        (h.districtId && DISTRICT_BY_ID[h.districtId] ? h.districtId : undefined) ??
+        findStrictDistrictAtPoint(h.positionX, h.positionZ)?.id;
+
       if (!this.groups.has(h.groupId)) {
         this.groups.set(h.groupId, {
           groupId: h.groupId,
           groupName: h.groupName || h.groupId,
           region: 'south',
+          districtId: houseDistrict ?? 'west-central-district',
           distributionStrategy: 'cluster',
           houseType: h.houseType,
           animationDurationSeconds: Math.max(0.5, h.animationDurationSeconds || 2.5),
@@ -479,6 +505,7 @@ class PopulationSystemService {
       const alreadyInCore = existingElementIds.has(h.elementId);
       let assignedSlotId = h.slotId;
       let assignedRegion: RegionId = 'south';
+      let assignedDistrictId: DistrictId | undefined = houseDistrict;
       let assignedPos = { x: h.positionX, y: h.positionY, z: h.positionZ };
       let assignedYaw = h.rotationY;
       let accepted = true;
@@ -490,6 +517,7 @@ class PopulationSystemService {
           type: descriptor.type,
           name: `${h.displayName || h.username} (${h.username})`,
           region: 'south',
+          ...(houseDistrict ? { districtId: houseDistrict } : {}),
           groupId: h.groupId,
           groupName: h.groupName || group.groupName,
           variant: descriptor.defaultVariant,
@@ -534,6 +562,7 @@ class PopulationSystemService {
         if (res.data?.placement) {
           assignedSlotId = res.data.placement.slotId;
           assignedRegion = res.data.placement.region;
+          assignedDistrictId = res.data.placement.districtId ?? assignedDistrictId;
           assignedPos = { ...res.data.placement.position };
           assignedYaw = res.data.placement.rotationY;
         } else if (!accepted) {
@@ -550,6 +579,7 @@ class PopulationSystemService {
         groupId: h.groupId,
         houseType: h.houseType,
         assignedRegion,
+        assignedDistrictId,
         assignedSlotId,
         position: assignedPos,
         rotationY: assignedYaw,
@@ -624,6 +654,46 @@ class PopulationSystemService {
     }
   }
 
+  public syncMovedElements(moved: ElementSummary[]): number {
+    if (!moved || moved.length === 0) return 0;
+    const byElementId = new Map<string, ResidentRecord>();
+    for (const rec of this.residents.values()) {
+      byElementId.set(rec.elementId, rec);
+    }
+
+    let updated = 0;
+    const touchedGroups = new Map<string, DistrictId>();
+
+    for (const el of moved) {
+      const rec = byElementId.get(el.id);
+      if (!rec) continue;
+      rec.position = { ...el.placement.position };
+      rec.rotationY = el.placement.rotationY;
+      rec.assignedSlotId = el.placement.slotId;
+      rec.assignedRegion = el.placement.region;
+      const distId =
+        el.placement.districtId ??
+        findStrictDistrictAtPoint(el.placement.position.x, el.placement.position.z)?.id;
+      if (distId) {
+        rec.assignedDistrictId = distId;
+        touchedGroups.set(rec.groupId, distId);
+      }
+      updated += 1;
+    }
+
+    for (const [groupId, distId] of touchedGroups.entries()) {
+      const grp = this.groups.get(groupId);
+      if (grp) {
+        grp.districtId = distId;
+      }
+    }
+
+    if (updated > 0) {
+      this.notify();
+    }
+    return updated;
+  }
+
   private submitResidentAtLocation(
     group: PopulationGroup,
     input: ResidentInput,
@@ -693,6 +763,7 @@ class PopulationSystemService {
       type: descriptor.type,
       name: `${displayName} (${username})`,
       region: targetRegion,
+      districtId: loc.districtId ?? group.districtId,
       groupId: group.groupId,
       groupName: group.groupName,
       variant: descriptor.defaultVariant,
@@ -752,6 +823,7 @@ class PopulationSystemService {
       groupId: group.groupId,
       houseType,
       assignedRegion: receipt.placement?.region,
+      assignedDistrictId: receipt.placement?.districtId ?? loc.districtId ?? group.districtId,
       assignedSlotId: receipt.placement?.slotId,
       position: receipt.placement ? { ...receipt.placement.position } : undefined,
       rotationY: receipt.placement?.rotationY,

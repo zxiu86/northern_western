@@ -13,6 +13,7 @@ import {
 } from 'firebase/firestore';
 import { RegionId } from '../api/APIContract';
 import { WorldAPI } from '../api/WorldAPI';
+import { findStrictDistrictAtPoint } from '../world/DistrictDefinitions';
 import {
   PersistedGroupHydrationInput,
   PersistedHouseHydrationInput,
@@ -89,6 +90,7 @@ function buildLocalGroupInput(g: PopulationGroup): PersistedGroupHydrationInput 
     groupId: sanitizeFirestoreId(g.groupId, 'grp'),
     groupName: clampString(g.groupName, 120, g.groupId),
     region: g.region === 'south' ? 'south' : 'south',
+    districtId: g.districtId,
     houseType: g.houseType,
     animationDurationSeconds: Math.min(120, Math.max(0.5, g.animationDurationSeconds || 2.5)),
     ...(g.parentGroupId
@@ -110,6 +112,8 @@ function buildLocalHouseInput(
   if (!norm) return null;
   const houseId = sanitizeFirestoreId(r.id || encodeUsernameDocId(norm), encodeUsernameDocId(norm));
   const groupId = sanitizeFirestoreId(r.groupId, 'grp');
+  const districtId =
+    r.assignedDistrictId ?? findStrictDistrictAtPoint(r.position.x, r.position.z)?.id;
   return {
     houseId,
     elementId: sanitizeFirestoreId(r.elementId, `pop-${groupId}-${houseId}`),
@@ -120,6 +124,7 @@ function buildLocalHouseInput(
     groupName: clampString(groupNameLookup.get(r.groupId) || groupId, 120, groupId),
     houseType: r.houseType,
     region: 'south',
+    ...(districtId ? { districtId } : {}),
     slotId: clampString(r.assignedSlotId || `${r.assignedRegion}-cluster`, 128),
     positionX: Number(r.position.x),
     positionY: Number(r.position.y),
@@ -253,6 +258,59 @@ class ResidentCloudStoreService {
 
     const houseInputs: PersistedHouseHydrationInput[] = [];
     for (const r of activeResidents) {
+      const h = buildLocalHouseInput(r, groupNameLookup);
+      if (h) {
+        const grp = groupMap.get(r.groupId);
+        if (grp) {
+          h.animationDurationSeconds = Math.min(
+            120,
+            Math.max(0.5, grp.animationDurationSeconds || 2.5)
+          );
+        }
+        houseInputs.push(h);
+      }
+    }
+
+    await this.writeGroupsAndHousesToFirestore(user, groupInputs, houseInputs);
+  }
+
+  /**
+   * Persists relocated group houses (new positions, slotIds, rotations) to localStorage AND Firestore.
+   */
+  public async persistRelocatedGroup(groupIdOrElementIds: string | string[]): Promise<void> {
+    this.saveCurrentPopulationToLocalStorage();
+
+    const user = this.currentUser;
+    if (!user || !user.emailVerified) {
+      return;
+    }
+
+    const filterElementIds = Array.isArray(groupIdOrElementIds)
+      ? new Set(groupIdOrElementIds)
+      : null;
+    const targetGroupId = typeof groupIdOrElementIds === 'string' ? groupIdOrElementIds : null;
+
+    const groups = PopulationSystem.listGroups();
+    const groupMap = new Map(groups.map((g) => [g.groupId, g]));
+    const groupNameLookup = new Map(groups.map((g) => [g.groupId, g.groupName]));
+
+    const movedResidents = PopulationSystem.listResidents().filter((r) => {
+      if (r.status !== 'ACTIVE' || !r.position) return false;
+      if (filterElementIds) return filterElementIds.has(r.elementId);
+      if (targetGroupId) return r.groupId === targetGroupId;
+      return false;
+    });
+
+    if (movedResidents.length === 0) return;
+
+    const touchedGroupIds = new Set(movedResidents.map((r) => r.groupId));
+    const groupInputs = Array.from(touchedGroupIds)
+      .map((id) => groupMap.get(id))
+      .filter((g): g is PopulationGroup => Boolean(g))
+      .map(buildLocalGroupInput);
+
+    const houseInputs: PersistedHouseHydrationInput[] = [];
+    for (const r of movedResidents) {
       const h = buildLocalHouseInput(r, groupNameLookup);
       if (h) {
         const grp = groupMap.get(r.groupId);
@@ -897,6 +955,7 @@ class ResidentCloudStoreService {
         groupName: typeof data.groupName === 'string' ? data.groupName : data.groupId,
         houseType,
         region,
+        districtId: findStrictDistrictAtPoint(data.positionX, data.positionZ)?.id,
         slotId: typeof data.slotId === 'string' ? data.slotId : `${region}-cluster`,
         positionX: data.positionX,
         positionY: typeof data.positionY === 'number' ? data.positionY : 0,

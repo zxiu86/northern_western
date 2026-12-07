@@ -1,6 +1,7 @@
 import {
   BridgeId,
   BridgeZoneInfo,
+  DistrictId,
   FootprintSize,
   GeographySnapshot,
   RegionId,
@@ -17,11 +18,17 @@ import {
   getRiverCenterZ,
   getTerrainGroundHeight,
 } from '../data/worldConfig';
+import {
+  DISTRICT_BY_ID,
+  findStrictDistrictAtPoint,
+  isFootprintStrictlyInDistrict,
+} from '../world/DistrictDefinitions';
 import { solveFrontGateOrientation } from '../world/HouseGateSolver';
 
 export interface PlacementSlot {
   slotId: string;
   region: RegionId;
+  districtId: DistrictId;
   x: number;
   y: number;
   z: number;
@@ -193,13 +200,17 @@ export class Geography {
     x: number,
     z: number,
     footprint: FootprintSize = { width: 8, depth: 8 },
-    region: RegionId = 'south'
+    region: RegionId = 'south',
+    targetDistrictId?: DistrictId
   ): {
     groundHeight: number;
     inRiver: boolean;
     inBridgeZone: BridgeId | null;
     nearRoadOrInfra: boolean;
     insideBuildTerritory: boolean;
+    insideDistrict: boolean;
+    districtId: DistrictId | null;
+    districtNameAr: string | null;
     reason: string;
   } {
     const pad = Math.max(footprint.width, footprint.depth) * 0.5;
@@ -213,7 +224,18 @@ export class Geography {
     const nearRoadOrInfra = !clearOfRoads && !inRiver && !inBridgeZone;
     const insideBuildTerritory = this.isFootprintInBuildableTerritory(region, x, z, footprint);
 
-    let reason = 'Valid South River City ground point clear of river, bridge, roads, and checkpoint.';
+    const pointDistrict = region === 'south' ? findStrictDistrictAtPoint(x, z) : null;
+    const footprintDistrict =
+      region === 'south'
+        ? isFootprintStrictlyInDistrict(x, z, footprint, targetDistrictId)
+        : null;
+    const insideDistrict = footprintDistrict !== null;
+    const districtId = footprintDistrict?.id ?? pointDistrict?.id ?? null;
+    const districtNameAr = footprintDistrict?.nameAr ?? pointDistrict?.nameAr ?? null;
+
+    let reason = districtNameAr
+      ? `Valid South River City buildable location inside ${districtNameAr}.`
+      : 'Valid South River City ground point clear of river, bridge, roads, and checkpoint.';
     if (inRiver) {
       reason = 'Blocked: point or footprint falls inside the river channel exclusion corridor.';
     } else if (bridgeHit) {
@@ -222,6 +244,14 @@ export class Geography {
       reason = 'Blocked: intersects road corridor, roundabout, or checkpoint pad.';
     } else if (region !== 'south' || !this.isPointOnSouthBank(x, z, 4)) {
       reason = 'Blocked: North bank is an open green reserve reserved exclusively for the International Highway.';
+    } else if (!pointDistrict) {
+      reason =
+        'مرفوض: هذه المنطقة غير مضمنة ضمن الأحياء الثمانية المعتمدة (خارج حدود الحي) — غير مسموح بالبناء هنا.';
+    } else if (targetDistrictId && pointDistrict.id !== targetDistrictId) {
+      const targetDef = DISTRICT_BY_ID[targetDistrictId];
+      reason = `مرفوض: الإحداثيات تقع في "${pointDistrict.nameAr}" وليس في الحي المختار "${targetDef?.nameAr ?? targetDistrictId}".`;
+    } else if (!insideDistrict) {
+      reason = `مرفوض: مساحة المبنى (${footprint.width}x${footprint.depth}) تخرج عن حدود الحي المعتمد "${pointDistrict.nameAr}".`;
     } else if (!insideBuildTerritory) {
       reason = `Blocked: footprint (${footprint.width}x${footprint.depth}) extends outside South River City buildable bounds.`;
     }
@@ -232,14 +262,17 @@ export class Geography {
       inBridgeZone,
       nearRoadOrInfra,
       insideBuildTerritory,
+      insideDistrict,
+      districtId,
+      districtNameAr,
       reason,
     };
   }
 
   private buildSouthCitySlots(): PlacementSlot[] {
     const slots: PlacementSlot[] = [];
-    const minX = -730;
-    const maxX = 730;
+    const minX = -695;
+    const maxX = 695;
     const minZ = 82;
     const maxZ = 740;
     const stepX = 32;
@@ -256,6 +289,8 @@ export class Geography {
           continue;
         }
         if (!this.isClearOfRoadsAndInfra(px, pz, 10)) continue;
+        const hitDistrict = isFootprintStrictlyInDistrict(px, pz, { width: 8, depth: 8 });
+        if (!hitDistrict) continue;
 
         let tooClose = false;
         for (const prev of slots) {
@@ -271,6 +306,7 @@ export class Geography {
         slots.push({
           slotId: `south-slot-${index}`,
           region: 'south',
+          districtId: hitDistrict.id,
           x: px,
           y: this.getGroundHeightAt(px, pz),
           z: pz,

@@ -13,7 +13,9 @@ import {
   DISTRICT_BY_ID,
   DistrictDefinition,
   DistrictId,
+  findStrictDistrictAtPoint,
   getDistrictAtPoint,
+  isFootprintStrictlyInDistrict,
 } from './DistrictDefinitions';
 
 /**
@@ -436,11 +438,15 @@ export function relocateHouseCluster(
     const resolved = snapClear
       ? resolveClearHousePlot(rawX, rawZ, placedSiblings)
       : {
-          x: Number(Math.max(-725, Math.min(725, rawX)).toFixed(2)),
+          x: Number(Math.max(-700, Math.min(700, rawX)).toFixed(2)),
           z: Number(Math.max(58, Math.min(748, rawZ)).toFixed(2)),
-          clear: isHousePlotClearSouth(rawX, rawZ, 4.0),
+          clear:
+            isHousePlotClearSouth(rawX, rawZ, 4.0) &&
+            findStrictDistrictAtPoint(rawX, rawZ) !== null,
         };
-    if (!resolved.clear) allClear = false;
+    if (!resolved.clear || findStrictDistrictAtPoint(resolved.x, resolved.z) === null) {
+      allClear = false;
+    }
     placedSiblings.push({ x: resolved.x, z: resolved.z });
 
     const gate = solveFrontGateOrientation(resolved.x, resolved.z, 'south');
@@ -468,7 +474,8 @@ export function relocateHouseCluster(
     x: Number((sumX / houses.length).toFixed(2)),
     z: Number((sumZ / houses.length).toFixed(2)),
   };
-  const district = getDistrictAtPoint(actualCenter.x, actualCenter.z);
+  const strictDistrict = findStrictDistrictAtPoint(actualCenter.x, actualCenter.z);
+  const district = strictDistrict ?? getDistrictAtPoint(actualCenter.x, actualCenter.z);
 
   return {
     version: 1,
@@ -477,7 +484,7 @@ export function relocateHouseCluster(
     districtId: district.id,
     districtNameAr: district.nameAr,
     districtNameEn: district.nameEn,
-    validPlacement: allClear,
+    validPlacement: allClear && strictDistrict !== null,
     houses,
   };
 }
@@ -591,7 +598,7 @@ export function relocateResidentGroupPlacements<
   T extends { x: number; z: number; region?: RegionId }
 >(items: readonly T[], deltaX: number, deltaZ: number) {
   return items.map((item) => {
-    const nx = Number(Math.max(-725, Math.min(725, item.x + deltaX)).toFixed(2));
+    const nx = Number(Math.max(-700, Math.min(700, item.x + deltaX)).toFixed(2));
     const nz = Number(Math.max(58, Math.min(748, item.z + deltaZ)).toFixed(2));
     const ny = getTerrainGroundHeight(nx, nz);
     const gate = solveFrontGateOrientation(nx, nz, item.region ?? 'south');
@@ -605,4 +612,246 @@ export function relocateResidentGroupPlacements<
       districtNameAr: gate.district.nameAr,
     };
   });
+}
+
+export interface DynamicGroupMemberInput {
+  elementId: string;
+  x: number;
+  z: number;
+  width: number;
+  depth: number;
+  region?: RegionId;
+}
+
+export interface DynamicGroupMoveMemberResult {
+  elementId: string;
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  width: number;
+  depth: number;
+  nearestRoadId: string;
+  streetPoint: Point2D;
+  frontNormal: { x: number; y: number; z: number };
+  districtId: DistrictId | null;
+  slotId: string;
+  clear: boolean;
+}
+
+export interface DynamicGroupMoveLayout {
+  kind: 'resident-group';
+  groupId: string;
+  groupName: string;
+  houseCount: number;
+  anchorCenter: Point2D;
+  districtId: DistrictId | null;
+  districtNameAr: string;
+  districtNameEn: string;
+  validPlacement: boolean;
+  rejectionReason?: string;
+  members: DynamicGroupMoveMemberResult[];
+}
+
+function overlapsObstacleBoxes(
+  x: number,
+  z: number,
+  width: number,
+  depth: number,
+  boxes: ReadonlyArray<{ x: number; z: number; width: number; depth: number }>,
+  edgeMargin = 2.0
+): boolean {
+  const hw = width * 0.5 + edgeMargin;
+  const hd = depth * 0.5 + edgeMargin;
+  for (let i = 0; i < boxes.length; i++) {
+    const b = boxes[i];
+    const bhw = b.width * 0.5 + edgeMargin;
+    const bhd = b.depth * 0.5 + edgeMargin;
+    if (Math.abs(x - b.x) < hw + bhw - 0.01 && Math.abs(z - b.z) < hd + bhd - 0.01) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function resolveDynamicMemberPlot(
+  targetX: number,
+  targetZ: number,
+  width: number,
+  depth: number,
+  placedSiblings: ReadonlyArray<{ x: number; z: number; width: number; depth: number }>,
+  externalObstacles: ReadonlyArray<{ x: number; z: number; width: number; depth: number }>,
+  snapClear: boolean
+): { x: number; z: number; district: DistrictDefinition | null; clear: boolean } {
+  const halfMax = Math.max(width, depth) * 0.5;
+  const roadRadius = Math.max(6, halfMax);
+  const fp = { width, depth };
+
+  const isSpotValid = (cx: number, cz: number): DistrictDefinition | null => {
+    const dist = isFootprintStrictlyInDistrict(cx, cz, fp);
+    if (!dist) return null;
+    if (!isHousePlotClearSouth(cx, cz, roadRadius)) return null;
+    if (overlapsObstacleBoxes(cx, cz, width, depth, placedSiblings, 1.4)) return null;
+    if (overlapsObstacleBoxes(cx, cz, width, depth, externalObstacles, 1.4)) return null;
+    return dist;
+  };
+
+  const rx = Number(targetX.toFixed(2));
+  const rz = Number(targetZ.toFixed(2));
+  const direct = isSpotValid(rx, rz);
+  if (direct) {
+    return { x: rx, z: rz, district: direct, clear: true };
+  }
+
+  if (snapClear) {
+    for (let r = 4.0; r <= 44; r += 4.0) {
+      const steps = 16;
+      for (let k = 0; k < steps; k++) {
+        const ang = (k / steps) * Math.PI * 2;
+        const cx = Number((rx + Math.cos(ang) * r).toFixed(2));
+        const cz = Number((rz + Math.sin(ang) * r).toFixed(2));
+        const hit = isSpotValid(cx, cz);
+        if (hit) {
+          return { x: cx, z: cz, district: hit, clear: true };
+        }
+      }
+    }
+  }
+
+  return {
+    x: rx,
+    z: rz,
+    district: isFootprintStrictlyInDistrict(rx, rz, fp),
+    clear: false,
+  };
+}
+
+/**
+ * Translates an entire built house group of ANY size (`1..N` houses) cleanly across
+ * recognized South River City districts, preserving road/obstacle clearance, strictly
+ * rejecting non-district regions, and re-orienting every house's front gate (+Z)
+ * toward its nearest street.
+ */
+export function relocateDynamicHouseGroup(
+  groupId: string,
+  groupName: string,
+  members: ReadonlyArray<DynamicGroupMemberInput>,
+  targetCenterX: number,
+  targetCenterZ: number,
+  options?: {
+    snapClearOfRoads?: boolean;
+    externalObstacles?: ReadonlyArray<{ x: number; z: number; width: number; depth: number }>;
+  }
+): DynamicGroupMoveLayout {
+  if (members.length === 0) {
+    const hit = findStrictDistrictAtPoint(targetCenterX, targetCenterZ);
+    return {
+      kind: 'resident-group',
+      groupId,
+      groupName,
+      houseCount: 0,
+      anchorCenter: { x: Number(targetCenterX.toFixed(2)), z: Number(targetCenterZ.toFixed(2)) },
+      districtId: hit?.id ?? null,
+      districtNameAr: hit?.nameAr ?? 'خارج الأحياء المعتمدة',
+      districtNameEn: hit?.nameEn ?? 'Outside Recognized Districts',
+      validPlacement: false,
+      rejectionReason: 'لا توجد منازل في هذه المجموعة لنقلها.',
+      members: [],
+    };
+  }
+
+  let origSumX = 0;
+  let origSumZ = 0;
+  for (const m of members) {
+    origSumX += m.x;
+    origSumZ += m.z;
+  }
+  const origCx = origSumX / members.length;
+  const origCz = origSumZ / members.length;
+  const dx = targetCenterX - origCx;
+  const dz = targetCenterZ - origCz;
+
+  const snapClear = options?.snapClearOfRoads ?? true;
+  const externalObstacles = options?.externalObstacles ?? [];
+  const placedSiblings: Array<{ x: number; z: number; width: number; depth: number }> = [];
+
+  let allClear = true;
+  const movedMembers: DynamicGroupMoveMemberResult[] = [];
+
+  for (const m of members) {
+    const resolved = resolveDynamicMemberPlot(
+      m.x + dx,
+      m.z + dz,
+      m.width,
+      m.depth,
+      placedSiblings,
+      externalObstacles,
+      snapClear
+    );
+    if (!resolved.clear || !resolved.district) {
+      allClear = false;
+    }
+    placedSiblings.push({
+      x: resolved.x,
+      z: resolved.z,
+      width: m.width,
+      depth: m.depth,
+    });
+
+    const gate = solveFrontGateOrientation(resolved.x, resolved.z, 'south');
+    movedMembers.push({
+      elementId: m.elementId,
+      x: resolved.x,
+      y: getTerrainGroundHeight(resolved.x, resolved.z),
+      z: resolved.z,
+      yaw: gate.yaw,
+      width: m.width,
+      depth: m.depth,
+      nearestRoadId: gate.nearestRoadId,
+      streetPoint: gate.streetPoint,
+      frontNormal: gate.frontNormal,
+      districtId: resolved.district?.id ?? null,
+      slotId: `cluster-south-${Math.round(resolved.x * 10)}_${Math.round(resolved.z * 10)}`,
+      clear: resolved.clear && resolved.district !== null,
+    });
+  }
+
+  let sumX = 0;
+  let sumZ = 0;
+  for (const m of movedMembers) {
+    sumX += m.x;
+    sumZ += m.z;
+  }
+  const actualCenter: Point2D = {
+    x: Number((sumX / movedMembers.length).toFixed(2)),
+    z: Number((sumZ / movedMembers.length).toFixed(2)),
+  };
+
+  const centerDistrict = findStrictDistrictAtPoint(actualCenter.x, actualCenter.z);
+  const firstMemberDistrictId = movedMembers.find((m) => m.districtId !== null)?.districtId ?? null;
+  const resolvedDistrict =
+    centerDistrict ?? (firstMemberDistrictId ? DISTRICT_BY_ID[firstMemberDistrictId] : null);
+
+  const validPlacement = allClear && centerDistrict !== null;
+  let rejectionReason: string | undefined;
+  if (!centerDistrict) {
+    rejectionReason = 'مرفوض: الموقع خارج نطاق الأحياء الثمانية المعتمدة.';
+  } else if (!allClear) {
+    rejectionReason =
+      'تحذير: بعض المنازل تقع خارج حدود الحي أو تتعارض مع شارع/جسر/مبنى آخر.';
+  }
+
+  return {
+    kind: 'resident-group',
+    groupId,
+    groupName,
+    houseCount: movedMembers.length,
+    anchorCenter: actualCenter,
+    districtId: resolvedDistrict?.id ?? null,
+    districtNameAr: resolvedDistrict?.nameAr ?? 'خارج الأحياء المعتمدة',
+    districtNameEn: resolvedDistrict?.nameEn ?? 'Outside Recognized Districts',
+    validPlacement,
+    rejectionReason,
+    members: movedMembers,
+  };
 }

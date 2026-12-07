@@ -816,3 +816,77 @@ test('Core isolates tick() and evaluateGroupAt() strictly to requested Group ID'
   WorldAPI.remove('grp-iso-b1');
   WorldAPI.remove('grp-iso-other');
 });
+
+test('Core realHouseCount excludes river-city-film animation props and rejects non-district coordinates', () => {
+  Core.detachSceneAdapter();
+  const baselineSnapshot = WorldAPI.getSnapshot();
+  const baseRealCount = baselineSnapshot.stats.realHouseCount;
+
+  // 1. Animation prop film element must NOT count toward realHouseCount
+  const filmPropRes = WorldAPI.submit({
+    id: 'unit-film-prop-01',
+    type: 'river-city-film',
+    name: 'River City Narrative Film (10 animation houses)',
+    region: 'south',
+    metadata: { isAnimationProp: true, tags: ['film-animation'] },
+    implementation: (m) => createMockElement(m),
+  });
+  assert.equal(filmPropRes.ok, true);
+  assert.equal(WorldAPI.getSnapshot().stats.realHouseCount, baseRealCount);
+
+  // 2. Non-district coordinates in South (flank outside x=-700 and far south z=765) must be strictly rejected
+  const flankCheck = WorldAPI.inspectSpace({
+    region: 'south',
+    footprint: { width: 15.4, depth: 11.8 },
+    coordinates: { x: -740, z: 450 },
+  });
+  assert.equal(flankCheck.coordinateCheck?.insideDistrict, false);
+  assert.equal(flankCheck.coordinateCheck?.valid, false);
+
+  const nonDistrictSubmit = WorldAPI.submit({
+    id: 'unit-nondistrict-house-01',
+    type: 'house',
+    name: 'Outside District House',
+    region: 'south',
+    requestedCoordinates: { x: 0, z: 765 },
+    implementation: (m) => createMockElement(m),
+  });
+  assert.equal(nonDistrictSubmit.ok, false);
+
+  // 3. Real house built in east-central-district increments realHouseCount and supports atomic relocateElements
+  const realHouseRes = WorldAPI.submit({
+    id: 'unit-real-house-01',
+    type: 'house',
+    name: 'Real House One',
+    region: 'south',
+    districtId: 'east-central-district',
+    implementation: (m) => createMockElement(m),
+  });
+  assert.equal(realHouseRes.ok, true);
+  const snapAfterAdd = WorldAPI.getSnapshot();
+  assert.equal(snapAfterAdd.stats.realHouseCount, baseRealCount + 1);
+  assert.ok((snapAfterAdd.stats.realHouseByDistrict['east-central-district'] ?? 0) >= 1);
+
+  // Reject relocating outside districts
+  const invalidReloc = WorldAPI.relocateElements([
+    { elementId: 'unit-real-house-01', position: { x: -740, y: 0, z: 450 }, rotationY: 0 },
+  ]);
+  assert.equal(invalidReloc.ok, false);
+
+  // Commit relocating into south-end-center
+  const validReloc = WorldAPI.relocateElements([
+    {
+      elementId: 'unit-real-house-01',
+      position: { x: 15, y: 0, z: 650 },
+      rotationY: 1.5,
+      districtId: 'south-end-center',
+    },
+  ]);
+  assert.equal(validReloc.ok, true, validReloc.error?.reason);
+  const relocatedStatus = Core.getElementStatus('unit-real-house-01');
+  assert.equal(relocatedStatus.data?.placement.districtId, 'south-end-center');
+
+  WorldAPI.remove('unit-real-house-01');
+  WorldAPI.remove('unit-film-prop-01');
+});
+

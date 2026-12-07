@@ -14,6 +14,16 @@ export const WORLD_API_VERSION = '2.0.0';
 
 export type RegionId = 'north' | 'south';
 
+export type DistrictId =
+  | 'river-district'
+  | 'left-wing-district'
+  | 'west-central-district'
+  | 'east-central-district'
+  | 'right-wing-district'
+  | 'south-end-west'
+  | 'south-end-center'
+  | 'south-end-east';
+
 export type BridgeId = 'bridge-center';
 
 export type LifecycleStage =
@@ -89,6 +99,7 @@ export interface FootprintSize {
 export interface PlacementAssignment {
   slotId: string;
   region: RegionId;
+  districtId?: DistrictId;
   position: WorldPosition;
   rotationY: number;
   footprint: FootprintSize;
@@ -240,6 +251,7 @@ export interface ElementSeedBlueprint {
   accentColor?: string;
   size?: 'small' | 'medium' | 'large';
   footprint?: FootprintSize;
+  districtId?: DistrictId;
   source?: string;
 }
 
@@ -274,6 +286,7 @@ export interface ElementModuleDefinition {
   instances?: ElementSeedBlueprint[];
   animation?: ElementAnimationSettings;
   interaction?: ElementInteractionSettings;
+  metadata?: ElementMetadata;
   create?: ElementFactory;
   build?: (context: ElementContext) => unknown;
   mount?: (context: ElementContext) => void;
@@ -292,6 +305,7 @@ export interface ElementManifest {
   type: string;
   name: string;
   region: RegionId;
+  districtId?: DistrictId;
   groupId?: string;
   groupName?: string;
   role?: ElementRole;
@@ -380,6 +394,8 @@ export interface WorldSnapshot {
     totalDisabled: number;
     northCount: number;
     southCount: number;
+    realHouseCount: number;
+    realHouseByDistrict: Partial<Record<DistrictId, number>>;
     totalTriangles: number;
     totalMeshes: number;
   };
@@ -389,6 +405,7 @@ export type WorldChangeListener = (snapshot: WorldSnapshot) => void;
 
 export interface SpaceCheckRequest {
   region?: RegionId;
+  districtId?: DistrictId;
   footprint?: FootprintSize;
   coordinates?: { x: number; z: number };
   limit?: number;
@@ -397,12 +414,14 @@ export interface SpaceCheckRequest {
 export interface ValidLocationCandidate {
   slotId: string;
   region: RegionId;
+  districtId?: DistrictId;
   position: WorldPosition;
   rotationY: number;
 }
 
 export interface ClusterSearchRequest {
   region?: RegionId;
+  districtId?: DistrictId;
   footprint?: FootprintSize;
   count: number;
   edgeGapMeters?: number;
@@ -410,6 +429,7 @@ export interface ClusterSearchRequest {
 
 export interface ClusterSearchResult {
   region: RegionId;
+  districtId?: DistrictId;
   footprint: FootprintSize;
   edgeGapMeters: number;
   totalCandidateCapacity: number;
@@ -425,12 +445,16 @@ export interface CoordinateInspectionResult {
   inBridgeZone: BridgeId | null;
   nearRoadOrInfra: boolean;
   insideBuildTerritory: boolean;
+  insideDistrict: boolean;
+  districtId: DistrictId | null;
+  districtNameAr: string | null;
   overlapsExistingElement: boolean;
   reason: string;
 }
 
 export interface SpaceInspectionReport {
   region: RegionId;
+  districtId?: DistrictId;
   footprint: FootprintSize;
   totalSlots: number;
   occupiedSlots: number;
@@ -446,9 +470,23 @@ export interface ElementGroupSummary {
   activeCount: number;
   animatedCount: number;
   regions: RegionId[];
+  districtIds?: DistrictId[];
   centroid: WorldPosition;
   boundingRadius: number;
   durationSeconds: number;
+}
+
+export interface RelocateElementInput {
+  elementId: string;
+  position: WorldPosition;
+  rotationY: number;
+  slotId?: string;
+  districtId?: DistrictId;
+}
+
+export interface RelocateGroupResult {
+  updatedCount: number;
+  elements: ElementSummary[];
 }
 
 export interface CoreReceiver {
@@ -462,6 +500,7 @@ export interface CoreReceiver {
     elementId: string,
     patch: Partial<ElementSettings>
   ) => APIResponse<ElementSummary>;
+  relocateElements: (updates: RelocateElementInput[]) => APIResponse<RelocateGroupResult>;
   getElementStatus: (elementId: string) => APIResponse<ElementSummary>;
   listElements: () => ElementSummary[];
   getManifest: (elementId: string) => ElementManifest | undefined;
@@ -471,7 +510,8 @@ export interface CoreReceiver {
   findValidLocations: (
     footprint?: FootprintSize,
     limit?: number,
-    region?: RegionId
+    region?: RegionId,
+    districtId?: DistrictId
   ) => ValidLocationCandidate[];
   findClusterLocations: (request: ClusterSearchRequest) => ClusterSearchResult;
   listGroups: () => ElementGroupSummary[];

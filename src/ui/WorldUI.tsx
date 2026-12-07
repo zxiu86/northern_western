@@ -55,10 +55,14 @@ import {
   RenderSystemCapabilities,
 } from '../rendering/RenderTypes';
 import {
+  DISTRICT_BY_ID,
   DistrictDefinition,
   SOUTH_DISTRICTS,
 } from '../world/DistrictDefinitions';
-import { HouseGroupLayoutConfig } from '../world/HouseGateSolver';
+import {
+  DynamicGroupMoveLayout,
+  HouseGroupLayoutConfig,
+} from '../world/HouseGateSolver';
 import { WorldPerformanceMetrics } from '../world/WorldScene';
 import { AnimationPlayerPanel } from './AnimationPlayerPanel';
 import { AssistPanel } from './AssistPanel';
@@ -170,9 +174,14 @@ interface WorldUIProps {
   onOpenAdmin?: () => void;
   houseGroupLayout?: HouseGroupLayoutConfig;
   houseGroupMoveMode?: boolean;
+  residentMoveLayout?: DynamicGroupMoveLayout | null;
+  moveErrorBanner?: string | null;
   showDistrictBoundaries?: boolean;
   lastLayoutSyncAt?: string | null;
   onToggleHouseGroupMoveMode?: (next?: boolean) => void;
+  onStopResidentGroupMove?: () => void;
+  onMoveGroup?: (groupId: string, elementIds?: string[]) => void;
+  onMoveElement?: (element: ElementSummary) => void;
   onResetHouseGroupLayout?: () => void;
   onToggleDistrictBoundaries?: (visible: boolean) => void;
   onFocusDistrict?: (district: DistrictDefinition) => void;
@@ -252,9 +261,14 @@ export const WorldUI: React.FC<WorldUIProps> = ({
   onOpenAdmin,
   houseGroupLayout,
   houseGroupMoveMode = false,
+  residentMoveLayout = null,
+  moveErrorBanner = null,
   showDistrictBoundaries = true,
   lastLayoutSyncAt = null,
   onToggleHouseGroupMoveMode,
+  onStopResidentGroupMove,
+  onMoveGroup,
+  onMoveElement,
   onResetHouseGroupLayout,
   onToggleDistrictBoundaries,
   onFocusDistrict,
@@ -327,6 +341,10 @@ export const WorldUI: React.FC<WorldUIProps> = ({
             River City World
           </h1>
           <div className="hidden lg:flex items-center gap-1.5 text-[11px] text-slate-400 font-mono-tabular whitespace-nowrap">
+            <span data-testid="real-house-count-badge" className="text-amber-300">
+              {snapshot.stats.realHouseCount} منازل
+            </span>
+            <span aria-hidden="true">·</span>
             <span data-testid="active-element-count">{snapshot.stats.totalActive} active</span>
             <span aria-hidden="true">·</span>
             <span>{metrics.fps} FPS</span>
@@ -347,22 +365,30 @@ export const WorldUI: React.FC<WorldUIProps> = ({
             <span className="hidden sm:inline">{isNight ? 'Daylight' : 'Night'}</span>
           </button>
 
-          {onToggleHouseGroupMoveMode && (
+          {(residentMoveLayout || (onToggleHouseGroupMoveMode && groups.length > 0)) && (
             <button
               type="button"
               data-testid="move-house-group-toggle"
-              onClick={() => onToggleHouseGroupMoveMode()}
-              aria-pressed={houseGroupMoveMode}
+              onClick={() => {
+                if (residentMoveLayout) {
+                  onStopResidentGroupMove?.();
+                } else if (groups.length > 0 && onMoveGroup) {
+                  onMoveGroup(groups[0].groupId, groups[0].elementIds);
+                } else {
+                  onToggleHouseGroupMoveMode?.();
+                }
+              }}
+              aria-pressed={Boolean(residentMoveLayout || houseGroupMoveMode)}
               aria-label="Toggle 3D house group grab and move mode"
               className={`h-8 w-8 sm:h-9 sm:w-auto px-0 sm:px-2.5 justify-center rounded-xl border text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shadow-lg transition-colors ${
-                houseGroupMoveMode
+                residentMoveLayout || houseGroupMoveMode
                   ? 'bg-amber-500 hover:bg-amber-400 border-amber-400 text-slate-950 font-semibold'
                   : 'bg-slate-900/95 hover:bg-slate-800 border-amber-600/50 text-amber-200'
               }`}
             >
-              <Move className={`w-4 h-4 shrink-0 ${houseGroupMoveMode ? 'text-slate-950' : 'text-amber-400'}`} />
+              <Move className={`w-4 h-4 shrink-0 ${residentMoveLayout || houseGroupMoveMode ? 'text-slate-950' : 'text-amber-400'}`} />
               <span className="hidden sm:inline" dir="rtl">
-                {houseGroupMoveMode ? 'إنهاء النقل' : 'نقل المنازل'}
+                {residentMoveLayout || houseGroupMoveMode ? 'إنهاء النقل' : 'نقل المجموعة'}
               </span>
             </button>
           )}
@@ -450,88 +476,155 @@ export const WorldUI: React.FC<WorldUIProps> = ({
 
       {/* Bottom Area: Move Houses HUD + Selected Element Strip + Collapsible Dock */}
       <div className="flex flex-col items-center gap-2.5 w-full">
-        {houseGroupMoveMode && houseGroupLayout && (
+        {residentMoveLayout ? (
           <div
             data-testid="move-houses-hud"
             dir="rtl"
             className="pointer-events-auto w-[min(1040px,96vw)] px-3.5 py-2.5 rounded-xl bg-slate-900/95 border border-amber-500/70 shadow-2xl flex flex-wrap items-center justify-between gap-3"
           >
             <div className="min-w-0 flex flex-col gap-1">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-amber-300">
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-amber-300">
                   <Move className="w-4 h-4 shrink-0" />
-                  اسحب مجموعة المنازل بالماوس على الخريطة
+                  <span>اسحب {residentMoveLayout.groupName} ({residentMoveLayout.houseCount} منازل)</span>
                 </span>
-                <span
-                  data-testid="move-hud-district-badge"
-                  className="px-2 py-0.5 rounded-md bg-cyan-500/20 border border-cyan-400/50 text-cyan-200 text-xs font-semibold"
-                >
-                  {houseGroupLayout.districtNameAr} · {houseGroupLayout.districtNameEn}
+                <span className="text-slate-500" aria-hidden="true">·</span>
+                <span data-testid="move-hud-district-badge" className="text-cyan-300 font-semibold">
+                  {residentMoveLayout.districtNameAr} · {residentMoveLayout.districtNameEn}
                 </span>
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-500/20 border border-emerald-500/50 text-emerald-200 text-[11px] font-medium">
-                  <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                  تم التحديث التلقائي للإعدادات{lastLayoutSyncAt ? ` (${lastLayoutSyncAt})` : ''}
-                </span>
+                {lastLayoutSyncAt && (
+                  <>
+                    <span className="text-slate-500" aria-hidden="true">·</span>
+                    <span className="inline-flex items-center gap-1 text-emerald-300 text-[11px]">
+                      <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                      تم الحفظ ({lastLayoutSyncAt})
+                    </span>
+                  </>
+                )}
               </div>
               <div className="text-[11px] text-slate-300 font-mono-tabular flex flex-wrap items-center gap-x-3 gap-y-0.5">
                 <span>
-                  المركز: ({houseGroupLayout.anchorCenter.x.toFixed(1)},{' '}
-                  {houseGroupLayout.anchorCenter.z.toFixed(1)})
+                  المركز: ({residentMoveLayout.anchorCenter.x.toFixed(1)},{' '}
+                  {residentMoveLayout.anchorCenter.z.toFixed(1)})
                 </span>
-                {houseGroupLayout.houses[0] && (
+                {residentMoveLayout.members[0] && (
                   <span>
-                    واجهة البوابة الأمامية نحو: {houseGroupLayout.houses[0].nearestRoadId} (yaw{' '}
-                    {houseGroupLayout.houses[0].yaw.toFixed(2)} rad)
+                    واجهة البوابة نحو: {residentMoveLayout.members[0].nearestRoadId} (yaw{' '}
+                    {residentMoveLayout.members[0].yaw.toFixed(2)} rad)
                   </span>
                 )}
                 <span
+                  data-testid="move-hud-validity"
                   className={
-                    houseGroupLayout.validPlacement ? 'text-emerald-400' : 'text-rose-400'
+                    residentMoveLayout.validPlacement && !moveErrorBanner
+                      ? 'text-emerald-400'
+                      : 'text-rose-400 font-semibold'
                   }
                 >
-                  {houseGroupLayout.validPlacement
-                    ? 'مساحة خالية من الشوارع والعوائق'
-                    : 'تحذير: تداخل قريب من الطريق'}
+                  {moveErrorBanner ||
+                    residentMoveLayout.rejectionReason ||
+                    (residentMoveLayout.validPlacement
+                      ? 'داخل حي معتمد ومساحة خالية من العوائق'
+                      : 'مرفوض: خارج نطاق الأحياء الثمانية المعتمدة')}
                 </span>
               </div>
             </div>
 
             <div className="flex flex-wrap items-center gap-2 shrink-0">
-              {onPreviewHouseEmergence && (
-                <button
-                  type="button"
-                  data-testid="preview-emergence-btn"
-                  onClick={onPreviewHouseEmergence}
-                  className="h-9 px-3 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
-                >
-                  <Play className="w-3.5 h-3.5" />
-                  معاينة خروج المنازل
-                </button>
-              )}
-              {onResetHouseGroupLayout && (
-                <button
-                  type="button"
-                  data-testid="reset-house-group-btn"
-                  onClick={onResetHouseGroupLayout}
-                  className="h-9 px-3 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-100 text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
-                >
-                  <RotateCcw className="w-3.5 h-3.5" />
-                  استعادة الموقع الافتراضي
-                </button>
-              )}
-              {onToggleHouseGroupMoveMode && (
+              {onStopResidentGroupMove && (
                 <button
                   type="button"
                   data-testid="finish-move-houses-btn"
-                  onClick={() => onToggleHouseGroupMoveMode(false)}
-                  className="h-9 px-3 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/60 text-amber-200 text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
+                  onClick={onStopResidentGroupMove}
+                  className="h-9 px-3 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
                 >
                   <X className="w-3.5 h-3.5" />
-                  إغلاق الوضع
+                  إنهاء النقل
                 </button>
               )}
             </div>
           </div>
+        ) : (
+          houseGroupMoveMode &&
+          houseGroupLayout && (
+            <div
+              data-testid="move-houses-hud"
+              dir="rtl"
+              className="pointer-events-auto w-[min(1040px,96vw)] px-3.5 py-2.5 rounded-xl bg-slate-900/95 border border-amber-500/70 shadow-2xl flex flex-wrap items-center justify-between gap-3"
+            >
+              <div className="min-w-0 flex flex-col gap-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-amber-300">
+                    <Move className="w-4 h-4 shrink-0" />
+                    اسحب مجموعة المنازل بالماوس على الخريطة
+                  </span>
+                  <span
+                    data-testid="move-hud-district-badge"
+                    className="text-cyan-300 text-xs font-semibold"
+                  >
+                    {houseGroupLayout.districtNameAr} · {houseGroupLayout.districtNameEn}
+                  </span>
+                </div>
+                <div className="text-[11px] text-slate-300 font-mono-tabular flex flex-wrap items-center gap-x-3 gap-y-0.5">
+                  <span>
+                    المركز: ({houseGroupLayout.anchorCenter.x.toFixed(1)},{' '}
+                    {houseGroupLayout.anchorCenter.z.toFixed(1)})
+                  </span>
+                  {houseGroupLayout.houses[0] && (
+                    <span>
+                      واجهة البوابة الأمامية نحو: {houseGroupLayout.houses[0].nearestRoadId} (yaw{' '}
+                      {houseGroupLayout.houses[0].yaw.toFixed(2)} rad)
+                    </span>
+                  )}
+                  <span
+                    className={
+                      houseGroupLayout.validPlacement ? 'text-emerald-400' : 'text-rose-400'
+                    }
+                  >
+                    {houseGroupLayout.validPlacement
+                      ? 'مساحة خالية من الشوارع والعوائق'
+                      : 'تحذير: موقع خارج الأحياء أو تداخل مع طريق'}
+                  </span>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                {onPreviewHouseEmergence && (
+                  <button
+                    type="button"
+                    data-testid="preview-emergence-btn"
+                    onClick={onPreviewHouseEmergence}
+                    className="h-9 px-3 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
+                  >
+                    <Play className="w-3.5 h-3.5" />
+                    معاينة خروج المنازل
+                  </button>
+                )}
+                {onResetHouseGroupLayout && (
+                  <button
+                    type="button"
+                    data-testid="reset-house-group-btn"
+                    onClick={onResetHouseGroupLayout}
+                    className="h-9 px-3 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-100 text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    استعادة الموقع الافتراضي
+                  </button>
+                )}
+                {onToggleHouseGroupMoveMode && (
+                  <button
+                    type="button"
+                    data-testid="finish-move-houses-btn"
+                    onClick={() => onToggleHouseGroupMoveMode(false)}
+                    className="h-9 px-3 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/60 text-amber-200 text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                    إغلاق الوضع
+                  </button>
+                )}
+              </div>
+            </div>
+          )
         )}
 
         {selectedElement && (
@@ -549,11 +642,31 @@ export const WorldUI: React.FC<WorldUIProps> = ({
                 </span>
               </div>
               <div className="text-xs text-slate-400 font-mono-tabular truncate">
-                {selectedElement.id} · {selectedElement.type} · {selectedElement.region} · slot {selectedElement.placement.slotId}
+                {selectedElement.id} · {selectedElement.type} ·{' '}
+                {(selectedElement.placement.districtId &&
+                  DISTRICT_BY_ID[selectedElement.placement.districtId]?.nameAr) ??
+                  selectedElement.region}{' '}
+                · slot {selectedElement.placement.slotId}
               </div>
             </div>
 
             <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {onMoveElement &&
+                selectedElement.active &&
+                !selectedElement.metadata?.isAnimationProp &&
+                (selectedElement.type === 'house' ||
+                  selectedElement.type === 'modern-villa' ||
+                  Boolean(selectedElement.metadata?.groupId)) && (
+                  <button
+                    type="button"
+                    data-testid="move-selected-house-btn"
+                    onClick={() => onMoveElement(selectedElement)}
+                    className="h-9 px-3 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
+                  >
+                    <Move className="w-3.5 h-3.5" />
+                    نقل المجموعة · Move
+                  </button>
+                )}
               {selectedElement.active &&
                 selectedElement.interaction.actions?.map((act) => (
                   <button
@@ -634,7 +747,7 @@ export const WorldUI: React.FC<WorldUIProps> = ({
           </div>
         )}
 
-        {dockOpen && (
+        {dockOpen && !residentMoveLayout && !houseGroupMoveMode && (
           <section
             aria-label="World Management Dock"
             className="pointer-events-auto w-[min(1040px,96vw)] rounded-2xl bg-slate-900/95 border border-slate-700/80 shadow-2xl overflow-hidden"
@@ -810,18 +923,18 @@ export const WorldUI: React.FC<WorldUIProps> = ({
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="text-xs font-semibold text-slate-200" dir="rtl">
-                        أحياء مدينة النهر الثمانية (5 محصورة بين الشوارع + 3 جنوبية دون شوارع)
+                        أحياء مدينة النهر الثمانية · إجمالي المنازل الحقيقية: {snapshot.stats.realHouseCount}
                       </span>
                       <div className="flex items-center gap-2">
-                        {onToggleHouseGroupMoveMode && (
+                        {groups.length > 0 && onMoveGroup && (
                           <button
                             type="button"
-                            onClick={() => onToggleHouseGroupMoveMode(true)}
-                            className="h-7 px-2.5 rounded-md bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/50 text-amber-200 text-[11px] font-medium inline-flex items-center gap-1"
+                            onClick={() => onMoveGroup(groups[0].groupId, groups[0].elementIds)}
+                            className="h-7 px-2.5 rounded-md bg-amber-500 hover:bg-amber-400 text-slate-950 text-[11px] font-semibold inline-flex items-center gap-1"
                             dir="rtl"
                           >
                             <Move className="w-3 h-3" />
-                            نقل مجموعة المنازل
+                            نقل المجموعة النشطة
                           </button>
                         )}
                         {onToggleDistrictBoundaries && (
@@ -839,7 +952,7 @@ export const WorldUI: React.FC<WorldUIProps> = ({
 
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                       {SOUTH_DISTRICTS.map((d) => {
-                        const isHouseClusterHere = houseGroupLayout?.districtId === d.id;
+                        const realCount = snapshot.stats.realHouseByDistrict?.[d.id] ?? 0;
                         return (
                           <button
                             key={d.id}
@@ -847,34 +960,26 @@ export const WorldUI: React.FC<WorldUIProps> = ({
                             data-testid={`district-card-${d.id}`}
                             onClick={() => onFocusDistrict?.(d)}
                             className={`p-2 rounded-lg border text-right transition-colors flex flex-col gap-0.5 ${
-                              isHouseClusterHere
-                                ? 'bg-amber-950/40 border-amber-500/70 hover:bg-amber-900/40'
+                              realCount > 0
+                                ? 'bg-amber-950/30 border-amber-500/60 hover:bg-amber-900/40'
                                 : 'bg-slate-950/80 border-slate-800 hover:bg-slate-800/80 hover:border-slate-600'
                             }`}
                             dir="rtl"
                           >
                             <div className="flex items-center justify-between gap-1.5">
-                              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-100 truncate">
-                                <span
-                                  className="w-2.5 h-2.5 rounded-full shrink-0"
-                                  style={{ backgroundColor: d.accentHex }}
-                                />
-                                <span className="truncate">{d.nameAr}</span>
+                              <span className="text-xs font-semibold text-slate-100 truncate">
+                                {d.nameAr}
                               </span>
-                              {!d.hasRoads && (
-                                <span className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 text-[10px] shrink-0">
-                                  دون شوارع
-                                </span>
-                              )}
+                              <span
+                                data-testid={`district-count-${d.id}`}
+                                className="text-[11px] font-mono-tabular text-amber-300 shrink-0"
+                              >
+                                {realCount} منازل
+                              </span>
                             </div>
                             <span className="text-[10px] text-slate-400 truncate" dir="ltr">
-                              {d.nameEn}
+                              {d.nameEn}{!d.hasRoads ? ' · No roads' : ''}
                             </span>
-                            {isHouseClusterHere && (
-                              <span className="mt-0.5 text-[10px] font-semibold text-amber-300">
-                                ● مجموعة المنازل هنا
-                              </span>
-                            )}
                           </button>
                         );
                       })}
@@ -892,6 +997,7 @@ export const WorldUI: React.FC<WorldUIProps> = ({
                     onFocusElement(el);
                   }}
                   onFocusElement={onFocusElement}
+                  onMoveElement={onMoveElement}
                   onPlayLiveAnimation={openLivePlayerForElement}
                   onExportAnimation={openRenderForElement}
                   onDisableElement={onDisableElement}

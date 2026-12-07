@@ -3,6 +3,7 @@ import {
   ElementFactory,
   ElementInteractionSettings,
   ElementManifest,
+  ElementMetadata,
   ElementModuleDefinition,
   ElementRole,
   ElementSeedBlueprint,
@@ -26,6 +27,7 @@ export interface DiscoveredPluginDescriptor {
   defaultAccentColor: string;
   animation?: ElementAnimationSettings;
   interaction?: ElementInteractionSettings;
+  metadata?: ElementMetadata;
   filename: string;
   modulePath: string;
   language: 'ts' | 'js';
@@ -355,6 +357,7 @@ export function processDiscoveredModules(
               actions: def.interaction.actions ? def.interaction.actions.map((a) => ({ ...a })) : undefined,
             }
           : undefined,
+        metadata: def.metadata ? { ...def.metadata } : undefined,
         filename,
         modulePath,
         language,

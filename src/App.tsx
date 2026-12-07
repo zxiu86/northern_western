@@ -20,7 +20,7 @@ import {
 import { WorldTemplatesManager } from './config/WorldTemplates';
 import { Core } from './kernel/Core';
 import { CloudSyncState, ResidentCloudStore } from './persistence/ResidentCloudStore';
-import { GroupBuildResult } from './population/PopulationSystem';
+import { GroupBuildResult, PopulationSystem } from './population/PopulationSystem';
 import { renderAnimationJob } from './rendering/OfflineWorldRenderer';
 import { detectSystemCapabilities } from './rendering/RenderCapabilities';
 import { RenderPersistenceStore } from './rendering/RenderPersistenceStore';
@@ -36,6 +36,7 @@ import { AdminPage } from './ui/AdminPage';
 import { WorldUI } from './ui/WorldUI';
 import { DISTRICT_BY_ID, DistrictDefinition } from './world/DistrictDefinitions';
 import {
+  DynamicGroupMoveLayout,
   HouseGroupLayoutConfig,
   getDefaultHouseGroupLayout,
 } from './world/HouseGateSolver';
@@ -174,11 +175,27 @@ export default function App() {
   const houseGroupLayoutRef = useRef<HouseGroupLayoutConfig>(houseGroupLayout);
   houseGroupLayoutRef.current = houseGroupLayout;
   const [houseGroupMoveMode, setHouseGroupMoveMode] = useState(false);
+  const [residentMoveTarget, setResidentMoveTarget] = useState<{
+    groupId: string;
+    groupName: string;
+    elementIds?: string[];
+  } | null>(null);
+  const residentMoveTargetRef = useRef<{
+    groupId: string;
+    groupName: string;
+    elementIds?: string[];
+  } | null>(null);
+  residentMoveTargetRef.current = residentMoveTarget;
+  const [residentMoveLayout, setResidentMoveLayout] = useState<DynamicGroupMoveLayout | null>(
+    null
+  );
+  const [moveErrorBanner, setMoveErrorBanner] = useState<string | null>(null);
   const [showDistrictBoundaries, setShowDistrictBoundaries] = useState(true);
   const [lastLayoutSyncAt, setLastLayoutSyncAt] = useState<string | null>(null);
   const livePlayerRef = useRef<LiveAnimationPlayerState>(livePlayer);
   livePlayerRef.current = livePlayer;
   const montageFrameHandlerRef = useRef<((frame: MontageFrameSync) => void) | null>(null);
+  const commitResidentGroupMoveRef = useRef<(layout: DynamicGroupMoveLayout) => void>(() => {});
 
   const registerMontageSyncHandler = useCallback(
     (handler: (frame: MontageFrameSync) => void) => {
@@ -417,6 +434,17 @@ export default function App() {
           })
         );
       },
+      onResidentGroupMovePreview: (layout) => {
+        setResidentMoveLayout(layout);
+        if (layout && !layout.validPlacement && layout.rejectionReason) {
+          setMoveErrorBanner(layout.rejectionReason);
+        } else if (layout && layout.validPlacement) {
+          setMoveErrorBanner(null);
+        }
+      },
+      onCommitResidentGroupMove: (layout) => {
+        commitResidentGroupMoveRef.current(layout);
+      },
     });
     sceneRef.current = worldScene;
     worldScene.setShowBridgeZones(showBridgeZones);
@@ -435,6 +463,10 @@ export default function App() {
 
     if (livePlayerRef.current.active && livePlayerRef.current.targetId) {
       worldScene.setLivePlayerState(livePlayerRef.current);
+    }
+
+    if (residentMoveTargetRef.current) {
+      worldScene.startMoveResidentGroup(residentMoveTargetRef.current);
     }
 
     if (pendingFocusElementRef.current) {
@@ -879,8 +911,122 @@ export default function App() {
     [applyLivePlayerUpdate]
   );
 
+  const handleCommitResidentGroupMove = useCallback((layout: DynamicGroupMoveLayout) => {
+    if (!layout.validPlacement || layout.members.length === 0) {
+      setMoveErrorBanner(
+        layout.rejectionReason ?? 'مرفوض: الموقع خارج نطاق الأحياء الثمانية المعتمدة.'
+      );
+      return;
+    }
+
+    const res = WorldAPI.relocateElements(
+      layout.members.map((m) => ({
+        elementId: m.elementId,
+        position: { x: m.x, y: m.y, z: m.z },
+        rotationY: m.yaw,
+        districtId: m.districtId ?? undefined,
+        slotId: m.slotId,
+      }))
+    );
+
+    if (!res.ok || !res.data) {
+      setMoveErrorBanner(res.error?.reason ?? 'تعذر حفظ الموقع الجديد للمجموعة.');
+      return;
+    }
+
+    PopulationSystem.syncMovedElements(res.data.elements);
+    void ResidentCloudStore.persistRelocatedGroup(
+      layout.groupId && !layout.groupId.startsWith('single:')
+        ? layout.groupId
+        : layout.members.map((m) => m.elementId)
+    );
+    setMoveErrorBanner(null);
+    setLastLayoutSyncAt(
+      new Date().toLocaleTimeString([], {
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+      })
+    );
+  }, []);
+  commitResidentGroupMoveRef.current = handleCommitResidentGroupMove;
+
+  const handleStartMoveGroup = useCallback(
+    (groupId: string, explicitElementIds?: string[]) => {
+      const allGroups = WorldAPI.listGroups();
+      const matchedGroup = allGroups.find((g) => g.groupId === groupId);
+      const groupElements = matchedGroup
+        ? WorldAPI.getGroupElements(matchedGroup.groupId)
+        : WorldAPI.listElements().filter(
+            (e) => e.active && explicitElementIds?.includes(e.id)
+          );
+
+      if (groupElements.length === 0) {
+        setMoveErrorBanner('لا توجد منازل نشطة في هذه المجموعة لنقلها.');
+        return;
+      }
+
+      const target = {
+        groupId: matchedGroup?.groupId ?? groupId,
+        groupName: matchedGroup?.groupName ?? groupElements[0].name,
+        elementIds: groupElements.map((e) => e.id),
+      };
+
+      if (livePlayerRef.current.active) {
+        applyLivePlayerUpdate((prev) => stopLivePlayer(prev));
+      }
+      setHouseGroupMoveMode(false);
+      sceneRef.current?.setHouseGroupMoveMode(false);
+      setMoveErrorBanner(null);
+      setResidentMoveTarget(target);
+      residentMoveTargetRef.current = target;
+      setViewMode('world');
+
+      if (sceneRef.current) {
+        const initialLayout = sceneRef.current.startMoveResidentGroup(target);
+        if (initialLayout) {
+          setResidentMoveLayout(initialLayout);
+        }
+      }
+    },
+    [applyLivePlayerUpdate]
+  );
+
+  const handleMoveElement = useCallback(
+    (el: ElementSummary) => {
+      const gid =
+        el.groupId ??
+        (typeof el.metadata?.groupId === 'string' ? el.metadata.groupId : undefined);
+      if (gid) {
+        handleStartMoveGroup(gid);
+      } else {
+        handleStartMoveGroup(`single:${el.id}`, [el.id]);
+      }
+    },
+    [handleStartMoveGroup]
+  );
+
+  const handleStopMoveGroup = useCallback(() => {
+    setResidentMoveTarget(null);
+    residentMoveTargetRef.current = null;
+    setResidentMoveLayout(null);
+    setMoveErrorBanner(null);
+    sceneRef.current?.stopMoveResidentGroup();
+  }, []);
+
   const handleToggleHouseGroupMoveMode = useCallback(
     (next?: boolean) => {
+      if (residentMoveTargetRef.current) {
+        if (next === false || next === undefined) {
+          handleStopMoveGroup();
+          return;
+        }
+      }
+      const availableGroups = WorldAPI.listGroups();
+      if ((next === true || next === undefined) && availableGroups.length > 0) {
+        handleStartMoveGroup(availableGroups[0].groupId);
+        return;
+      }
       setHouseGroupMoveMode((prevMode) => {
         const targetMode = typeof next === 'boolean' ? next : !prevMode;
         if (
@@ -894,7 +1040,7 @@ export default function App() {
         return targetMode;
       });
     },
-    [applyLivePlayerUpdate]
+    [applyLivePlayerUpdate, handleStartMoveGroup, handleStopMoveGroup]
   );
 
   const handleResetHouseGroupLayout = useCallback(() => {
@@ -963,6 +1109,8 @@ export default function App() {
           onPlayGroupAnimation={handlePlayGroupAnimation}
           onPlayElementInWorld={handlePlayElementFromAdmin}
           onFocusElementInWorld={handleFocusElementFromAdmin}
+          onMoveGroup={handleStartMoveGroup}
+          onMoveElement={handleMoveElement}
           onSelectElement={handleSelectElement}
           onDisableElement={handleDisableElement}
           onEnableElement={handleEnableElement}
@@ -1098,9 +1246,14 @@ export default function App() {
             onOpenAdmin={() => setViewMode('admin')}
             houseGroupLayout={houseGroupLayout}
             houseGroupMoveMode={houseGroupMoveMode}
+            residentMoveLayout={residentMoveLayout}
+            moveErrorBanner={moveErrorBanner}
             showDistrictBoundaries={showDistrictBoundaries}
             lastLayoutSyncAt={lastLayoutSyncAt}
             onToggleHouseGroupMoveMode={handleToggleHouseGroupMoveMode}
+            onStopResidentGroupMove={handleStopMoveGroup}
+            onMoveGroup={handleStartMoveGroup}
+            onMoveElement={handleMoveElement}
             onResetHouseGroupLayout={handleResetHouseGroupLayout}
             onToggleDistrictBoundaries={handleToggleDistrictBoundaries}
             onFocusDistrict={handleFocusDistrict}
